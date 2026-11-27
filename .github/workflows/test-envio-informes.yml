@@ -8,6 +8,8 @@ on:
       - 'server/informes/destinatarios.mjs'
       - 'server/informes/avisos.mjs'
       - 'server/informes/dispositivos.mjs'
+      - 'server/informes/webpush.mjs'
+      - 'tests/informes/webpush.test.mjs'
       - 'tests/informes/dispositivos.test.mjs'
       - 'sw-avisos.js'
       - 'src/core/avisos_dispositivos.js'
@@ -35,4 +37,4 @@ jobs:
         with:
           persist-credentials: false
       - name: Comprobar servicio sin credenciales ni envios reales
-        run: node --test tests/informes/envio.test.mjs tests/informes/cliente.test.mjs tests/informes/identidad.test.mjs tests/informes/proveedores.test.mjs tests/informes/destinatarios.test.mjs tests/informes/avisos.test.mjs tests/informes/sw-avisos.test.mjs tests/informes/avisos_dispositivos.test.mjs tests/informes/dispositivos.test.mjs
+        run: node --test tests/informes/envio.test.mjs tests/informes/cliente.test.mjs tests/informes/identidad.test.mjs tests/informes/proveedores.test.mjs tests/informes/destinatarios.test.mjs tests/informes/avisos.test.mjs tests/informes/sw-avisos.test.mjs tests/informes/avisos_dispositivos.test.mjs tests/informes/dispositivos.test.mjs tests/informes/webpush.test.mjs
