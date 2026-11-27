@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - FICHAJE PRO
+// V3161 - CUATRO HORAS PREVISTAS DEL PARTE ORDINARIO, EN CAMPOS SEPARADOS.
 // V3160 - REVISIÓN DEL PDF Y CONFIRMACIÓN DE ENVÍO SIN HOJA DE COMPARTIR.
 // V3159 - PDF DEL PARTE ORDINARIO SEMANAL CON FIRMAS LOCALES, SIN ALTERAR FICHAJES.
 // V3158 - FIRMA DIARIA: PANEL FIJO SIN DESPLAZAMIENTO DURANTE EL TRAZO.
@@ -3023,6 +3024,11 @@ function zxFirmaGuardar(uid,dia,imagen){
   localStorage.setItem(zxFirmaClave(uid,dia.fecha),JSON.stringify(reg));
   return reg;
 }
+function zxParteHorarioPrevisto(d){
+  // Horario de referencia acordado, nunca se presenta como un fichaje real.
+  return d&&d.ordinario>0?{entrada:"08:00",inicioComida:"14:00",finComida:"15:00",salida:"17:00"}:
+    {entrada:"—",inicioComida:"—",finComida:"—",salida:"—"};
+}
 function zxSemanaHTML(filas,dias,uid){
   const nombres=["Lunes","Martes","Miércoles","Jueves","Viernes"];
   let total=0,firmadas=0,firmables=0,pendientes=0;
@@ -3035,7 +3041,11 @@ function zxSemanaHTML(filas,dias,uid){
       const f=zxFirmaLeer(uid,dia);
       if(puedeFirmar) firmables++;
       if(f.reg) firmadas++;
-      cuerpo='<div style="font-size:15px;margin-top:6px;color:#475569">Horario de referencia: 08:00–14:00 / 15:00–17:00</div>'+
+      const horario=zxParteHorarioPrevisto(d);
+      cuerpo='<div style="font-size:13px;margin-top:6px;color:#475569">Horario previsto</div>'+
+        '<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:8px 0;text-align:center">'+
+        [["Entrada",horario.entrada],["Inicio comida",horario.inicioComida],["Fin comida",horario.finComida],["Salida",horario.salida]].map(([etiqueta,valor])=>
+          '<div style="background:#eff6ff;border-radius:6px;padding:6px 2px"><div style="font-size:11px;color:#475569">'+etiqueta+'</div><b style="font-size:17px">'+valor+'</b></div>').join("")+'</div>'+
         '<div style="font-size:17px;margin-top:5px"><b>Ordinarias realizadas: '+formatoSeg(d.ordinario)+' h:min:s</b></div>'+
         '<div style="display:flex;align-items:center;gap:8px;margin-top:8px">'+
         (f.reg?'<img alt="Firma manuscrita del día" src="'+limpiar(f.reg.imagen)+'" style="width:112px;height:48px;object-fit:contain;background:white;border:1px solid #d5deeb;border-radius:6px"><span style="font-size:14px;color:#166534">Firmado (borrador)</span>':
@@ -3156,7 +3166,7 @@ function zxPartePDFModelo(filas,uid,nombre){
     else if(dia.sesiones.length || dia.fecha>fechaHoyISO()) pendientes++;
     return {fecha:dia.fecha,dia:["Lunes","Martes","Miércoles","Jueves","Viernes"][i],horas:d?formatoSeg(d.ordinario):"—",
       estado:d?(reg?"Firmado":"Pendiente de firma"):(dia.sesiones.length?"Pendiente de revisar":dia.fecha>fechaHoyISO()?"Día futuro":"Sin registros"),
-      firma:d&&reg?reg.imagen:null};
+      horario:zxParteHorarioPrevisto(d),firma:d&&reg?reg.imagen:null};
   });
   return {nombre:String(nombre||uid),desde:filas[0].fecha,hasta:filas[4].fecha,dias,total:formatoSeg(total),firmas,pendientes};
 }
@@ -3192,25 +3202,36 @@ async function zxPartePDFCrear(modelo){
   txt("BORRADOR DE USO INTERNO",70,195,25,true,"#9a570c");
   txt("Trabajador: "+fit(modelo.nombre,850,30),70,260,30,true);
   txt("Periodo: "+formatoFechaES(modelo.desde)+" – "+formatoFechaES(modelo.hasta),70,306,28);
-  txt("Horario previsto: 08:00–14:00 / 15:00–17:00",70,352,27);
-  txt("Horario de referencia, no son horas reales de entrada o salida.",70,392,24,false,"#475569");
-  const x=[70,332,687,1170],top=455,hh=62,rh=180;
-  ctx.fillStyle="#eaf1f8";ctx.fillRect(x[0],top,x[3]-x[0],hh);
-  txt("Día y fecha",x[0]+16,top+40,26,true);
-  txt("Tiempo ordinario",x[1]+16,top+40,26,true);
-  txt("Firma diaria",x[2]+16,top+40,26,true);
+  txt("Horario ordinario previsto por día",70,352,27,true);
+  txt("Las cuatro horas previstas no representan fichajes reales.",70,392,24,false,"#475569");
+  const x=[70,258,386,514,642,770,958,1170],top=455,hh=76,rh=174;
+  ctx.fillStyle="#eaf1f8";ctx.fillRect(x[0],top,x[7]-x[0],hh);
+  txt("Día y fecha",x[0]+12,top+45,23,true);
+  txt("Entrada",x[1]+10,top+45,23,true);
+  txt("Inicio",x[2]+10,top+31,23,true);
+  txt("comida",x[2]+10,top+58,23,true);
+  txt("Fin",x[3]+10,top+31,23,true);
+  txt("comida",x[3]+10,top+58,23,true);
+  txt("Salida",x[4]+10,top+45,23,true);
+  txt("Tiempo",x[5]+12,top+31,23,true);
+  txt("ordinario",x[5]+12,top+58,23,true);
+  txt("Firma diaria",x[6]+12,top+45,23,true);
   for(let i=0;i<modelo.dias.length;i++){
     const d=modelo.dias[i],y=top+hh+i*rh;
-    if(i%2===1){ctx.fillStyle="#f8fafc";ctx.fillRect(x[0],y,x[3]-x[0],rh);}
-    line(x[0],y,x[3],y);
-    txt(d.dia,x[0]+16,y+48,30,true);
-    txt(formatoFechaES(d.fecha),x[0]+16,y+90,26);
-    txt(d.horas,x[1]+16,y+54,32,true);
-    txt(d.estado,x[1]+16,y+98,23,false,"#475569");
-    if(d.firma){const im=await zxPartePDFImagen(d.firma);const escala=Math.min((x[3]-x[2]-40)/im.width,(rh-30)/im.height);ctx.drawImage(im,x[2]+20,y+15,im.width*escala,im.height*escala);}
+    if(i%2===1){ctx.fillStyle="#f8fafc";ctx.fillRect(x[0],y,x[7]-x[0],rh);}
+    line(x[0],y,x[7],y);
+    txt(d.dia,x[0]+12,y+48,25,true);
+    txt(formatoFechaES(d.fecha),x[0]+12,y+84,23);
+    [d.horario.entrada,d.horario.inicioComida,d.horario.finComida,d.horario.salida].forEach((hora,n)=>txt(hora,x[n+1]+10,y+65,26,true));
+    txt(d.horas,x[5]+12,y+65,26,true);
+    if(d.firma){const im=await zxPartePDFImagen(d.firma);const escala=Math.min((x[7]-x[6]-24)/im.width,(rh-30)/im.height);ctx.drawImage(im,x[6]+12,y+15,im.width*escala,im.height*escala);}
+    else{
+      const estado=d.estado==="Pendiente de firma"?["Pendiente","de firma"]:d.estado==="Pendiente de revisar"?["Pendiente","de revisar"]:[d.estado];
+      estado.forEach((v,n)=>txt(v,x[6]+12,y+53+n*27,22,false,"#475569"));
+    }
   }
   const bottom=top+hh+modelo.dias.length*rh;
-  line(x[0],bottom,x[3],bottom);for(const col of x)line(col,top,col,bottom);
+  line(x[0],bottom,x[7],bottom);for(const col of x)line(col,top,col,bottom);
   txt("Total ordinario: "+modelo.total+" h:min:s",70,bottom+62,33,true);
   txt("Firmas disponibles: "+modelo.firmas+" / 5",70,bottom+106,25);
   txt("Este parte no sustituye el registro completo de jornada.",70,1640,24,true,"#475569");
