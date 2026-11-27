@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - FICHAJE PRO
+// V3163 - DATOS IDENTIFICATIVOS DE EMPRESA Y TRABAJADOR EN EL PDF ORDINARIO.
 // V3162 - ACCESO AL ARCHIVO DE HORAS NORMALES.
 // V3161 - CUATRO HORAS PREVISTAS DEL PARTE ORDINARIO, EN CAMPOS SEPARADOS.
 // V3160 - REVISIÓN DEL PDF Y CONFIRMACIÓN DE ENVÍO SIN HOJA DE COMPARTIR.
@@ -3158,7 +3159,27 @@ function zxFirmaPanel(modal,datos,dia,uid,recargar){
 }
 
 // PDF A4: parte ordinario interno, no sustituye al registro horario real.
-function zxPartePDFModelo(filas,uid,nombre){
+function zxParteIdentidad(usuario,empresa){
+  const texto=v=>typeof v==="string"?v.trim().replace(/\s+/g," "):"";
+  const dosier=empresa?.presupuestos_meta?.dosier||{};
+  return {
+    empresa: {nombre:texto(dosier.razon_social)||texto(dosier.marca_nombre),nif:texto(dosier.nif)||texto(dosier.cif),domicilio:texto(dosier.domicilio_fiscal)||texto(dosier.direccion)},
+    trabajador:{nombre:texto(usuario?.nombre),dni:texto(usuario?.dni)}
+  };
+}
+async function zxParteLeerIdentidad(uid){
+  const u=sesion(),empresaId=String(u.empresa_id||"");
+  if(!uid||String(u.id||"")!==uid||!empresaId||!sb())throw Error("No se pudo identificar al trabajador y su empresa.");
+  const [p,e]=await Promise.all([
+    sb().from("usuarios").select("id,empresa_id,nombre,dni").eq("id",uid).eq("empresa_id",empresaId).maybeSingle(),
+    sb().from("config_empresa").select("empresa_id,presupuestos_meta").eq("empresa_id",empresaId).maybeSingle()
+  ]);
+  if(p.error||e.error||!p.data||String(p.data.id)!==uid||String(p.data.empresa_id)!==empresaId||e.data&&String(e.data.empresa_id)!==empresaId)throw Error("No se pudieron comprobar los datos de identificación.");
+  if(String(sesion().id||"")!==uid||String(sesion().empresa_id||"")!==empresaId)throw Error("La sesión ha cambiado.");
+  return zxParteIdentidad(p.data,e.data);
+}
+
+function zxPartePDFModelo(filas,uid,nombre,identidad){
   if(filas.length!==5) throw Error("Elige una semana completa.");
   let total=0,firmas=0,pendientes=0;
   const dias=filas.map((dia,i)=>{
@@ -3169,7 +3190,7 @@ function zxPartePDFModelo(filas,uid,nombre){
       estado:d?(reg?"Firmado":"Pendiente de firma"):(dia.sesiones.length?"Pendiente de revisar":dia.fecha>fechaHoyISO()?"Día futuro":"Sin registros"),
       horario:zxParteHorarioPrevisto(d),firma:d&&reg?reg.imagen:null};
   });
-  return {nombre:String(nombre||uid),desde:filas[0].fecha,hasta:filas[4].fecha,dias,total:formatoSeg(total),firmas,pendientes};
+  return {nombre:String(nombre||uid),identidad:identidad||zxParteIdentidad(null,null),desde:filas[0].fecha,hasta:filas[4].fecha,dias,total:formatoSeg(total),firmas,pendientes};
 }
 function zxPartePDFBytes(jpeg,w,h){
   if(!(jpeg instanceof Uint8Array)||jpeg.length<4||jpeg[0]!==255||jpeg[1]!==216) throw Error("Imagen PDF no válida.");
@@ -3201,11 +3222,18 @@ async function zxPartePDFCrear(modelo){
   txt("Zentryx PRO",70,83,29,true,"#2361a2");
   txt("Parte ordinario semanal",70,149,48,true);
   txt("BORRADOR DE USO INTERNO",70,195,25,true,"#9a570c");
-  txt("Trabajador: "+fit(modelo.nombre,850,30),70,260,30,true);
-  txt("Periodo: "+formatoFechaES(modelo.desde)+" – "+formatoFechaES(modelo.hasta),70,306,28);
-  txt("Horario ordinario previsto por día",70,352,27,true);
-  txt("Las cuatro horas previstas no representan fichajes reales.",70,392,24,false,"#475569");
-  const x=[70,258,386,514,642,770,958,1170],top=455,hh=76,rh=174;
+  const ident=modelo.identidad;
+  txt("EMPRESA",70,244,22,true,"#2361a2");
+  txt(fit(ident.empresa.nombre||"Nombre pendiente de configurar",1080,30),70,284,30,true);
+  txt("NIF/CIF: "+(ident.empresa.nif||"Pendiente de configurar"),70,323,25);
+  txt("Domicilio fiscal: "+fit(ident.empresa.domicilio||"Pendiente de configurar",850,25),70,359,25);
+  line(70,381,1170,381);
+  txt("TRABAJADOR",70,415,22,true,"#2361a2");
+  txt(fit(ident.trabajador.nombre||"Nombre pendiente",1080,30),70,455,30,true);
+  txt("DNI/NIE: "+(ident.trabajador.dni||"Pendiente de configurar"),70,492,25);
+  txt("Periodo: "+formatoFechaES(modelo.desde)+" – "+formatoFechaES(modelo.hasta),70,532,26);
+  txt("Horario ordinario previsto; no representa fichajes reales.",70,569,24,false,"#475569");
+  const x=[70,258,386,514,642,770,958,1170],top=610,hh=76,rh=142;
   ctx.fillStyle="#eaf1f8";ctx.fillRect(x[0],top,x[7]-x[0],hh);
   txt("Día y fecha",x[0]+12,top+45,23,true);
   txt("Entrada",x[1]+10,top+45,23,true);
@@ -3303,7 +3331,9 @@ function zxPartePDFAccion(datos,filas,dias,uid,modal){
       };
       const actual=await verificarDatos();
       if(!datos.isConnected||!preparar.isConnected)return;
-      const u=sesion(),modelo=zxPartePDFModelo(actual,uid,u.nombre||u.usuario||uid);
+      const u=sesion(),identidad=await zxParteLeerIdentidad(uid);
+      if(!modal.isConnected||!preparar.isConnected)return;
+      const modelo=zxPartePDFModelo(actual,uid,u.nombre||u.usuario||uid,identidad);
       const doc=await zxPartePDFCrear(modelo);
       if(!modal.isConnected||!preparar.isConnected||String(sesion().id||"")!==uid)return;
       const archivo=new File([doc.blob],"parte_ordinario_borrador_"+dias[0]+"_"+dias[4]+".pdf",{type:"application/pdf"});
@@ -3312,7 +3342,8 @@ function zxPartePDFAccion(datos,filas,dias,uid,modal){
       estado.textContent="";
       zxPartePDFRevision(modal,doc,modelo,archivo,config,async()=>{
         const nuevos=await verificarDatos();
-        const comprobado=zxPartePDFModelo(nuevos,uid,u.nombre||u.usuario||uid);
+        const identidadActual=await zxParteLeerIdentidad(uid);
+        const comprobado=zxPartePDFModelo(nuevos,uid,u.nombre||u.usuario||uid,identidadActual);
         if(JSON.stringify(comprobado)!==JSON.stringify(modelo))throw Error("El documento ha cambiado. Vuelve a prepararlo.");
       });
     }catch(e){if(preparar.isConnected)estado.textContent=e.message||"No se pudo preparar el documento.";}
