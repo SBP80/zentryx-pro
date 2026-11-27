@@ -1,0 +1,51 @@
+name: Prueba real de Auth local
+on:
+  push:
+    branches: [pruebas-registro-semanal-v3155]
+    paths:
+      - 'tests/informes/auth_real_local.mjs'
+      - 'src/core/informes_identidad.js'
+      - '.github/workflows/test-auth-local.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  auth-local:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Crear Supabase desechable sin vincularlo a la nube
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/zx-auth-local"
+          cd "$RUNNER_TEMP/zx-auth-local"
+          npx --yes supabase@2.122.1 init --help >/dev/null
+          npx --yes supabase@2.122.1 init
+          npx --yes supabase@2.122.1 start --help >/dev/null
+          test -f supabase/config.toml
+          mkdir -p supabase/templates
+          printf '%s\n' '<p>ZX-CODIGO: {{ .Token }}</p>' > supabase/templates/magic_link.html
+          cat >> supabase/config.toml <<'EOF'
+
+          [auth.email.template.magic_link]
+          subject = "ZX prueba local"
+          content_path = "./supabase/templates/magic_link.html"
+          EOF
+          npx --yes supabase@2.122.1 start -x realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor > "$RUNNER_TEMP/zx-start.log" 2>&1 || { echo "No se pudo iniciar el entorno local"; exit 1; }
+          umask 077
+          npx --yes supabase@2.122.1 status -o env > "$RUNNER_TEMP/zx-auth-local.env"
+      - name: Probar envío local y verificación de cuenta
+        run: node tests/informes/auth_real_local.mjs "$RUNNER_TEMP/zx-auth-local.env"
+      - name: Detener entorno temporal
+        if: always()
+        shell: bash
+        run: |
+          if test -d "$RUNNER_TEMP/zx-auth-local"; then
+            cd "$RUNNER_TEMP/zx-auth-local"
+            npx --yes supabase@2.122.1 stop --no-backup >/dev/null 2>&1 || true
+          fi
+          rm -f "$RUNNER_TEMP/zx-auth-local.env" "$RUNNER_TEMP/zx-start.log"
