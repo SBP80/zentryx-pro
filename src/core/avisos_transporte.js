@@ -1,4 +1,4 @@
-// ZENTRYX PRO - Transporte HTTP de avisos V1001.
+// ZENTRYX PRO - Transporte HTTP de avisos V1002.
 // Utiliza la sesión de Supabase Auth, nunca el PIN o la sesión local como credencial.
 // La API debe estar en el mismo origen HTTPS. No se envían tokens a otros dominios.
 (function(){
@@ -58,7 +58,7 @@ window.ZX_crearTransporteAvisos=crearTransporte;
 // Activación explícita desde la configuración del alojamiento, una vez publicada la API.
 // No se cambia el acceso habitual ni se crea una cuenta de manera automática.
 if(window.ZX_AVISOS_API_HABILITADA===true&&!window.ZX_AVISOS_DISPOSITIVOS_TRANSPORTE&&window.isSecureContext===true){
- const auth=window.sb?.auth;
+ const auth=window.ZX_SESION_SEGURA_INFORMES;
  if(auth&&typeof window.ZENTRYX_readSession==="function"&&typeof window.ZENTRYX_sessionValid==="function"){
   window.ZX_AVISOS_DISPOSITIVOS_TRANSPORTE=crearTransporte({auth,leerSesion:window.ZENTRYX_readSession,validarSesion:window.ZENTRYX_sessionValid,origen:location.origin,fetcher:window.fetch.bind(window)});
  }
