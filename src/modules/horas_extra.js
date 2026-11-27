@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - HORAS EXTRA
+// V3090 - INFORME PERSONAL SEMANAL DE VIERNES A JUEVES SIN FIRMAS.
 // V3089 - INTERFAZ PC/TABLET: ACTIVA EL ESTILO DESKTOP EN LA PANTALLA PRINCIPAL, RESUMEN COMPACTO Y REGISTROS EN DOS COLUMNAS. IPHONE NO CAMBIA.
 // V3088 - INTERFAZ PC/TABLET: CONTENIDO CENTRADO, CABECERA DIFERENCIADA Y REGISTROS EN DOS COLUMNAS EN ESCRITORIO. IPHONE NO CAMBIA.
 // V3087 - UN SOLO FLUJO PARA VER, COMPARTIR E IMPRIMIR PDF
@@ -1004,6 +1005,151 @@ window.ZX_enviarHorasExtra=function(){
   window.ZX_imprimirHorasExtra();
 };
 
+
+function zxHxFechaLocal(d){
+  return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+}
+function zxHxSemana(base,desplazamiento=0){
+  const d=new Date(base+"T12:00:00");
+  if(!Number.isFinite(d.getTime()))throw Error("Fecha no válida.");
+  d.setDate(d.getDate()-((d.getDay()+2)%7)+desplazamiento*7);
+  return Array.from({length:7},(_,i)=>{const f=new Date(d);f.setDate(f.getDate()+i);return zxHxFechaLocal(f);});
+}
+function zxHxHora(ms,fecha){
+  const d=new Date(ms),h=[d.getHours(),d.getMinutes(),d.getSeconds()].map(v=>String(v).padStart(2,"0")).join(":");
+  return zxHxFechaLocal(d)===fecha?h:formatoFecha(zxHxFechaLocal(d))+" "+h;
+}
+function zxHxNumero(v){
+  return v===null||v===undefined||v===""||!Number.isFinite(Number(v))||Number(v)<0?null:Number(v);
+}
+function zxHxTramos(j,eventos){
+  if(j.estado!=="cerrada")return null;
+  let objetivo=zxHxNumero(j.segundos_objetivo);
+  if(objetivo===null){const m=zxHxNumero(j.minutos_objetivo);objetivo=m===null?null:m*60;}
+  if(j.es_festivo||j.tipo_festivo)objetivo=0;
+  if(objetivo===null)return null;
+  let restante=objetivo,estado="fuera",inicio=null,ultimo=null,entradas=0,salidas=0;
+  const tramos=[],lista=eventos.slice().sort((a,b)=>new Date(a.created_at)-new Date(b.created_at));
+  function cerrarTrabajo(t){
+    if(inicio===null)return false;
+    const seg=Math.floor((t-inicio)/1000);
+    if(seg<0)return false;
+    const ordinario=Math.min(restante,seg);restante-=ordinario;
+    if(seg>ordinario)tramos.push({inicio:inicio+ordinario*1000,fin:t,segundos:seg-ordinario});
+    inicio=null;return true;
+  }
+  for(const f of lista){
+    const t=new Date(f.created_at).getTime();
+    if(!Number.isFinite(t)||ultimo!==null&&t<ultimo)return null;
+    ultimo=t;
+    switch(f.tipo){
+      case "entrada":if(estado!=="fuera"||entradas++)return null;estado="trabajo";inicio=t;break;
+      case "inicio_comida":case "inicio_descanso":
+        if(estado!=="trabajo"||!cerrarTrabajo(t))return null;
+        estado=f.tipo==="inicio_comida"?"comida":"descanso";break;
+      case "fin_comida":case "fin_descanso":
+        if(estado!==(f.tipo==="fin_comida"?"comida":"descanso"))return null;
+        estado="trabajo";inicio=t;break;
+      case "salida":
+        if(estado==="fuera"||salidas++)return null;
+        if(estado==="trabajo"&&!cerrarTrabajo(t))return null;
+        estado="fuera";break;
+      default:return null;
+    }
+  }
+  if(entradas!==1||salidas!==1||estado!=="fuera"||lista[lista.length-1]?.tipo!=="salida")return null;
+  return tramos;
+}
+function zxHxModelo(dias,jornadas,registros,eventos,nombre,hoy=zxHxFechaLocal(new Date())){
+  let totalMin=0,totalCent=0;const avisos=[];
+  const filas=dias.map(fecha=>{
+    let minutos=0,cent=0,pendiente=false;const tramos=[],problemas=[];
+    const js=jornadas.filter(j=>String(j.fecha).slice(0,10)===fecha);
+    const rs=registros.filter(r=>String(r.fecha).slice(0,10)===fecha);
+    function avisar(msg){problemas.push(msg);pendiente=true;}
+    for(const j of js){
+      const extras=rs.filter(r=>String(r.jornada_id)===String(j.id));
+      if(j.estado!=="cerrada"){avisar("Jornada abierta o pendiente");continue;}
+      const t=zxHxTramos(j,eventos.filter(e=>String(e.jornada_id)===String(j.id)));
+      const seg=t?t.reduce((n,x)=>n+x.segundos,0):null;
+      const guardado=zxHxNumero(j.segundos_extra),minGuardado=zxHxNumero(j.minutos_extra);
+      const esperado=guardado!==null?Math.floor(guardado/60):minGuardado;
+      if(extras.length>1){avisar("Registros duplicados");continue;}
+      if(!extras.length){
+        if(esperado===null||esperado>0||seg===null||Math.floor(seg/60)>0)avisar("Revisar jornada sin registro de horas");
+        continue;
+      }
+      const reg=extras[0],min=zxHxNumero(reg.minutos),importe=zxHxNumero(reg.importe);
+      if(min===null||importe===null||!Number.isInteger(min)){avisar("Importe o duración sin confirmar");continue;}
+      minutos+=min;cent+=Math.round(importe*100);
+      if(seg===null||Math.floor(seg/60)!==min||esperado!==null&&esperado!==min||guardado!==null&&guardado!==seg){
+        avisar("Horario pendiente de conciliar");continue;
+      }
+      if(min>0)tramos.push(...t);
+    }
+    for(const reg of rs){
+      if(!js.some(j=>String(j.id)===String(reg.jornada_id)))avisar("Registro sin jornada asociada");
+    }
+    tramos.sort((a,b)=>a.inicio-b.inicio);
+    if(problemas.length)avisos.push(formatoFecha(fecha)+": "+[...new Set(problemas)].join("; "));
+    totalMin+=minutos;totalCent+=cent;
+    return {fecha,minutos,cent,tramos:tramos.map(t=>({inicio:zxHxHora(t.inicio,fecha),fin:zxHxHora(t.fin,fecha)})),estado:pendiente?"Revisar":fecha>hoy?"Día futuro":minutos>0?"Registrado":"Sin horas",pendiente};
+  });
+  return {desde:dias[0],hasta:dias[6],nombre:String(nombre||""),filas,totalMin,totalCent,avisos};
+}
+async function zxHxPaginas(consulta){
+  const out=[],tam=100;
+  for(let n=0;;n+=tam){
+    const r=await consulta().order("id",{ascending:true}).range(n,n+tam-1);
+    if(r.error||!Array.isArray(r.data))throw Error("No se pudieron leer todos los registros.");
+    out.push(...r.data);if(r.data.length<tam)return out;
+  }
+}
+async function zxHxLeerSemana(dias,uid){
+  if(esOffline()||!uid||!sb())throw Error("Necesitas conexión y una sesión válida.");
+  const leer=tabla=>zxHxPaginas(()=>sb().from(tabla).select("*").eq("usuario_id",uid).gte("fecha",dias[0]).lte("fecha",dias[6]));
+  const [jornadas,registros]=await Promise.all([leer("jornadas"),leer("horas_extra_pro")]);
+  const eventos=[];
+  for(let i=0;i<jornadas.length;i+=40){
+    const ids=jornadas.slice(i,i+40).map(j=>String(j.id));
+    eventos.push(...await zxHxPaginas(()=>sb().from("fichajes").select("id,jornada_id,tipo,created_at").eq("usuario_id",uid).in("jornada_id",ids)));
+  }
+  if(String(sesion().id||"")!==uid)throw Error("La sesión ha cambiado.");
+  return {jornadas,registros,eventos};
+}
+function zxHxSemanaHTML(m){
+  const filas=m.filas.map(f=>'<tr><td>'+limpiar(formatoFecha(f.fecha))+'</td><td>'+ (f.tramos.map(t=>limpiar(t.inicio)).join("<br>")||"—")+'</td><td>'+(f.tramos.map(t=>limpiar(t.fin)).join("<br>")||"—")+'</td><td>'+limpiar(formatoMin(f.minutos))+'</td><td>'+limpiar(formatoDinero(f.cent/100))+'</td></tr>'+
+    (f.pendiente?'<tr><td colspan="5" style="color:#b45309">Pendiente de revisar</td></tr>':"")).join("");
+  return '<div class="zx_hx_doc_title">Horas extraordinarias</div><div class="zx_hx_doc_sub">'+limpiar(m.nombre)+' · '+limpiar(formatoFecha(m.desde))+' – '+limpiar(formatoFecha(m.hasta))+'</div>'+
+    '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px;text-align:left" class="zx_hx_doc_table"><thead><tr><th>Fecha</th><th>Inicio</th><th>Final</th><th>Horas h:min</th><th>Importe €</th></tr></thead><tbody>'+filas+'</tbody></table></div>'+
+    '<div class="zx_hx_totales">Total horas: '+limpiar(formatoDuracion(m.totalMin))+'<br>Total importe: '+limpiar(formatoDinero(m.totalCent/100))+'</div>'+
+    (m.avisos.length?'<p style="color:#b45309;font-size:14px">Totales provisionales de registros disponibles. Revisa antes de enviar.</p><div style="font-size:13px;color:#b45309">'+m.avisos.map(limpiar).join("<br>")+'</div>':'');
+}
+function zxHxAbrirSemana(){
+  asegurarEstiloVistaHoras();window.ZX_cerrarVistaHorasExtra();
+  const u=sesion(),uid=String(u.id||""),base=zxHxFechaLocal(new Date());
+  let desplazamiento=0,peticion=0;
+  const vista=document.createElement("div");vista.id="zx_hx_preview";
+  vista.innerHTML='<div id="zx_hx_preview_actions"><button type="button" data-zx-hx-cerrar>← Volver</button><button type="button" data-zx-hx-anterior aria-label="Semana anterior">‹</button><button type="button" data-zx-hx-siguiente aria-label="Semana siguiente">›</button></div><div id="zx_hx_preview_scroll"><div id="zx_hx_print_doc"><div data-zx-hx-semana></div></div></div>';
+  document.body.appendChild(vista);document.body.style.overflow="hidden";
+  const datos=vista.querySelector("[data-zx-hx-semana]"),ant=vista.querySelector("[data-zx-hx-anterior]"),sig=vista.querySelector("[data-zx-hx-siguiente]");
+  async function cargar(){
+    const propia=++peticion,dias=zxHxSemana(base,desplazamiento);
+    ant.disabled=true;sig.disabled=true;datos.textContent="Consultando horas extra...";
+    try{
+      const r=await zxHxLeerSemana(dias,uid);
+      if(!vista.isConnected||propia!==peticion)return;
+      datos.innerHTML=zxHxSemanaHTML(zxHxModelo(dias,r.jornadas,r.registros,r.eventos,u.nombre||u.usuario||uid));
+    }catch(e){if(vista.isConnected&&propia===peticion)datos.textContent=e.message||"No se pudo consultar la semana.";}
+    finally{if(vista.isConnected&&propia===peticion){ant.disabled=false;sig.disabled=desplazamiento>=0;}}
+  }
+  vista.querySelector("[data-zx-hx-cerrar]").onclick=window.ZX_cerrarVistaHorasExtra;
+  ant.onclick=()=>{desplazamiento--;cargar();};
+  sig.onclick=()=>{if(desplazamiento<0){desplazamiento++;cargar();}};
+  cargar();
+}
+window.ZX_horasExtraSemana=zxHxAbrirSemana;
+
 function renderHoras(datos){
   asegurarEstiloVistaHoras();
   app().innerHTML=`
@@ -1015,6 +1161,7 @@ function renderHoras(datos){
       </div>
     </div>
 
+    <div class="zx_card"><button type="button" class="zx_btn" id="zx_hx_semanal" style="width:100%;min-height:44px;background:#2563eb;color:#fff;border:0;border-radius:12px;font-weight:700">Informe semanal de horas extra</button></div>
     ${datos.length ? resumen(datos) : ""}
 
     <div class="zx_hx_list">
@@ -1026,6 +1173,7 @@ function renderHoras(datos){
     </div>
     </div>
   `;
+  document.getElementById("zx_hx_semanal").onclick=zxHxAbrirSemana;
 }
 
 window.ZX_horas_extra=async function(){
