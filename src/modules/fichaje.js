@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - FICHAJE PRO
+// V3164 - CONECTA EL PARTE AL CLIENTE COMÚN DE ENVÍOS.
 // V3163 - DATOS IDENTIFICATIVOS DE EMPRESA Y TRABAJADOR EN EL PDF ORDINARIO.
 // V3162 - ACCESO AL ARCHIVO DE HORAS NORMALES.
 // V3161 - CUATRO HORAS PREVISTAS DEL PARTE ORDINARIO, EN CAMPOS SEPARADOS.
@@ -3271,7 +3272,7 @@ async function zxPartePDFCrear(modelo){
 }
 // En producción no se simula el envío ni se declara enviado sin respuesta del servidor.
 function zxParteEnvioDisponible(config){
-  return !!config&&typeof config.enviar==="function"&&typeof config.destinatario==="string"&&config.destinatario.includes("@");
+  return !!config&&!config.bloqueado&&typeof config.enviar==="function"&&typeof config.destinatario==="string"&&config.destinatario.includes("@");
 }
 function zxPartePDFRevision(modal,doc,modelo,archivo,config,verificar){
   const caja=modal.querySelector(".zx_modal_caja");if(!caja)return;
@@ -3297,7 +3298,7 @@ function zxPartePDFRevision(modal,doc,modelo,archivo,config,verificar){
   capa.addEventListener("keydown",e=>{if(e.key==="Escape"){e.preventDefault();cerrar();}});
   modal.appendChild(capa);caja.inert=true;caja.style.overflow="hidden";
   if(!zxParteEnvioDisponible(config)){
-    confirm.disabled=true;status.textContent="El envío directo todavía no está conectado. No se enviará ningún correo.";
+    confirm.disabled=true;status.textContent=config?.mensaje||"El envío directo todavía no está conectado. No se enviará ningún correo.";
   }
   confirm.onclick=async()=>{
     if(enviando||terminado||!zxParteEnvioDisponible(config))return;
@@ -3312,7 +3313,7 @@ function zxPartePDFRevision(modal,doc,modelo,archivo,config,verificar){
       terminado=true;status.textContent=config.simulacion?"Prueba correcta. No se ha enviado ningún correo real.":"Envío aceptado por el servidor.";
       confirm.textContent=config.simulacion?"Prueba completada":"Enviado";volver.textContent="Cerrar";
     }catch(e){if(capa.isConnected)status.textContent=e.message||"No se pudo enviar el documento.";}
-    finally{enviando=false;if(capa.isConnected){volver.disabled=false;confirm.disabled=terminado;}}
+    finally{enviando=false;if(capa.isConnected){volver.disabled=false;confirm.disabled=terminado||!zxParteEnvioDisponible(config);}}
   };
 }
 function zxPartePDFAccion(datos,filas,dias,uid,modal){
@@ -3337,8 +3338,8 @@ function zxPartePDFAccion(datos,filas,dias,uid,modal){
       const doc=await zxPartePDFCrear(modelo);
       if(!modal.isConnected||!preparar.isConnected||String(sesion().id||"")!==uid)return;
       const archivo=new File([doc.blob],"parte_ordinario_borrador_"+dias[0]+"_"+dias[4]+".pdf",{type:"application/pdf"});
-      // El proveedor de correo real deberá implementarse aparte. La demo suministra solo una simulación.
-      const config=window.ZX_PARTE_ORDINARIO_ENVIO_PRUEBA||null;
+      const config=await window.ZX_ENVIO_INFORMES?.preparar("normales",modelo,archivo)||null;
+      if(!modal.isConnected||!preparar.isConnected||String(sesion().id||"")!==uid)return;
       estado.textContent="";
       zxPartePDFRevision(modal,doc,modelo,archivo,config,async()=>{
         const nuevos=await verificarDatos();
