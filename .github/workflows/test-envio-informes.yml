@@ -5,6 +5,9 @@ on:
     paths:
       - 'server/informes/envio.mjs'
       - 'tests/informes/envio.test.mjs'
+      - 'tests/informes/cliente.test.mjs'
+      - 'src/core/informes_envio.js'
+      - 'src/core/informes_archivo.js'
       - '.github/workflows/test-envio-informes.yml'
   workflow_dispatch:
 permissions:
@@ -18,4 +21,4 @@ jobs:
         with:
           persist-credentials: false
       - name: Comprobar servicio sin credenciales ni envios reales
-        run: node --test tests/informes/envio.test.mjs
+        run: node --test tests/informes/envio.test.mjs tests/informes/cliente.test.mjs
