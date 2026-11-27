@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - FICHAJE PRO
+// V3158 - FIRMA DIARIA: PANEL FIJO SIN DESPLAZAMIENTO DURANTE EL TRAZO.
 // V3157 - BORRADOR DE PARTE ORDINARIO CON FIRMA DIARIA LOCAL VINCULADA A LOS FICHAJES.
 // V3156 - REGISTRO SEMANAL: SEPARA HORAS ORDINARIAS Y EXTRA SIN ALTERAR FICHAJES.
 // V3155 - REGISTRO SEMANAL LUNES A VIERNES, VISTA DE REVISION DE SOLO LECTURA.
@@ -3054,20 +3055,52 @@ function zxSemanaHTML(filas,dias,uid){
 }
 function zxFirmaPanel(modal,datos,dia,uid,recargar){
   if(String(sesion().id||"")!==uid || !zxSemanaSeparar(dia) || dia.fecha>fechaHoyISO()) return;
-  const previo=modal.querySelector("[data-zx-firma-panel]");
-  if(previo) previo.remove();
+  if(modal.querySelector("[data-zx-firma-panel]")) return;
+  const caja=modal.querySelector(".zx_modal_caja");
+  if(!caja) return;
+  const capa=document.createElement("div");
+  capa.style.cssText="position:absolute;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;padding:12px;background:#0f172a80;overscroll-behavior:none;touch-action:none;box-sizing:border-box";
   const panel=document.createElement("section");
   panel.setAttribute("data-zx-firma-panel","");
-  panel.style.cssText="padding:12px;background:#fff;border:1px solid #cbd5e1;border-radius:12px;margin:8px 0";
+  panel.setAttribute("role","dialog");
+  panel.setAttribute("aria-modal","true");
+  panel.setAttribute("aria-label","Firma diaria");
+  panel.style.cssText="box-sizing:border-box;width:100%;max-width:480px;max-height:100%;padding:14px;background:#fff;border:1px solid #cbd5e1;border-radius:18px;overscroll-behavior:none;touch-action:none;user-select:none;-webkit-user-select:none";
+  const previoInert=caja.inert;
+  const previoAria=caja.getAttribute("aria-hidden");
+  const previoOverflow=caja.style.overflow;
+  const scrollAnterior=caja.scrollTop;
+  const focoAnterior=document.activeElement;
+  let cerrada=false;
+  function cerrarFirma(){
+    if(cerrada) return;
+    cerrada=true;
+    capa.remove();
+    caja.inert=previoInert;
+    if(previoAria===null)caja.removeAttribute("aria-hidden");else caja.setAttribute("aria-hidden",previoAria);
+    caja.style.overflow=previoOverflow;
+    caja.scrollTop=scrollAnterior;
+    if(focoAnterior?.isConnected){try{focoAnterior.focus({preventScroll:true});}catch(_){}}
+  }
   panel.innerHTML='<b style="font-size:19px">Firma · '+limpiar(formatoFechaES(dia.fecha))+'</b>'+
     '<p style="font-size:15px;margin:6px 0">Confirma el parte ordinario de este día. Dibuja tu firma con el dedo.</p>'+
-    '<canvas aria-label="Zona de firma" width="600" height="210" style="display:block;width:100%;height:auto;touch-action:none;border:1px solid #94a3b8;border-radius:8px;background:#fff"></canvas>'+
+    '<canvas aria-label="Zona de firma" width="600" height="210" style="display:block;width:100%;height:clamp(80px,26dvh,170px);touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none;border:1px solid #94a3b8;border-radius:8px;background:#fff"></canvas>'+
     '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">'+
     '<button type="button" data-zx-limpiar style="flex:1;min-height:44px">Borrar</button>'+
     '<button type="button" data-zx-cancelar style="flex:1;min-height:44px">Cancelar</button>'+
     '<button type="button" data-zx-guardar class="zx_btn_big zx_azul" disabled>Guardar firma de prueba</button></div>'+
     '<p data-zx-error role="status" style="font-size:15px;color:#b45309"></p>';
-  datos.prepend(panel);
+  capa.appendChild(panel);
+  modal.appendChild(capa);
+  caja.inert=true;
+  caja.setAttribute("aria-hidden","true");
+  caja.style.overflow="hidden";
+  // Safari iOS: no permitir arrastre de la página ni rebote durante la firma.
+  capa.addEventListener("touchmove",e=>{if(e.cancelable)e.preventDefault();},{passive:false});
+  capa.addEventListener("wheel",e=>{if(e.cancelable)e.preventDefault();},{passive:false});
+  capa.addEventListener("keydown",e=>{if(e.key==="Escape"){e.preventDefault();cerrarFirma();}});
+  panel.tabIndex=-1;
+  try{panel.focus({preventScroll:true});}catch(_){}
   const c=panel.querySelector("canvas"),ctx=c.getContext("2d");
   const guardar=panel.querySelector("[data-zx-guardar]"),error=panel.querySelector("[data-zx-error]");
   if(!ctx){error.textContent="No se puede utilizar el área de firma.";return;}
@@ -3092,7 +3125,7 @@ function zxFirmaPanel(modal,datos,dia,uid,recargar){
   function fin(e){if(e.pointerId===activo){activo=null;ultimo=null;}}
   c.addEventListener("pointerup",fin);c.addEventListener("pointercancel",fin);c.addEventListener("lostpointercapture",fin);
   panel.querySelector("[data-zx-limpiar]").onclick=()=>{ctx.clearRect(0,0,c.width,c.height);trazos=0;guardar.disabled=true;error.textContent="";};
-  panel.querySelector("[data-zx-cancelar]").onclick=()=>panel.remove();
+  panel.querySelector("[data-zx-cancelar]").onclick=cerrarFirma;
   guardar.onclick=async()=>{
     if(trazos<3)return;
     guardar.disabled=true;error.textContent="Comprobando registros...";
@@ -3102,10 +3135,11 @@ function zxFirmaPanel(modal,datos,dia,uid,recargar){
       if(!panel.isConnected||String(sesion().id||"")!==uid)return;
       if(!zxSemanaSeparar(nueva)||nueva.huella!==dia.huella){error.textContent="Los fichajes han cambiado. Vuelve a abrir la jornada y revisa los datos.";return;}
       zxFirmaGuardar(uid,nueva,c.toDataURL("image/png"));
+      cerrarFirma();
       await recargar();
     }catch(e){if(panel.isConnected){error.textContent=e.message||"No se pudo guardar la firma.";guardar.disabled=false;}}
   };
-  panel.scrollIntoView({block:"start",behavior:"auto"});
+  // No desplazar la lista al abrir la firma.
 }
 
 function zxAbrirRegistroSemanal(){
