@@ -1,0 +1,37 @@
+name: Prueba aislada de firmas diarias
+on:
+  push:
+    branches: [pruebas-registro-semanal-v3155]
+    paths:
+      - 'sql/pendientes/SQL_FIRMAS_JORNADA_V1.sql'
+      - 'sql/pruebas/TEST_FIRMAS_JORNADA_V1.sql'
+      - '.github/workflows/test-firmas-jornada.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: zx_firmas_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d zx_firmas_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d4c50c0e18e6b23d7
+        with:
+          persist-credentials: false
+      - name: Ejecutar pruebas en PostgreSQL desechable
+        env:
+          PGPASSWORD: local_test_only
+        run: psql -h 127.0.0.1 -p 5432 -U postgres -d zx_firmas_test -v ON_ERROR_STOP=1 -f sql/pruebas/TEST_FIRMAS_JORNADA_V1.sql
