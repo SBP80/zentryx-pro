@@ -12,6 +12,8 @@ on:
       - 'server/informes/programador_avisos.mjs'
       - 'server/informes/fuentes_laborales.mjs'
       - 'server/informes/runtime_avisos.mjs'
+      - 'server/informes/api_dispositivos.mjs'
+      - 'tests/informes/api_dispositivos.test.mjs'
       - 'tests/informes/runtime_avisos.test.mjs'
       - 'tests/informes/fuentes_laborales.test.mjs'
       - 'tests/informes/programador_avisos.test.mjs'
@@ -43,4 +45,4 @@ jobs:
         with:
           persist-credentials: false
       - name: Comprobar servicio sin credenciales ni envios reales
-        run: node --test tests/informes/envio.test.mjs tests/informes/cliente.test.mjs tests/informes/identidad.test.mjs tests/informes/proveedores.test.mjs tests/informes/destinatarios.test.mjs tests/informes/avisos.test.mjs tests/informes/sw-avisos.test.mjs tests/informes/avisos_dispositivos.test.mjs tests/informes/dispositivos.test.mjs tests/informes/webpush.test.mjs tests/informes/programador_avisos.test.mjs tests/informes/fuentes_laborales.test.mjs tests/informes/runtime_avisos.test.mjs
+        run: node --test tests/informes/envio.test.mjs tests/informes/cliente.test.mjs tests/informes/identidad.test.mjs tests/informes/proveedores.test.mjs tests/informes/destinatarios.test.mjs tests/informes/avisos.test.mjs tests/informes/sw-avisos.test.mjs tests/informes/avisos_dispositivos.test.mjs tests/informes/dispositivos.test.mjs tests/informes/webpush.test.mjs tests/informes/programador_avisos.test.mjs tests/informes/fuentes_laborales.test.mjs tests/informes/runtime_avisos.test.mjs tests/informes/api_dispositivos.test.mjs
