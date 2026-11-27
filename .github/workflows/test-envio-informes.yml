@@ -1,0 +1,21 @@
+name: Pruebas del servicio de envio de informes
+on:
+  push:
+    branches: [pruebas-registro-semanal-v3155]
+    paths:
+      - 'server/informes/envio.mjs'
+      - 'tests/informes/envio.test.mjs'
+      - '.github/workflows/test-envio-informes.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  envio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Comprobar servicio sin credenciales ni envios reales
+        run: node --test tests/informes/envio.test.mjs
