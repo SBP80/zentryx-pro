@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - FICHAJE PRO
+// V3155 - REGISTRO SEMANAL LUNES A VIERNES, VISTA DE REVISION DE SOLO LECTURA.
 // V3154 - INTERFAZ PC/TABLET: PANTALLA PRINCIPAL EN DOS COLUMNAS, TARJETAS MÁS CLARAS Y MODALES MÁS ANCHOS EN ESCRITORIO. IPHONE NO CAMBIA.
 // V3153 - DURACIONES CON FORMATO h:min:s VISIBLE + km NORMALIZADO EN RESÚMENES
 // V3152 - MEDIDA KM VISIBLE EN CAMPOS DE VEHÍCULO
@@ -2909,6 +2910,141 @@ async function verFichajesJornada(jornadaId){
   });
 }
 
+
+// ===============================
+// REGISTRO SEMANAL DE JORNADA V3155 (solo lectura)
+// ===============================
+function zxSemanaFecha(base,desplazamiento=0){
+  const d=new Date(base+"T12:00:00");
+  if(!Number.isFinite(d.getTime())) throw new Error("Fecha no válida");
+  d.setDate(d.getDate()-((d.getDay()+6)%7)+desplazamiento*7);
+  const dias=[];
+  for(let i=0;i<5;i++){
+    const f=new Date(d);
+    f.setDate(f.getDate()+i);
+    dias.push(fechaLocalISO(f));
+  }
+  return dias;
+}
+
+async function zxSemanaLeerPaginas(consulta){
+  const lista=[];
+  const tam=100;
+  for(let inicio=0;;inicio+=tam){
+    const r=await consulta().order("id",{ascending:true}).range(inicio,inicio+tam-1);
+    if(r.error || !Array.isArray(r.data)) throw new Error("No se pudieron consultar todos los registros.");
+    lista.push(...r.data);
+    if(r.data.length<tam) return lista;
+  }
+}
+
+async function zxSemanaLeer(dias,uid){
+  if(zxOffline()) throw new Error("Conecta el iPhone a internet para consultar el registro completo.");
+  if(!uid || !sb()) throw new Error("No hay sesión disponible.");
+  const jornadas=await zxSemanaLeerPaginas(()=>sb().from("jornadas").select("*").eq("usuario_id",uid).gte("fecha",dias[0]).lte("fecha",dias[4]));
+  const eventos=[];
+  for(let i=0;i<jornadas.length;i+=40){
+    const ids=jornadas.slice(i,i+40).map(j=>String(j.id));
+    const parte=await zxSemanaLeerPaginas(()=>sb().from("fichajes").select("id,jornada_id,tipo,created_at").eq("usuario_id",uid).in("jornada_id",ids));
+    eventos.push(...parte);
+  }
+  if(String(sesion().id||"")!==uid) throw new Error("La sesión ha cambiado. Abre de nuevo el registro.");
+  return {jornadas,eventos};
+}
+
+function zxSemanaPreparar(dias,jornadas,eventos){
+  return dias.map(fecha=>{
+    const sesiones=jornadas.filter(j=>String(j.fecha).slice(0,10)===fecha)
+      .sort((a,b)=>String(a.entrada||a.created_at||"").localeCompare(String(b.entrada||b.created_at||"")));
+    return {fecha,sesiones:sesiones.map(j=>{
+      const fichajes=eventos.filter(f=>String(f.jornada_id)===String(j.id))
+        .sort((a,b)=>new Date(a.created_at)-new Date(b.created_at));
+      let estado="fuera",valido=true;
+      const pasos={fuera:{entrada:"dentro"},dentro:{inicio_comida:"comida",inicio_descanso:"descanso",salida:"fuera"},comida:{fin_comida:"dentro",salida:"fuera"},descanso:{fin_descanso:"dentro",salida:"fuera"}};
+      let entradas=0,salidas=0;
+      for(const f of fichajes){
+        if(!Number.isFinite(new Date(f.created_at).getTime()) || !pasos[estado][f.tipo]){valido=false;break;}
+        estado=pasos[estado][f.tipo];
+        if(f.tipo==="entrada") entradas++;
+        if(f.tipo==="salida") salidas++;
+      }
+      const cerrada=j.estado==="cerrada";
+      const completa=cerrada && valido && entradas===1 && salidas===1 && estado==="fuera" && fichajes[0]?.tipo==="entrada" && fichajes[fichajes.length-1]?.tipo==="salida";
+      const resumen=completa?calcularEnVivo(fichajes,"fuera"):null;
+      const horas=tipo=>fichajes.filter(f=>f.tipo===tipo).map(f=>fechaLocalISO(f.created_at)===fecha?horaCorta(f.created_at):fechaCorta(f.created_at)).join(" / ")||"—";
+      return {entrada:horas("entrada"),comida:horas("inicio_comida"),regreso:horas("fin_comida"),salida:horas("salida"),descanso:horas("inicio_descanso"),finDescanso:horas("fin_descanso"),cerrada,completa,resumen};
+    })};
+  });
+}
+
+function zxSemanaHTML(filas,dias){
+  const nombres=["Lunes","Martes","Miércoles","Jueves","Viernes"];
+  let total=0,incompletas=0;
+  const contenido=filas.map((dia,i)=>{
+    const cuerpo=dia.sesiones.map((j,n)=>{
+      if(j.completa) total+=j.resumen.trabajadoSeg;
+      else incompletas++;
+      return '<div style="border-top:1px solid #d5deeb;padding:8px 0">'+
+        (dia.sesiones.length>1?'<b>Jornada '+(n+1)+'</b><br>':'')+
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;font-size:16px">'+
+        '<span>Entrada <b>'+limpiar(j.entrada)+'</b></span><span>Salida <b>'+limpiar(j.salida)+'</b></span>'+
+        '<span>Comida <b>'+limpiar(j.comida)+'</b></span><span>Regreso <b>'+limpiar(j.regreso)+'</b></span>'+
+        (j.descanso!=="—"||j.finDescanso!=="—"?'<span>Descanso <b>'+limpiar(j.descanso)+'</b></span><span>Regreso <b>'+limpiar(j.finDescanso)+'</b></span>':'')+
+        '</div><div style="margin-top:5px;font-size:16px">'+
+        (j.completa?'Trabajado: <b>'+formatoSeg(j.resumen.trabajadoSeg)+' h:min:s</b>':'<b style="color:#b45309">'+(j.cerrada?'Registro incompleto · revisar fichajes':'Jornada abierta')+'</b>')+'</div></div>';
+    }).join("");
+    return '<div style="padding:10px 0;border-bottom:1px solid #d5deeb"><b style="font-size:18px">'+nombres[i]+' · '+limpiar(formatoFechaES(dia.fecha))+'</b>'+
+      (cuerpo||'<div style="font-size:16px;color:#64748b">'+(dia.fecha>fechaHoyISO()?'Día futuro':'Sin registros')+'</div>')+'</div>';
+  }).join("");
+  return '<p style="font-size:16px;margin:6px 0">Vista de revisión · no genera todavía el PDF.</p>'+contenido+
+    '<p style="font-size:18px"><b>Total jornadas completas: '+formatoSeg(total)+' h:min:s</b></p>'+
+    (incompletas?'<p style="color:#b45309;font-size:16px">Hay '+incompletas+' jornadas abiertas o incompletas. El total no incluye esas jornadas.</p>':'');
+}
+
+function zxAbrirRegistroSemanal(){
+  cerrarModal();
+  const uid=String(sesion().id||"");
+  const base=fechaHoyISO();
+  let desplazamiento=0;
+  document.body.insertAdjacentHTML("beforeend",
+    '<div id="zx_modal_fichaje" class="zx_modal_fondo"><div class="zx_modal_caja">'+
+    '<button type="button" class="zx_btn_big zx_gris" id="zx_semana_cerrar">Cerrar</button>'+
+    '<h2>Registro semanal</h2><div style="display:grid;grid-template-columns:44px 1fr 44px;gap:8px;align-items:center;text-align:center">'+
+    '<button type="button" id="zx_semana_ant" aria-label="Semana anterior" style="min-height:44px;font-size:22px;color:#0866ed">‹</button>'+
+    '<b id="zx_semana_periodo" style="font-size:17px"></b>'+
+    '<button type="button" id="zx_semana_sig" aria-label="Semana siguiente" style="min-height:44px;font-size:22px;color:#0866ed">›</button></div>'+
+    '<div id="zx_semana_datos" role="status" aria-live="polite"></div></div></div>');
+  const modal=document.getElementById("zx_modal_fichaje");
+  const datos=modal.querySelector("#zx_semana_datos");
+  const periodo=modal.querySelector("#zx_semana_periodo");
+  const anterior=modal.querySelector("#zx_semana_ant");
+  const siguiente=modal.querySelector("#zx_semana_sig");
+  let solicitud=0;
+  async function cargar(){
+    const propia=++solicitud;
+    const dias=zxSemanaFecha(base,desplazamiento);
+    periodo.textContent=formatoFechaES(dias[0])+" – "+formatoFechaES(dias[4]);
+    anterior.disabled=true;siguiente.disabled=true;
+    datos.textContent="Consultando jornadas...";
+    try{
+      const r=await zxSemanaLeer(dias,uid);
+      if(!modal.isConnected||propia!==solicitud) return;
+      datos.innerHTML=zxSemanaHTML(zxSemanaPreparar(dias,r.jornadas,r.eventos),dias);
+    }catch(e){
+      if(!modal.isConnected||propia!==solicitud) return;
+      datos.textContent=e.message||"No se pudo consultar la semana.";
+      const reintentar=document.createElement("button");
+      reintentar.type="button";reintentar.className="zx_btn_big zx_azul";reintentar.textContent="Reintentar";reintentar.onclick=cargar;datos.appendChild(reintentar);
+    }finally{
+      if(modal.isConnected&&propia===solicitud){anterior.disabled=false;siguiente.disabled=desplazamiento>=0;}
+    }
+  }
+  modal.querySelector("#zx_semana_cerrar").onclick=cerrarModal;
+  anterior.onclick=()=>{desplazamiento--;cargar();};
+  siguiente.onclick=()=>{if(desplazamiento<0){desplazamiento++;cargar();}};
+  cargar();
+}
+
 // ===============================
 // RENDER
 // ===============================
@@ -3653,6 +3789,10 @@ window.ZX_fichaje_real=async function(){
     ${renderResumenPrincipal(jornadaResumen,resumen,objetivoSeg,laboral,est.jornada ? "Resumen en vivo" : "Resumen última jornada")}
 
     <div class="zx_card">
+      <button type="button" class="zx_btn_big zx_azul" id="zx_registro_semanal">Registro semanal</button>
+    </div>
+
+    <div class="zx_card">
       ${renderBotonSeccion("Ver mis jornadas", misCount ? "Últimas "+misCount+" jornadas" : "Sin jornadas recientes", ZX_VER_MIS_JORNADAS, "ZX_toggleMisJornadas()") }
 
       ${ZX_VER_MIS_JORNADAS ? (jornadas.length ? jornadas.map(j=>renderJornadaMini(j,esAdmin())).join("") : `<div class="zx_text">Sin jornadas.</div>`) : ""}
@@ -3688,6 +3828,7 @@ window.ZX_fichaje_real=async function(){
   `;
 
   enlazarVehiculoRapido(vehiculoRapido);
+  document.getElementById("zx_registro_semanal").onclick=zxAbrirRegistroSemanal;
 
   document.getElementById("zx_btn_fichar").onclick=function(){
     if(accionDirecta==="entrada" && !vehiculoRapido.actual){
