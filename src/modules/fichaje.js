@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - FICHAJE PRO
+// V3159 - PDF DEL PARTE ORDINARIO SEMANAL CON FIRMAS LOCALES, SIN ALTERAR FICHAJES.
 // V3158 - FIRMA DIARIA: PANEL FIJO SIN DESPLAZAMIENTO DURANTE EL TRAZO.
 // V3157 - BORRADOR DE PARTE ORDINARIO CON FIRMA DIARIA LOCAL VINCULADA A LOS FICHAJES.
 // V3156 - REGISTRO SEMANAL: SEPARA HORAS ORDINARIAS Y EXTRA SIN ALTERAR FICHAJES.
@@ -3051,7 +3052,10 @@ function zxSemanaHTML(filas,dias,uid){
     '<div style="background:#eff6ff;padding:9px;border-radius:9px;font-size:16px"><b>Firmas: '+firmadas+' de '+firmables+' jornadas disponibles</b></div>'+contenido+
     '<p style="font-size:17px"><b>Total ordinario confirmado: '+formatoSeg(total)+' h:min:s</b></p>'+
     (pendientes?'<p style="color:#b45309;font-size:15px">Hay '+pendientes+' días pendientes de revisar; no incluidos en el total.</p>':'')+
-    '<p style="font-size:13px;color:#64748b">Firmas de prueba guardadas solo en este dispositivo. Aún no se sincronizan ni generan PDF.</p>';
+    '<p style="font-size:13px;color:#64748b">Firmas de prueba guardadas solo en este dispositivo.</p>'+
+    '<button type="button" class="zx_btn_big zx_azul" data-zx-pdf-preparar>Preparar PDF de prueba</button>'+
+    '<p role="status" data-zx-pdf-estado style="font-size:15px"></p>'+
+    '<button type="button" class="zx_btn_big zx_gris" data-zx-pdf-compartir hidden>Compartir PDF / correo</button>';
 }
 function zxFirmaPanel(modal,datos,dia,uid,recargar){
   if(String(sesion().id||"")!==uid || !zxSemanaSeparar(dia) || dia.fecha>fechaHoyISO()) return;
@@ -3142,6 +3146,114 @@ function zxFirmaPanel(modal,datos,dia,uid,recargar){
   // No desplazar la lista al abrir la firma.
 }
 
+// PDF A4: parte ordinario interno, no sustituye al registro horario real.
+function zxPartePDFModelo(filas,uid,nombre){
+  if(filas.length!==5) throw Error("Elige una semana completa.");
+  let total=0,firmas=0,pendientes=0;
+  const dias=filas.map((dia,i)=>{
+    const d=zxSemanaSeparar(dia),reg=zxFirmaLeer(uid,dia).reg;
+    if(d){total+=d.ordinario;if(reg)firmas++;else pendientes++;}
+    else if(dia.sesiones.length || dia.fecha>fechaHoyISO()) pendientes++;
+    return {fecha:dia.fecha,dia:["Lunes","Martes","Miércoles","Jueves","Viernes"][i],horas:d?formatoSeg(d.ordinario):"—",
+      estado:d?(reg?"Firmado":"Pendiente de firma"):(dia.sesiones.length?"Pendiente de revisar":dia.fecha>fechaHoyISO()?"Día futuro":"Sin registros"),
+      firma:d&&reg?reg.imagen:null};
+  });
+  return {nombre:String(nombre||uid),desde:filas[0].fecha,hasta:filas[4].fecha,dias,total:formatoSeg(total),firmas,pendientes};
+}
+function zxPartePDFBytes(jpeg,w,h){
+  if(!(jpeg instanceof Uint8Array)||jpeg.length<4||jpeg[0]!==255||jpeg[1]!==216) throw Error("Imagen PDF no válida.");
+  const enc=new TextEncoder(),partes=[],offsets=[0];let longitud=0;
+  function add(v){const b=typeof v==="string"?enc.encode(v):v;partes.push(b);longitud+=b.length;}
+  function obj(n,body){offsets[n]=longitud;add(n+" 0 obj\n");add(body);add("\nendobj\n");}
+  add("%PDF-1.4\n%ZENTRYX\n");
+  obj(1,"<< /Type /Catalog /Pages 2 0 R >>");
+  obj(2,"<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+  obj(3,"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>");
+  offsets[4]=longitud;add("4 0 obj\n<< /Type /XObject /Subtype /Image /Width "+w+" /Height "+h+" /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length "+jpeg.length+" >>\nstream\n");add(jpeg);add("\nendstream\nendobj\n");
+  const stream="q\n595.28 0 0 841.89 0 0 cm\n/Im0 Do\nQ\n";
+  obj(5,"<< /Length "+enc.encode(stream).length+" >>\nstream\n"+stream+"endstream");
+  const xref=longitud;
+  add("xref\n0 6\n0000000000 65535 f \n"+offsets.slice(1).map(n=>String(n).padStart(10,"0")+" 00000 n \n").join("")+"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF\n");
+  return new Blob(partes,{type:"application/pdf"});
+}
+function zxPartePDFImagen(src){
+  return new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(Error("No se pudo leer una firma. Vuelve a firmar ese día."));img.src=src;});
+}
+async function zxPartePDFCrear(modelo){
+  const c=document.createElement("canvas");c.width=1240;c.height=1754;
+  const ctx=c.getContext("2d");if(!ctx)throw Error("No se puede generar el PDF.");
+  const txt=(t,x,y,size=26,bold=false,color="#17243a")=>{ctx.font=(bold?"700 ":"400 ")+size+"px Arial,sans-serif";ctx.fillStyle=color;ctx.fillText(String(t),x,y);};
+  const fit=(t,max,size=30)=>{ctx.font="700 "+size+"px Arial,sans-serif";let v=String(t);while(v.length&&ctx.measureText(v).width>max)v=v.slice(0,-1);return v===String(t)?v:v.slice(0,-1)+"…";};
+  const line=(x,y,x2,y2)=>{ctx.strokeStyle="#cbd5e1";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.stroke();};
+  ctx.fillStyle="#fff";ctx.fillRect(0,0,c.width,c.height);
+  ctx.fillStyle="#17365c";ctx.fillRect(0,0,c.width,18);
+  txt("Zentryx PRO",70,83,29,true,"#2361a2");
+  txt("Parte ordinario semanal",70,149,48,true);
+  txt("BORRADOR DE USO INTERNO",70,195,25,true,"#9a570c");
+  txt("Trabajador: "+fit(modelo.nombre,850,30),70,260,30,true);
+  txt("Periodo: "+formatoFechaES(modelo.desde)+" – "+formatoFechaES(modelo.hasta),70,306,28);
+  txt("Horario previsto: 08:00–14:00 / 15:00–17:00",70,352,27);
+  txt("Horario de referencia, no son horas reales de entrada o salida.",70,392,24,false,"#475569");
+  const x=[70,332,687,1170],top=455,hh=62,rh=180;
+  ctx.fillStyle="#eaf1f8";ctx.fillRect(x[0],top,x[3]-x[0],hh);
+  txt("Día y fecha",x[0]+16,top+40,26,true);
+  txt("Tiempo ordinario",x[1]+16,top+40,26,true);
+  txt("Firma diaria",x[2]+16,top+40,26,true);
+  for(let i=0;i<modelo.dias.length;i++){
+    const d=modelo.dias[i],y=top+hh+i*rh;
+    if(i%2===1){ctx.fillStyle="#f8fafc";ctx.fillRect(x[0],y,x[3]-x[0],rh);}
+    line(x[0],y,x[3],y);
+    txt(d.dia,x[0]+16,y+48,30,true);
+    txt(formatoFechaES(d.fecha),x[0]+16,y+90,26);
+    txt(d.horas,x[1]+16,y+54,32,true);
+    txt(d.estado,x[1]+16,y+98,23,false,"#475569");
+    if(d.firma){const im=await zxPartePDFImagen(d.firma);const escala=Math.min((x[3]-x[2]-40)/im.width,(rh-30)/im.height);ctx.drawImage(im,x[2]+20,y+15,im.width*escala,im.height*escala);}
+  }
+  const bottom=top+hh+modelo.dias.length*rh;
+  line(x[0],bottom,x[3],bottom);for(const col of x)line(col,top,col,bottom);
+  txt("Total ordinario: "+modelo.total+" h:min:s",70,bottom+62,33,true);
+  txt("Firmas disponibles: "+modelo.firmas+" / 5",70,bottom+106,25);
+  txt("Este parte no sustituye el registro completo de jornada.",70,1640,24,true,"#475569");
+  txt("Firmas locales de prueba. Revisar antes de cualquier envío.",70,1682,23,false,"#475569");
+  const raw=atob(c.toDataURL("image/jpeg",0.92).split(",")[1]);
+  return zxPartePDFBytes(Uint8Array.from(raw,v=>v.charCodeAt(0)),c.width,c.height);
+}
+function zxPartePDFAccion(datos,filas,dias,uid,modal){
+  const preparar=datos.querySelector("[data-zx-pdf-preparar]");
+  const estado=datos.querySelector("[data-zx-pdf-estado]");
+  const compartir=datos.querySelector("[data-zx-pdf-compartir]");
+  if(!preparar||!estado||!compartir)return;
+  let archivo=null;
+  preparar.onclick=async()=>{
+    preparar.disabled=true;compartir.hidden=true;archivo=null;estado.textContent="Preparando PDF de prueba...";
+    try{
+      const r=await zxSemanaLeer(dias,uid);
+      const actual=zxSemanaPreparar(dias,r.jornadas,r.eventos);
+      if(!datos.isConnected||!preparar.isConnected||String(sesion().id||"")!==uid)return;
+      if(actual.some((d,i)=>d.huella!==filas[i].huella))throw Error("Los fichajes han cambiado. Vuelve a abrir la semana.");
+      const u=sesion();
+      const modelo=zxPartePDFModelo(actual,uid,u.nombre||u.usuario||uid);
+      const blob=await zxPartePDFCrear(modelo);
+      if(!modal.isConnected||!preparar.isConnected||String(sesion().id||"")!==uid)return;
+      archivo=new File([blob],"parte_ordinario_borrador_"+dias[0]+"_"+dias[4]+".pdf",{type:"application/pdf"});
+      compartir.hidden=false;estado.textContent="PDF preparado. Firmas: "+modelo.firmas+" de 5. Borrador de prueba.";
+    }catch(e){if(preparar.isConnected)estado.textContent=e.message||"No se pudo preparar el PDF.";}
+    finally{if(preparar.isConnected)preparar.disabled=false;}
+  };
+  compartir.onclick=async()=>{
+    if(!archivo||String(sesion().id||"")!==uid)return;
+    try{
+      if(navigator.share&&(!navigator.canShare||navigator.canShare({files:[archivo]}))){
+        await navigator.share({files:[archivo],title:"Parte ordinario semanal · borrador"});
+        return;
+      }
+    }catch(e){if(e.name==="AbortError")return;}
+    const url=URL.createObjectURL(archivo);const a=document.createElement("a");
+    a.href=url;a.download=archivo.name;a.target="_blank";a.rel="noopener";document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+  };
+}
+
 function zxAbrirRegistroSemanal(){
   cerrarModal();
   const uid=String(sesion().id||"");
@@ -3173,6 +3285,7 @@ function zxAbrirRegistroSemanal(){
       const filas=zxSemanaPreparar(dias,r.jornadas,r.eventos);
       datos.innerHTML=zxSemanaHTML(filas,dias,uid);
       datos.querySelectorAll("[data-zx-firmar]").forEach(b=>b.onclick=()=>zxFirmaPanel(modal,datos,filas.find(f=>f.fecha===b.dataset.zxFirmar),uid,cargar));
+      zxPartePDFAccion(datos,filas,dias,uid,modal);
     }catch(e){
       if(!modal.isConnected||propia!==solicitud) return;
       datos.textContent=e.message||"No se pudo consultar la semana.";
