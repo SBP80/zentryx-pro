@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - FICHAJE PRO
+// V3156 - REGISTRO SEMANAL: SEPARA HORAS ORDINARIAS Y EXTRA SIN ALTERAR FICHAJES.
 // V3155 - REGISTRO SEMANAL LUNES A VIERNES, VISTA DE REVISION DE SOLO LECTURA.
 // V3154 - INTERFAZ PC/TABLET: PANTALLA PRINCIPAL EN DOS COLUMNAS, TARJETAS MÁS CLARAS Y MODALES MÁS ANCHOS EN ESCRITORIO. IPHONE NO CAMBIA.
 // V3153 - DURACIONES CON FORMATO h:min:s VISIBLE + km NORMALIZADO EN RESÚMENES
@@ -2956,7 +2957,7 @@ function zxSemanaPreparar(dias,jornadas,eventos){
   return dias.map(fecha=>{
     const sesiones=jornadas.filter(j=>String(j.fecha).slice(0,10)===fecha)
       .sort((a,b)=>String(a.entrada||a.created_at||"").localeCompare(String(b.entrada||b.created_at||"")));
-    return {fecha,sesiones:sesiones.map(j=>{
+    return {fecha,objetivoDia:zxSemanaObjetivo(sesiones[0]),sesiones:sesiones.map(j=>{
       const fichajes=eventos.filter(f=>String(f.jornada_id)===String(j.id))
         .sort((a,b)=>new Date(a.created_at)-new Date(b.created_at));
       let estado="fuera",valido=true;
@@ -2972,14 +2973,34 @@ function zxSemanaPreparar(dias,jornadas,eventos){
       const completa=cerrada && valido && entradas===1 && salidas===1 && estado==="fuera" && fichajes[0]?.tipo==="entrada" && fichajes[fichajes.length-1]?.tipo==="salida";
       const resumen=completa?calcularEnVivo(fichajes,"fuera"):null;
       const horas=tipo=>fichajes.filter(f=>f.tipo===tipo).map(f=>fechaLocalISO(f.created_at)===fecha?horaCorta(f.created_at):fechaCorta(f.created_at)).join(" / ")||"—";
-      return {entrada:horas("entrada"),comida:horas("inicio_comida"),regreso:horas("fin_comida"),salida:horas("salida"),descanso:horas("inicio_descanso"),finDescanso:horas("fin_descanso"),cerrada,completa,resumen};
+      return {entrada:horas("entrada"),comida:horas("inicio_comida"),regreso:horas("fin_comida"),salida:horas("salida"),descanso:horas("inicio_descanso"),finDescanso:horas("fin_descanso"),cerrada,completa,resumen,extraGuardada:zxSemanaExtraGuardada(j)};
     })};
   });
 }
 
+function zxSemanaObjetivo(j){
+  if(!j) return null;
+  if(j.es_festivo||j.tipo_festivo) return 0;
+  if(j.segundos_objetivo!=null && Number.isFinite(Number(j.segundos_objetivo))) return Math.max(0,Number(j.segundos_objetivo));
+  if(j.minutos_objetivo!=null && Number.isFinite(Number(j.minutos_objetivo))) return Math.max(0,Number(j.minutos_objetivo)*60);
+  return null;
+}
+function zxSemanaExtraGuardada(j){
+  if(j.segundos_extra!=null && Number.isFinite(Number(j.segundos_extra))) return Math.max(0,Number(j.segundos_extra));
+  if(j.minutos_extra!=null && Number.isFinite(Number(j.minutos_extra))) return Math.max(0,Number(j.minutos_extra)*60);
+  return null;
+}
+function zxSemanaSeparar(dia){
+  if(!dia.sesiones.length || dia.objetivoDia===null || dia.sesiones.some(j=>!j.completa)) return null;
+  const trabajado=dia.sesiones.reduce((a,j)=>a+j.resumen.trabajadoSeg,0);
+  const ordinario=Math.min(trabajado,dia.objetivoDia);
+  const extra=Math.max(0,trabajado-ordinario);
+  const guardada=dia.sesiones.every(j=>j.extraGuardada!==null)?dia.sesiones.reduce((a,j)=>a+j.extraGuardada,0):null;
+  return {trabajado,ordinario,extra,guardada};
+}
 function zxSemanaHTML(filas,dias){
   const nombres=["Lunes","Martes","Miércoles","Jueves","Viernes"];
-  let total=0,incompletas=0;
+  let total=0,incompletas=0,totalOrdinario=0,totalExtra=0,diasPendientes=0;
   const contenido=filas.map((dia,i)=>{
     const cuerpo=dia.sesiones.map((j,n)=>{
       if(j.completa) total+=j.resumen.trabajadoSeg;
@@ -2993,11 +3014,24 @@ function zxSemanaHTML(filas,dias){
         '</div><div style="margin-top:5px;font-size:16px">'+
         (j.completa?'Trabajado: <b>'+formatoSeg(j.resumen.trabajadoSeg)+' h:min:s</b>':'<b style="color:#b45309">'+(j.cerrada?'Registro incompleto · revisar fichajes':'Jornada abierta')+'</b>')+'</div></div>';
     }).join("");
+    const d=zxSemanaSeparar(dia);
+    let desglose="";
+    if(d){
+      totalOrdinario+=d.ordinario;totalExtra+=d.extra;
+      desglose='<div style="background:#eff6ff;border-radius:8px;padding:8px;margin-top:6px;font-size:16px">'+
+        '<b>Ordinarias: '+formatoSeg(d.ordinario)+' h:min:s</b><br><b style="color:#166534">Extra: '+formatoSeg(d.extra)+' h:min:s</b><br>'+
+        '<span>Objetivo diario: '+formatoSeg(dia.objetivoDia)+' h:min:s</span>'+
+        (d.guardada!==null&&d.guardada!==d.extra?'<div style="color:#b45309">Revisar: el extra calculado no coincide con el guardado.</div>':'')+
+        '</div>';
+    }else if(dia.sesiones.length){
+      diasPendientes++;
+      desglose='<div style="color:#b45309;font-size:16px">Desglose pendiente de revisar.</div>';
+    }
     return '<div style="padding:10px 0;border-bottom:1px solid #d5deeb"><b style="font-size:18px">'+nombres[i]+' · '+limpiar(formatoFechaES(dia.fecha))+'</b>'+
-      (cuerpo||'<div style="font-size:16px;color:#64748b">'+(dia.fecha>fechaHoyISO()?'Día futuro':'Sin registros')+'</div>')+'</div>';
+      (cuerpo||'<div style="font-size:16px;color:#64748b">'+(dia.fecha>fechaHoyISO()?'Día futuro':'Sin registros')+'</div>')+desglose+'</div>';
   }).join("");
   return '<p style="font-size:16px;margin:6px 0">Vista de revisión · no genera todavía el PDF.</p>'+contenido+
-    '<p style="font-size:18px"><b>Total jornadas completas: '+formatoSeg(total)+' h:min:s</b></p>'+
+    '<p style="font-size:18px"><b>Total jornadas completas: '+formatoSeg(total)+' h:min:s</b><br>Ordinarias: '+formatoSeg(totalOrdinario)+' h:min:s<br>Extra: '+formatoSeg(totalExtra)+' h:min:s</p>'+(diasPendientes?'<p style="color:#b45309">Los totales ordinario y extra excluyen días pendientes.</p>':'')+
     (incompletas?'<p style="color:#b45309;font-size:16px">Hay '+incompletas+' jornadas abiertas o incompletas. El total no incluye esas jornadas.</p>':'');
 }
 
