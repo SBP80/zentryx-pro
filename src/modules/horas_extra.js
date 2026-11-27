@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - HORAS EXTRA
+// V3092 - PDF SEMANAL DE HORAS EXTRA SIN FIRMAS; CONSERVA EL DOCUMENTO ANTERIOR.
 // V3091 - ACCESO AL ARCHIVO DE HORAS EXTRA.
 // V3090 - INFORME PERSONAL SEMANAL DE VIERNES A JUEVES SIN FIRMAS.
 // V3089 - INTERFAZ PC/TABLET: ACTIVA EL ESTILO DESKTOP EN LA PANTALLA PRINCIPAL, RESUMEN COMPACTO Y REGISTROS EN DOS COLUMNAS. IPHONE NO CAMBIA.
@@ -769,6 +770,10 @@ function crearPDFHorasExtra(datos){
   }
   if(!paginas.length) paginas.push([]);
 
+  return zxHxPDFPaginas(paginas,(filas,i,total)=>crearContenidoPaginaPDF(filas,i,total,totalMin,totalImporte,i===total-1));
+}
+
+function zxHxPDFPaginas(paginas,contenidoPagina){
   const pageCount=paginas.length;
   const maxObj=4+(pageCount*2);
   const cuerpos=new Array(maxObj+1);
@@ -782,7 +787,7 @@ function crearPDFHorasExtra(datos){
     const pageObj=5+(i*2);
     const contentObj=pageObj+1;
     pageRefs.push(`${pageObj} 0 R`);
-    const contenido=crearContenidoPaginaPDF(filas,i,pageCount,totalMin,totalImporte,i===pageCount-1);
+    const contenido=contenidoPagina(filas,i,pageCount);
     const contenidoBytes=bytesWinAnsi(contenido);
 
     cuerpos[pageObj]=bytesASCII(
@@ -1118,8 +1123,59 @@ async function zxHxLeerSemana(dias,uid){
   if(String(sesion().id||"")!==uid)throw Error("La sesión ha cambiado.");
   return {jornadas,registros,eventos};
 }
+function zxHxSemanaFilasPDF(m){
+  if(!m||!Array.isArray(m.filas)||m.filas.length!==7)throw Error("Semana no válida.");
+  return m.filas.flatMap(f=>{
+    const tramos=f.tramos.length?f.tramos:[{inicio:"—",fin:"—"}];
+    return tramos.map((t,i)=>({
+      fecha:i===0?formatoFecha(f.fecha):"",
+      inicio:t.inicio,fin:t.fin,
+      horas:i===0?formatoMin(f.minutos):"",
+      importe:i===0?formatoDinero(f.cent/100):"",
+      nota:i===0?(f.pendiente?"Revisar datos":f.estado==="Día futuro"?"Día futuro":""):""
+    }));
+  });
+}
+function zxHxSemanaContenidoPDF(filas,i,paginas,m){
+  const xs=[34,154,340,526,650,808],top=475,hh=28,rh=26;
+  let c="0.10 0.20 0.35 rg\n";
+  c+=cmdTextoPDF("Zentryx PRO | Horas extraordinarias",34,555,20,true);
+  c+=cmdTextoPDF(cortarPDF(m.nombre,80),34,530,12,true);
+  c+=cmdTextoPDF("Periodo: "+formatoFecha(m.desde)+" - "+formatoFecha(m.hasta),34,511,11,false);
+  c+=cmdTextoPDF("Página "+(i+1)+" de "+paginas,710,555,10,false);
+  if(m.avisos.length||m.filas.some(f=>f.estado==="Día futuro")){
+    c+="0.65 0.30 0.04 rg\n";
+    c+=cmdTextoPDF("BORRADOR: semana incompleta o registros pendientes de revisar.",34,493,10,true);
+  }
+  c+="0.92 0.95 0.99 rg\n"+xs[0]+" "+(top-hh)+" "+(xs[5]-xs[0])+" "+hh+" re f\n";
+  c+="0 0 0 rg 0.70 0.75 0.82 RG 0.5 w\n";
+  const linea=(x1,y1,x2,y2)=>x1+" "+y1+" m "+x2+" "+y2+" l S\n";
+  c+=linea(xs[0],top,xs[5],top)+linea(xs[0],top-hh,xs[5],top-hh);
+  ["Fecha","Inicio","Final","Horas h:min","Importe"].forEach((v,n)=>{c+=cmdTextoPDF(v,xs[n]+8,top-18,11,true);});
+  filas.forEach((f,n)=>{
+    const y=top-hh-(n+1)*rh;
+    c+=linea(xs[0],y,xs[5],y);
+    [f.fecha,f.inicio,f.fin,f.horas,f.importe].forEach((v,k)=>{c+=cmdTextoPDF(v,xs[k]+8,y+10,10,false);});
+    if(f.nota)c+=cmdTextoPDF(f.nota,xs[0]+8,y+1,7,false);
+  });
+  const fondo=top-hh-filas.length*rh;
+  xs.forEach(x=>{c+=linea(x,top,x,fondo);});
+  if(i===paginas-1){
+    c+=cmdTextoPDF("Total horas: "+formatoDuracion(m.totalMin),34,64,15,true);
+    c+=cmdTextoPDF("Total importe: "+formatoDinero(m.totalCent/100),410,64,15,true);
+    c+=cmdTextoPDF("Duración e importes según registros guardados. Las pausas no computan.",34,39,9,false);
+  }
+  return c;
+}
+function zxHxSemanaPDF(m){
+  const filas=zxHxSemanaFilasPDF(m),paginas=[];
+  for(let n=0;n<filas.length;n+=13)paginas.push(filas.slice(n,n+13));
+  return zxHxPDFPaginas(paginas,(f,i,total)=>zxHxSemanaContenidoPDF(f,i,total,m));
+}
+function zxHxSemanaNombrePDF(m){return "horas_extra_"+m.desde+"_"+m.hasta+".pdf";}
+
 function zxHxSemanaHTML(m){
-  const filas=m.filas.map(f=>'<tr><td>'+limpiar(formatoFecha(f.fecha))+'</td><td>'+ (f.tramos.map(t=>limpiar(t.inicio)).join("<br>")||"—")+'</td><td>'+(f.tramos.map(t=>limpiar(t.fin)).join("<br>")||"—")+'</td><td>'+limpiar(formatoMin(f.minutos))+'</td><td>'+limpiar(formatoDinero(f.cent/100))+'</td></tr>'+
+  const filas=m.filas.map(f=>'<tr><td data-label="Fecha">'+limpiar(formatoFecha(f.fecha))+'</td><td data-label="Inicio">'+ (f.tramos.map(t=>limpiar(t.inicio)).join("<br>")||"—")+'</td><td data-label="Final">'+(f.tramos.map(t=>limpiar(t.fin)).join("<br>")||"—")+'</td><td data-label="Horas">'+limpiar(formatoMin(f.minutos))+'</td><td data-label="Importe">'+limpiar(formatoDinero(f.cent/100))+'</td></tr>'+
     (f.pendiente?'<tr><td colspan="5" style="color:#b45309">Pendiente de revisar</td></tr>':"")).join("");
   return '<div class="zx_hx_doc_title">Horas extraordinarias</div><div class="zx_hx_doc_sub">'+limpiar(m.nombre)+' · '+limpiar(formatoFecha(m.desde))+' – '+limpiar(formatoFecha(m.hasta))+'</div>'+
     '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px;text-align:left" class="zx_hx_doc_table"><thead><tr><th>Fecha</th><th>Inicio</th><th>Final</th><th>Horas h:min</th><th>Importe €</th></tr></thead><tbody>'+filas+'</tbody></table></div>'+
@@ -1129,22 +1185,32 @@ function zxHxSemanaHTML(m){
 function zxHxAbrirSemana(){
   asegurarEstiloVistaHoras();window.ZX_cerrarVistaHorasExtra();
   const u=sesion(),uid=String(u.id||""),base=zxHxFechaLocal(new Date());
-  let desplazamiento=0,peticion=0;
+  let desplazamiento=0,peticion=0,urlPDF=null;
   const vista=document.createElement("div");vista.id="zx_hx_preview";
   vista.innerHTML='<div id="zx_hx_preview_actions"><button type="button" data-zx-hx-cerrar>← Volver</button><button type="button" data-zx-hx-anterior aria-label="Semana anterior">‹</button><button type="button" data-zx-hx-siguiente aria-label="Semana siguiente">›</button></div><div id="zx_hx_preview_scroll"><div id="zx_hx_print_doc"><div data-zx-hx-semana></div></div></div>';
   document.body.appendChild(vista);document.body.style.overflow="hidden";
   const datos=vista.querySelector("[data-zx-hx-semana]"),ant=vista.querySelector("[data-zx-hx-anterior]"),sig=vista.querySelector("[data-zx-hx-siguiente]");
   async function cargar(){
     const propia=++peticion,dias=zxHxSemana(base,desplazamiento);
+    if(urlPDF){URL.revokeObjectURL(urlPDF);urlPDF=null;}
     ant.disabled=true;sig.disabled=true;datos.textContent="Consultando horas extra...";
     try{
       const r=await zxHxLeerSemana(dias,uid);
       if(!vista.isConnected||propia!==peticion)return;
-      datos.innerHTML=zxHxSemanaHTML(zxHxModelo(dias,r.jornadas,r.registros,r.eventos,u.nombre||u.usuario||uid));
+      const modelo=zxHxModelo(dias,r.jornadas,r.registros,r.eventos,u.nombre||u.usuario||uid);
+      datos.innerHTML=zxHxSemanaHTML(modelo);
+      const boton=document.createElement("a");
+      urlPDF=URL.createObjectURL(zxHxSemanaPDF(modelo));
+      boton.href=urlPDF;boton.target="_blank";boton.rel="noopener";boton.download=zxHxSemanaNombrePDF(modelo);
+      boton.textContent="Abrir PDF semanal";
+      boton.style.cssText="display:block;margin-top:16px;padding:13px;text-align:center;background:#2563eb;color:#fff;border-radius:12px;font-weight:700;text-decoration:none";
+      datos.appendChild(boton);
+      const aviso=document.createElement("p");aviso.style.cssText="font-size:13px;color:#475569";
+      aviso.textContent="PDF original generado. Envío directo pendiente de conexión.";datos.appendChild(aviso);
     }catch(e){if(vista.isConnected&&propia===peticion)datos.textContent=e.message||"No se pudo consultar la semana.";}
     finally{if(vista.isConnected&&propia===peticion){ant.disabled=false;sig.disabled=desplazamiento>=0;}}
   }
-  vista.querySelector("[data-zx-hx-cerrar]").onclick=window.ZX_cerrarVistaHorasExtra;
+  vista.querySelector("[data-zx-hx-cerrar]").onclick=()=>{if(urlPDF)URL.revokeObjectURL(urlPDF);window.ZX_cerrarVistaHorasExtra();};
   ant.onclick=()=>{desplazamiento--;cargar();};
   sig.onclick=()=>{if(desplazamiento<0){desplazamiento++;cargar();}};
   cargar();
