@@ -1,0 +1,43 @@
+name: Comprobación de API de dispositivos publicada
+on:
+  push:
+    branches: [pruebas-registro-semanal-v3155]
+    paths:
+      - '.github/workflows/test-edge-dispositivos.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  estado:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Comprobar servidor real sin escribir datos
+        run: |
+          node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import {readFileSync} from "node:fs";
+          const source=readFileSync("src/core/backend_config.js","utf8");
+          const key=source.match(/publishableKey\s*:\s*["']([^"']+)["']/)?.[1];
+          assert.ok(key?.startsWith("sb_publishable_"),"Se requiere una clave pública, no un secreto");
+          const base="https://idtaamivqbiuxtjywuux.supabase.co/functions/v1/zx-avisos-dispositivos";
+          const call=(path,init={})=>fetch(base+path,{redirect:"error",signal:AbortSignal.timeout(20000),...init});
+          const r=await call("/estado",{headers:{apikey:key}});
+          console.log("Estado HTTP:",r.status);
+          const j=await r.json();
+          assert.equal(r.status,200,"La conexión a las tablas privadas no se ha confirmado");
+          assert.deepEqual(j,{ok:true,version:"1",registro_habilitado:false});
+          console.log("OK 01: API publicada y conexión real a PostgreSQL confirmada.");
+          const noKey=await call("/estado");
+          assert.ok([401,403].includes(noKey.status),"La consulta requiere clave pública");
+          console.log("OK 02: consulta sin clave rechazada.");
+          const noRegistro=await call("/registrar",{method:"POST",headers:{apikey:key,"content-type":"application/json"},body:"{}"});
+          assert.equal(noRegistro.status,503);
+          console.log("OK 03: registro de dispositivos desactivado.");
+          const noEnvio=await call("/enviar",{headers:{apikey:key}});
+          assert.equal(noEnvio.status,404);
+          console.log("OK 04: no existe ruta pública de envío.");
+          JS
