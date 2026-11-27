@@ -4,6 +4,8 @@ on:
     branches: [pruebas-registro-semanal-v3155]
     paths:
       - 'server/informes/envio.mjs'
+      - 'server/informes/identidad.mjs'
+      - 'tests/informes/identidad.test.mjs'
       - 'tests/informes/envio.test.mjs'
       - 'tests/informes/cliente.test.mjs'
       - 'src/core/informes_envio.js'
@@ -21,4 +23,4 @@ jobs:
         with:
           persist-credentials: false
       - name: Comprobar servicio sin credenciales ni envios reales
-        run: node --test tests/informes/envio.test.mjs tests/informes/cliente.test.mjs
+        run: node --test tests/informes/envio.test.mjs tests/informes/cliente.test.mjs tests/informes/identidad.test.mjs
