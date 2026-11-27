@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - HORAS EXTRA
+// V3091 - ACCESO AL ARCHIVO DE HORAS EXTRA.
 // V3090 - INFORME PERSONAL SEMANAL DE VIERNES A JUEVES SIN FIRMAS.
 // V3089 - INTERFAZ PC/TABLET: ACTIVA EL ESTILO DESKTOP EN LA PANTALLA PRINCIPAL, RESUMEN COMPACTO Y REGISTROS EN DOS COLUMNAS. IPHONE NO CAMBIA.
 // V3088 - INTERFAZ PC/TABLET: CONTENIDO CENTRADO, CABECERA DIFERENCIADA Y REGISTROS EN DOS COLUMNAS EN ESCRITORIO. IPHONE NO CAMBIA.
@@ -1161,7 +1162,7 @@ function renderHoras(datos){
       </div>
     </div>
 
-    <div class="zx_card"><button type="button" class="zx_btn" id="zx_hx_semanal" style="width:100%;min-height:44px;background:#2563eb;color:#fff;border:0;border-radius:12px;font-weight:700">Informe semanal de horas extra</button></div>
+    <div class="zx_card"><button type="button" class="zx_btn" id="zx_hx_semanal" style="width:100%;min-height:44px;background:#2563eb;color:#fff;border:0;border-radius:12px;font-weight:700">Informe semanal de horas extra</button><button type="button" id="zx_archivo_extras" style="width:100%;margin-top:8px;min-height:44px;background:white;color:#1d4ed8;border:1px solid #cbd5e1;border-radius:12px;font-weight:700">Horas extra · informes enviados</button></div>
     ${datos.length ? resumen(datos) : ""}
 
     <div class="zx_hx_list">
@@ -1174,6 +1175,7 @@ function renderHoras(datos){
     </div>
   `;
   document.getElementById("zx_hx_semanal").onclick=zxHxAbrirSemana;
+  document.getElementById("zx_archivo_extras").onclick=()=>window.ZX_abrirArchivoInformes("extras");
 }
 
 window.ZX_horas_extra=async function(){
