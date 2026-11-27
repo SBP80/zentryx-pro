@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - FICHAJE PRO
+// V3160 - REVISIÓN DEL PDF Y CONFIRMACIÓN DE ENVÍO SIN HOJA DE COMPARTIR.
 // V3159 - PDF DEL PARTE ORDINARIO SEMANAL CON FIRMAS LOCALES, SIN ALTERAR FICHAJES.
 // V3158 - FIRMA DIARIA: PANEL FIJO SIN DESPLAZAMIENTO DURANTE EL TRAZO.
 // V3157 - BORRADOR DE PARTE ORDINARIO CON FIRMA DIARIA LOCAL VINCULADA A LOS FICHAJES.
@@ -3053,9 +3054,8 @@ function zxSemanaHTML(filas,dias,uid){
     '<p style="font-size:17px"><b>Total ordinario confirmado: '+formatoSeg(total)+' h:min:s</b></p>'+
     (pendientes?'<p style="color:#b45309;font-size:15px">Hay '+pendientes+' días pendientes de revisar; no incluidos en el total.</p>':'')+
     '<p style="font-size:13px;color:#64748b">Firmas de prueba guardadas solo en este dispositivo.</p>'+
-    '<button type="button" class="zx_btn_big zx_azul" data-zx-pdf-preparar>Preparar PDF de prueba</button>'+
-    '<p role="status" data-zx-pdf-estado style="font-size:15px"></p>'+
-    '<button type="button" class="zx_btn_big zx_gris" data-zx-pdf-compartir hidden>Compartir PDF / correo</button>';
+    '<button type="button" class="zx_btn_big zx_azul" data-zx-pdf-preparar>Enviar parte semanal</button>'+
+    '<p role="status" data-zx-pdf-estado style="font-size:15px"></p>';
 }
 function zxFirmaPanel(modal,datos,dia,uid,recargar){
   if(String(sesion().id||"")!==uid || !zxSemanaSeparar(dia) || dia.fecha>fechaHoyISO()) return;
@@ -3215,42 +3215,86 @@ async function zxPartePDFCrear(modelo){
   txt("Firmas disponibles: "+modelo.firmas+" / 5",70,bottom+106,25);
   txt("Este parte no sustituye el registro completo de jornada.",70,1640,24,true,"#475569");
   txt("Firmas locales de prueba. Revisar antes de cualquier envío.",70,1682,23,false,"#475569");
-  const raw=atob(c.toDataURL("image/jpeg",0.92).split(",")[1]);
-  return zxPartePDFBytes(Uint8Array.from(raw,v=>v.charCodeAt(0)),c.width,c.height);
+  const preview=c.toDataURL("image/jpeg",0.92);
+  const raw=atob(preview.split(",")[1]);
+  return {blob:zxPartePDFBytes(Uint8Array.from(raw,v=>v.charCodeAt(0)),c.width,c.height),preview};
+}
+// En producción no se simula el envío ni se declara enviado sin respuesta del servidor.
+function zxParteEnvioDisponible(config){
+  return !!config&&typeof config.enviar==="function"&&typeof config.destinatario==="string"&&config.destinatario.includes("@");
+}
+function zxPartePDFRevision(modal,doc,modelo,archivo,config,verificar){
+  const caja=modal.querySelector(".zx_modal_caja");if(!caja)return;
+  if(modal.querySelector("[data-zx-revision-pdf]"))return;
+  const capa=document.createElement("section");capa.setAttribute("data-zx-revision-pdf","");
+  capa.setAttribute("role","dialog");capa.setAttribute("aria-modal","true");capa.setAttribute("aria-label","Revisar envío");
+  capa.style.cssText="position:absolute;inset:0;z-index:30;background:#0f172a88;display:flex;align-items:center;justify-content:center;padding:10px";
+  capa.innerHTML='<div style="width:100%;max-width:640px;max-height:92dvh;background:#fff;border-radius:16px;display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box">'+
+    '<div style="padding:12px;border-bottom:1px solid #d5deeb"><b style="font-size:21px">Revisar envío</b>'+
+    '<div style="font-size:14px;margin-top:5px;color:#475569">Correo electrónico · '+limpiar(config?.destinatario||"Destinatario pendiente de configurar")+'</div>'+
+    '<div style="font-size:13px;color:#475569">'+limpiar(formatoFechaES(modelo.desde))+' – '+limpiar(formatoFechaES(modelo.hasta))+' · '+modelo.firmas+' de 5 firmas</div>'+
+    (config?.simulacion?'<div style="font-size:13px;color:#9a570c;font-weight:700">SIMULACIÓN · No se enviará ningún correo real.</div>':'')+'</div>'+
+    '<div style="flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;background:#e2e8f0;padding:8px"><img data-zx-pdf-img alt="Vista previa del documento que se adjuntará" style="display:block;width:100%;height:auto;background:white;border:1px solid #cbd5e1"></div>'+
+    '<div style="padding:12px;border-top:1px solid #d5deeb"><p role="status" data-zx-envio-status style="margin:0 0 8px;font-size:14px;color:#475569"></p>'+
+    '<div style="display:flex;gap:8px"><button type="button" data-zx-envio-cancelar class="zx_btn_big zx_gris" style="flex:1;width:auto">Volver</button>'+
+    '<button type="button" data-zx-envio-confirmar class="zx_btn_big zx_azul" style="flex:1.5;width:auto">Confirmar envío</button></div></div></div>';
+  capa.querySelector("[data-zx-pdf-img]").src=doc.preview;
+  const confirm=capa.querySelector("[data-zx-envio-confirmar]"),volver=capa.querySelector("[data-zx-envio-cancelar]"),status=capa.querySelector("[data-zx-envio-status]");
+  const previoInert=caja.inert,previoOverflow=caja.style.overflow,scroll=caja.scrollTop,foco=document.activeElement;
+  let enviando=false,terminado=false;
+  function cerrar(){if(enviando)return;capa.remove();caja.inert=previoInert;caja.style.overflow=previoOverflow;caja.scrollTop=scroll;if(foco?.isConnected){try{foco.focus({preventScroll:true})}catch(_){}}}
+  volver.onclick=cerrar;
+  capa.addEventListener("keydown",e=>{if(e.key==="Escape"){e.preventDefault();cerrar();}});
+  modal.appendChild(capa);caja.inert=true;caja.style.overflow="hidden";
+  if(!zxParteEnvioDisponible(config)){
+    confirm.disabled=true;status.textContent="El envío directo todavía no está conectado. No se enviará ningún correo.";
+  }
+  confirm.onclick=async()=>{
+    if(enviando||terminado||!zxParteEnvioDisponible(config))return;
+    enviando=true;confirm.disabled=true;volver.disabled=true;status.textContent="Comprobando documento...";
+    try{
+      await verificar();
+      if(!capa.isConnected)return;
+      status.textContent=config.simulacion?"Simulando envío...":"Enviando...";
+      const result=await config.enviar({archivo,modelo});
+      if(!result||result.ok!==true)throw Error("No se ha confirmado el envío.");
+      if(!capa.isConnected)return;
+      terminado=true;status.textContent=config.simulacion?"Prueba correcta. No se ha enviado ningún correo real.":"Envío aceptado por el servidor.";
+      confirm.textContent=config.simulacion?"Prueba completada":"Enviado";volver.textContent="Cerrar";
+    }catch(e){if(capa.isConnected)status.textContent=e.message||"No se pudo enviar el documento.";}
+    finally{enviando=false;if(capa.isConnected){volver.disabled=false;confirm.disabled=terminado;}}
+  };
 }
 function zxPartePDFAccion(datos,filas,dias,uid,modal){
   const preparar=datos.querySelector("[data-zx-pdf-preparar]");
   const estado=datos.querySelector("[data-zx-pdf-estado]");
-  const compartir=datos.querySelector("[data-zx-pdf-compartir]");
-  if(!preparar||!estado||!compartir)return;
-  let archivo=null;
+  if(!preparar||!estado)return;
   preparar.onclick=async()=>{
-    preparar.disabled=true;compartir.hidden=true;archivo=null;estado.textContent="Preparando PDF de prueba...";
+    preparar.disabled=true;estado.textContent="Preparando documento...";
     try{
-      const r=await zxSemanaLeer(dias,uid);
-      const actual=zxSemanaPreparar(dias,r.jornadas,r.eventos);
-      if(!datos.isConnected||!preparar.isConnected||String(sesion().id||"")!==uid)return;
-      if(actual.some((d,i)=>d.huella!==filas[i].huella))throw Error("Los fichajes han cambiado. Vuelve a abrir la semana.");
-      const u=sesion();
-      const modelo=zxPartePDFModelo(actual,uid,u.nombre||u.usuario||uid);
-      const blob=await zxPartePDFCrear(modelo);
+      const verificarDatos=async()=>{
+        if(String(sesion().id||"")!==uid)throw Error("La sesión ha cambiado.");
+        const r=await zxSemanaLeer(dias,uid);
+        const actual=zxSemanaPreparar(dias,r.jornadas,r.eventos);
+        if(actual.some((d,i)=>d.huella!==filas[i].huella))throw Error("Los fichajes han cambiado. Vuelve a abrir la semana.");
+        return actual;
+      };
+      const actual=await verificarDatos();
+      if(!datos.isConnected||!preparar.isConnected)return;
+      const u=sesion(),modelo=zxPartePDFModelo(actual,uid,u.nombre||u.usuario||uid);
+      const doc=await zxPartePDFCrear(modelo);
       if(!modal.isConnected||!preparar.isConnected||String(sesion().id||"")!==uid)return;
-      archivo=new File([blob],"parte_ordinario_borrador_"+dias[0]+"_"+dias[4]+".pdf",{type:"application/pdf"});
-      compartir.hidden=false;estado.textContent="PDF preparado. Firmas: "+modelo.firmas+" de 5. Borrador de prueba.";
-    }catch(e){if(preparar.isConnected)estado.textContent=e.message||"No se pudo preparar el PDF.";}
+      const archivo=new File([doc.blob],"parte_ordinario_borrador_"+dias[0]+"_"+dias[4]+".pdf",{type:"application/pdf"});
+      // El proveedor de correo real deberá implementarse aparte. La demo suministra solo una simulación.
+      const config=window.ZX_PARTE_ORDINARIO_ENVIO_PRUEBA||null;
+      estado.textContent="";
+      zxPartePDFRevision(modal,doc,modelo,archivo,config,async()=>{
+        const nuevos=await verificarDatos();
+        const comprobado=zxPartePDFModelo(nuevos,uid,u.nombre||u.usuario||uid);
+        if(JSON.stringify(comprobado)!==JSON.stringify(modelo))throw Error("El documento ha cambiado. Vuelve a prepararlo.");
+      });
+    }catch(e){if(preparar.isConnected)estado.textContent=e.message||"No se pudo preparar el documento.";}
     finally{if(preparar.isConnected)preparar.disabled=false;}
-  };
-  compartir.onclick=async()=>{
-    if(!archivo||String(sesion().id||"")!==uid)return;
-    try{
-      if(navigator.share&&(!navigator.canShare||navigator.canShare({files:[archivo]}))){
-        await navigator.share({files:[archivo],title:"Parte ordinario semanal · borrador"});
-        return;
-      }
-    }catch(e){if(e.name==="AbortError")return;}
-    const url=URL.createObjectURL(archivo);const a=document.createElement("a");
-    a.href=url;a.download=archivo.name;a.target="_blank";a.rel="noopener";document.body.appendChild(a);a.click();a.remove();
-    setTimeout(()=>URL.revokeObjectURL(url),60000);
   };
 }
 
