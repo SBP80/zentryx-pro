@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - FICHAJE PRO
+// V3165 - CONTROL PERSONAL DE NOTIFICACIONES SIN ACTIVAR EL SERVIDOR.
 // V3164 - CONECTA EL PARTE AL CLIENTE COMÚN DE ENVÍOS.
 // V3163 - DATOS IDENTIFICATIVOS DE EMPRESA Y TRABAJADOR EN EL PDF ORDINARIO.
 // V3162 - ACCESO AL ARCHIVO DE HORAS NORMALES.
@@ -3352,6 +3353,76 @@ function zxPartePDFAccion(datos,filas,dias,uid,modal){
   };
 }
 
+
+function zxAbrirAvisosPersonales(){
+  cerrarModal();
+  const actual=sesion();
+  const uid=String(actual.id||""),empresa=String(actual.empresa_id||"");
+  document.body.insertAdjacentHTML("beforeend",
+    '<div id="zx_modal_fichaje" class="zx_modal_fondo"><div class="zx_modal_caja">'+
+    '<button type="button" class="zx_btn_big zx_gris" id="zx_aviso_cerrar">Cerrar</button>'+
+    '<h2>Mis notificaciones</h2>'+
+    '<div class="zx_modal_contexto">Avisos de entrada, comida, salida y documentos semanales.</div>'+
+    '<p id="zx_aviso_estado" role="status" aria-live="polite">Comprobando disponibilidad...</p>'+
+    '<button type="button" class="zx_btn_big zx_azul" id="zx_aviso_activar" disabled hidden>Activar notificaciones</button>'+
+    '<button type="button" class="zx_btn_big zx_gris" id="zx_aviso_baja" disabled hidden>Desactivar en este dispositivo</button>'+
+    '<button type="button" class="zx_btn_big zx_gris" id="zx_aviso_revisar" hidden>Volver a comprobar</button>'+
+    '</div></div>');
+  const modal=document.getElementById("zx_modal_fichaje");
+  const el=id=>modal.querySelector("#zx_aviso_"+id);
+  const estado=el("estado"),activar=el("activar"),baja=el("baja"),revisar=el("revisar"),cerrar=el("cerrar");
+  let acceso=null,ocupado=false;
+  const vigente=()=>modal.isConnected&&uid&&empresa&&String(sesion().id||"")===uid&&String(sesion().empresa_id||"")===empresa;
+  const mostrar=(b,visible,habilitado)=>{b.hidden=!visible;b.style.display=visible?"":"none";b.disabled=!habilitado;};
+  function bloquear(){activar.disabled=true;baja.disabled=true;revisar.disabled=true;cerrar.disabled=true;}
+  function texto(t){if(vigente())estado.textContent=t;}
+  function error(t){acceso=null;mostrar(activar,false,false);mostrar(baja,false,false);mostrar(revisar,true,true);texto(t);}
+  cerrar.onclick=()=>{if(!ocupado)cerrarModal();};
+  async function preparar(){
+    if(ocupado||!vigente())return;
+    ocupado=true;acceso=null;bloquear();mostrar(activar,false,false);mostrar(baja,false,false);mostrar(revisar,false,false);
+    texto("Comprobando disponibilidad...");
+    try{
+      const api=window.ZX_AVISOS_DISPOSITIVOS;
+      if(!api?.disponible()){error("Los avisos automáticos aún no están disponibles. No se ha solicitado ningún permiso.");return;}
+      if(!api.compatible()){error("Abre Zentryx PRO desde la pantalla de inicio de un dispositivo compatible.");return;}
+      const p=await api.preparar();
+      if(!vigente())return;
+      acceso=p;
+      if(p.permiso==="denied"){texto("Permiso de notificaciones denegado. Puedes revisarlo en Ajustes del dispositivo.");mostrar(activar,false,false);mostrar(baja,true,true);}
+      else{texto("Puedes autorizar o renovar las notificaciones de este dispositivo. El permiso del navegador no confirma el registro en el servidor.");mostrar(activar,true,true);mostrar(baja,true,true);}
+    }catch(e){if(vigente())error(e.message||"No se pudo comprobar el dispositivo.");}
+    finally{ocupado=false;cerrar.disabled=false;}
+  }
+  activar.onclick=async()=>{
+    if(ocupado||!acceso||!vigente())return;
+    ocupado=true;bloquear();
+    try{
+      // La llamada a activar comienza directamente en el gesto del trabajador.
+      const r=await acceso.activar();
+      if(!vigente())return;
+      if(r?.ok!==true)throw Error("El servidor no ha confirmado el dispositivo.");
+      texto(r.simulacion===true?"Prueba correcta. No se han activado los avisos reales.":"Dispositivo registrado. Recibirás avisos cuando el servicio esté activado.");
+      mostrar(activar,true,true);activar.textContent="Renovar registro";mostrar(baja,true,true);
+    }catch(e){if(vigente())error(e.message||"No se pudo registrar el dispositivo.");}
+    finally{ocupado=false;cerrar.disabled=false;}
+  };
+  baja.onclick=async()=>{
+    if(ocupado||!acceso||!vigente())return;
+    ocupado=true;bloquear();
+    try{
+      const r=await acceso.desactivar();
+      if(!vigente())return;
+      if(r?.ok!==true)throw Error("No se ha confirmado la baja.");
+      texto(r.sinSuscripcion?"No hay suscripción local. No se ha comprobado si quedan registros antiguos en el servidor.":"Baja del dispositivo confirmada.");
+      mostrar(activar,acceso.permiso!=="denied",acceso.permiso!=="denied");activar.textContent="Activar notificaciones";mostrar(baja,false,false);
+    }catch(e){if(vigente())error(e.message||"No se pudo desactivar el dispositivo.");}
+    finally{ocupado=false;cerrar.disabled=false;}
+  };
+  revisar.onclick=preparar;
+  return preparar();
+}
+
 function zxAbrirRegistroSemanal(){
   cerrarModal();
   const uid=String(sesion().id||"");
@@ -4145,6 +4216,7 @@ window.ZX_fichaje_real=async function(){
     <div class="zx_card">
       <button type="button" class="zx_btn_big zx_azul" id="zx_registro_semanal">Registro semanal</button>
       <button type="button" class="zx_btn_big zx_gris" id="zx_archivo_normales">Horas normales · informes enviados</button>
+      <button type="button" class="zx_btn_big zx_gris" id="zx_avisos_personales">Mis notificaciones</button>
     </div>
 
     <div class="zx_card">
@@ -4185,6 +4257,7 @@ window.ZX_fichaje_real=async function(){
   enlazarVehiculoRapido(vehiculoRapido);
   document.getElementById("zx_registro_semanal").onclick=zxAbrirRegistroSemanal;
   document.getElementById("zx_archivo_normales").onclick=()=>window.ZX_abrirArchivoInformes("normales");
+  document.getElementById("zx_avisos_personales").onclick=zxAbrirAvisosPersonales;
 
   document.getElementById("zx_btn_fichar").onclick=function(){
     if(accionDirecta==="entrada" && !vehiculoRapido.actual){
