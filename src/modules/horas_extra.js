@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - HORAS EXTRA
+// V3095 - REVISIÓN Y CONFIRMACIÓN MEDIANTE EL CLIENTE COMÚN DE ENVÍOS.
 // V3094 - PDF SEMANAL: TÍTULO HORAS EXTRAS JUNTO AL NOMBRE DEL OPERARIO.
 // V3093 - PDF SEMANAL: SOLO NOMBRE DEL OPERARIO EN CABECERA.
 // V3092 - PDF SEMANAL DE HORAS EXTRA SIN FIRMAS; CONSERVA EL DOCUMENTO ANTERIOR.
@@ -1201,13 +1202,62 @@ function zxHxAbrirSemana(){
       const modelo=zxHxModelo(dias,r.jornadas,r.registros,r.eventos,u.nombre||u.usuario||uid);
       datos.innerHTML=zxHxSemanaHTML(modelo);
       const boton=document.createElement("a");
-      urlPDF=URL.createObjectURL(zxHxSemanaPDF(modelo));
+      const archivo=zxHxSemanaPDF(modelo);
+      urlPDF=URL.createObjectURL(archivo);
       boton.href=urlPDF;boton.target="_blank";boton.rel="noopener";boton.download=zxHxSemanaNombrePDF(modelo);
       boton.textContent="Abrir PDF semanal";
       boton.style.cssText="display:block;margin-top:16px;padding:13px;text-align:center;background:#2563eb;color:#fff;border-radius:12px;font-weight:700;text-decoration:none";
       datos.appendChild(boton);
       const aviso=document.createElement("p");aviso.style.cssText="font-size:13px;color:#475569";
-      aviso.textContent="PDF original generado. Envío directo pendiente de conexión.";datos.appendChild(aviso);
+      datos.appendChild(aviso);
+      const enviar=document.createElement("button");enviar.type="button";
+      enviar.textContent="Enviar informe semanal";
+      enviar.style.cssText="display:block;width:100%;margin-top:8px;min-height:44px;padding:12px;background:#16a34a;color:white;border:0;border-radius:12px;font-weight:700";
+      datos.appendChild(enviar);
+      if(!window.ZX_ENVIO_INFORMES?.disponible()){
+        enviar.disabled=true;aviso.textContent="Envío directo pendiente de conexión.";
+      }else if(modelo.avisos.length||modelo.filas.some(f=>f.estado==="Día futuro")){
+        enviar.disabled=true;aviso.textContent="Semana incompleta o pendiente de revisar.";
+      }else{
+        aviso.textContent="Revisa el documento antes de confirmar.";
+        enviar.onclick=async()=>{
+          if(enviar.disabled||!vista.isConnected||propia!==peticion)return;
+          enviar.disabled=true;aviso.textContent="Preparando envío...";
+          try{
+            const comprobar=async()=>{
+              if(String(sesion().id||"")!==uid)throw Error("La sesión ha cambiado.");
+              const datosActuales=await zxHxLeerSemana(dias,uid);
+              const actual=zxHxModelo(dias,datosActuales.jornadas,datosActuales.registros,datosActuales.eventos,u.nombre||u.usuario||uid);
+              if(JSON.stringify(actual)!==JSON.stringify(modelo))throw Error("Los datos han cambiado. Vuelve a abrir la semana.");
+            };
+            await comprobar();
+            if(!vista.isConnected||propia!==peticion)return;
+            const config=await window.ZX_ENVIO_INFORMES.preparar("extras",modelo,archivo);
+            if(!vista.isConnected||propia!==peticion)return;
+            if(!config)throw Error("Envío directo pendiente de conexión.");
+            aviso.textContent=config.canal+" · "+config.destinatario+(config.simulacion?" · SIMULACIÓN: ningún envío real.":"");
+            if(config.bloqueado){aviso.textContent=config.mensaje||"Consulta el estado del informe.";return;}
+            const confirmar=document.createElement("button");confirmar.type="button";
+            confirmar.style.cssText=enviar.style.cssText;
+            confirmar.textContent="Confirmar envío";
+            enviar.replaceWith(confirmar);
+            confirmar.onclick=async()=>{
+              if(confirmar.disabled||!vista.isConnected||propia!==peticion||config.bloqueado)return;
+              confirmar.disabled=true;ant.disabled=true;sig.disabled=true;
+              const volver=vista.querySelector("[data-zx-hx-cerrar]");volver.disabled=true;
+              try{
+                await comprobar();
+                if(!vista.isConnected||propia!==peticion)return;
+                const resultado=await config.enviar();
+                if(!vista.isConnected||propia!==peticion)return;
+                aviso.textContent=resultado.simulacion?"Prueba correcta. No se ha enviado ningún WhatsApp real.":"Envío aceptado por el servidor.";
+                confirmar.textContent=resultado.simulacion?"Prueba completada":"Enviado";
+              }catch(e){if(vista.isConnected&&propia===peticion)aviso.textContent=e.message||"Envío pendiente de comprobar.";}
+              finally{if(vista.isConnected&&propia===peticion){ant.disabled=false;sig.disabled=desplazamiento>=0;volver.disabled=false;confirmar.disabled=config.bloqueado;}}
+            };
+          }catch(e){if(vista.isConnected&&propia===peticion){aviso.textContent=e.message||"No se pudo preparar el envío.";enviar.disabled=false;}}
+        };
+      }
     }catch(e){if(vista.isConnected&&propia===peticion)datos.textContent=e.message||"No se pudo consultar la semana.";}
     finally{if(vista.isConnected&&propia===peticion){ant.disabled=false;sig.disabled=desplazamiento>=0;}}
   }
