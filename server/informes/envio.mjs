@@ -75,6 +75,7 @@ export function crearServicioEnvio({autenticar,resolverDestino,validarDocumento,
     if(!reservado){
       const actual=await archivo.obtener(p,id);
       exigir(mismo(actual,p)&&actual.sha256===sha256,"DOCUMENTO","Documento no disponible.");
+      if(actual.estado==="preparado")throw error("CONFLICTO","Existe otro envío para este periodo. No lo repitas.");
       return publico(actual);
     }
     try{
@@ -116,12 +117,15 @@ export function crearArchivoPostgres(pool){
       const c=await pool.connect();
       try{
         await c.query("BEGIN");
-        // Una sola reserva por trabajador, empresa, tipo y semana, aunque cambie el PDF.
+        // Un solo envío por trabajador, empresa, tipo y semana, aunque cambie el PDF.
         // Las correcciones de documentos enviados necesitarán un flujo explícito posterior.
         const clave=JSON.stringify([r.empresa_id,r.usuario_id,r.tipo,r.desde,r.hasta]);
         await c.query("select pg_advisory_xact_lock(hashtextextended($1,0))",[clave]);
-        const anterior=await c.query("select "+columnas+" from "+tabla+" where empresa_id=$1 and usuario_id=$2 and tipo=$3 and desde=$4::date and hasta=$5::date order by creado_en asc limit 1",[r.empresa_id,r.usuario_id,r.tipo,r.desde,r.hasta]);
-        let fila=anterior.rows[0];
+        const anteriores=await c.query("select "+columnas+" from "+tabla+" where empresa_id=$1 and usuario_id=$2 and tipo=$3 and desde=$4::date and hasta=$5::date order by creado_en desc,id desc",[r.empresa_id,r.usuario_id,r.tipo,r.desde,r.hasta]);
+        // Una versión preparada no es un envío. Se puede corregir antes de confirmar.
+        // Después de reservar o enviar, no se crea otra versión en esta operación.
+        const bloqueante=anteriores.rows.find(x=>["enviando","incierto","enviado","fallido"].includes(x.estado));
+        let fila=bloqueante||anteriores.rows.find(x=>x.sha256===r.sha256);
         if(!fila){
           const res=await c.query("insert into "+tabla+" (propietario,usuario_id,empresa_id,tipo,desde,hasta,destinatario,pdf) values ($1,$2,$3,$4,$5::date,$6::date,$7,$8) returning "+columnas,[...params(r),r.tipo,r.desde,r.hasta,r.destinatario,r.pdf]);
           fila=res.rows[0];
@@ -133,8 +137,18 @@ export function crearArchivoPostgres(pool){
       return (await pool.query("select "+columnas+",pdf from "+tabla+" where "+propio+" and id=$4", [...params(p),id])).rows[0]??null;
     },
     async reservar(p,id,sha256){
-      const r=await pool.query("update "+tabla+" set estado='enviando' where "+propio+" and id=$4 and sha256=$5 and estado='preparado' returning id",[...params(p),id,sha256]);
-      return r.rowCount===1;
+      const c=await pool.connect();
+      try{
+        await c.query("BEGIN");
+        const fila=(await c.query("select "+columnas+" from "+tabla+" where "+propio+" and id=$4 and sha256=$5",[...params(p),id,sha256])).rows[0];
+        if(!fila){await c.query("COMMIT");return false;}
+        const clave=JSON.stringify([fila.empresa_id,fila.usuario_id,fila.tipo,fila.desde,fila.hasta]);
+        await c.query("select pg_advisory_xact_lock(hashtextextended($1,0))",[clave]);
+        const bloqueo=await c.query("select id from "+tabla+" where empresa_id=$1 and usuario_id=$2 and tipo=$3 and desde=$4::date and hasta=$5::date and estado in ('enviando','incierto','enviado','fallido') limit 1",[fila.empresa_id,fila.usuario_id,fila.tipo,fila.desde,fila.hasta]);
+        if(bloqueo.rows.length){await c.query("COMMIT");return false;}
+        const r=await c.query("update "+tabla+" set estado='enviando' where "+propio+" and id=$4 and sha256=$5 and estado='preparado' returning id",[...params(p),id,sha256]);
+        await c.query("COMMIT");return r.rowCount===1;
+      }catch(e){try{await c.query("ROLLBACK");}catch(_){}throw e;}finally{c.release();}
     },
     async finalizar(p,id,estado,comprobante){
       exigir(["enviado","fallido","incierto"].includes(estado),"ESTADO","Estado no válido.");
