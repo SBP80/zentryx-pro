@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - HORAS EXTRA
+// V3094 - PDF SEMANAL: TÍTULO HORAS EXTRAS JUNTO AL NOMBRE DEL OPERARIO.
 // V3093 - PDF SEMANAL: SOLO NOMBRE DEL OPERARIO EN CABECERA.
 // V3092 - PDF SEMANAL DE HORAS EXTRA SIN FIRMAS; CONSERVA EL DOCUMENTO ANTERIOR.
 // V3091 - ACCESO AL ARCHIVO DE HORAS EXTRA.
@@ -1141,7 +1142,8 @@ function zxHxSemanaContenidoPDF(filas,i,paginas,m){
   const xs=[34,154,340,526,650,808],top=522,hh=28,rh=26;
   let c="0.10 0.20 0.35 rg\n";
   const nombre=normalizarTextoPDF(m.nombre);
-  c+=cmdTextoPDF(nombre,34,555,Math.min(20,Math.max(9,Math.floor(730/(Math.max(1,nombre.length)*0.65)))),true);
+  const encabezado="Horas extras - "+nombre;
+  c+=cmdTextoPDF(encabezado,34,555,Math.min(20,Math.max(9,Math.floor(730/(Math.max(1,encabezado.length)*0.65)))),true);
   c+="0.92 0.95 0.99 rg\n"+xs[0]+" "+(top-hh)+" "+(xs[5]-xs[0])+" "+hh+" re f\n";
   c+="0 0 0 rg 0.70 0.75 0.82 RG 0.5 w\n";
   const linea=(x1,y1,x2,y2)=>x1+" "+y1+" m "+x2+" "+y2+" l S\n";
