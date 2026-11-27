@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - AJUSTES
+// V3123 - DATOS FISCALES DE EMPRESA PARA EL PARTE SEMANAL.
 // V3122 - INTERFAZ PC/TABLET: AJUSTES PRIORIZA DOS COLUMNAS LEGIBLES, CABECERAS DE TARJETA MÁS CLARAS Y MEJOR SEPARACIÓN VISUAL. IPHONE NO CAMBIA.
 // V3121 - PRESUPUESTOS: VALORES DE DOSIER POR EMPRESA
 // V3119 - AJUSTES OPERATIVOS Y ESTADOS NO EDITABLES
@@ -7,7 +8,7 @@
 (function(){
 "use strict";
 
-const ZX_VERSION="3122";
+const ZX_VERSION="3123";
 const SETTINGS_KEY="zentryx_settings";
 const THEME_KEY="zentryx_theme";
 const CONFIG_KEY="zentryx_config";
@@ -137,6 +138,9 @@ function dosierEmpresaBase(cfg){
   return {
     version:1,
     marca_nombre:String(e.nombre||"Zentryx PRO"),
+    razon_social:"",
+    nif:"",
+    domicilio_fiscal:"",
     logo_url:String(e.logo||""),
     telefono:String(e.telefono||""),
     email:String(e.email||""),
@@ -365,6 +369,12 @@ function seccionEmpresa(cfg){
         <div>${campoTexto("set_empresa_sector","Sector",cfg.empresa.sector,"Climatización, talleres, SAT...")}</div>
       </div>
       ${campoTexto("set_empresa_logo","URL logo",cfg.empresa.logo,"https://...")}
+      <h4 class="zx_set_subtitle">Datos fiscales para informes</h4>
+      <div class="zx_set_grid2">
+        <div>${campoTexto("set_empresa_razon","Razón social",cfg.presupuestos?.dosier?.razon_social||"")}</div>
+        <div>${campoTexto("set_empresa_nif","NIF/CIF",cfg.presupuestos?.dosier?.nif||"")}</div>
+      </div>
+      ${campoTexto("set_empresa_domicilio","Domicilio fiscal",cfg.presupuestos?.dosier?.domicilio_fiscal||"")}
     </section>
   `;
 }
@@ -551,6 +561,9 @@ function leerPantalla(){
 
   const d=cfg.presupuestos&&cfg.presupuestos.dosier?cfg.presupuestos.dosier:{};
   d.version=1;
+  d.razon_social=document.getElementById("set_empresa_razon").value.trim();
+  d.nif=document.getElementById("set_empresa_nif").value.trim().toUpperCase();
+  d.domicilio_fiscal=document.getElementById("set_empresa_domicilio").value.trim();
   d.marca_nombre=document.getElementById("set_dos_marca").value.trim()||cfg.empresa.nombre;
   d.logo_url=document.getElementById("set_dos_logo").value.trim();
   d.telefono=document.getElementById("set_dos_telefono").value.trim();
