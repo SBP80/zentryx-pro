@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - FICHAJE PRO
+// V3162 - ACCESO AL ARCHIVO DE HORAS NORMALES.
 // V3161 - CUATRO HORAS PREVISTAS DEL PARTE ORDINARIO, EN CAMPOS SEPARADOS.
 // V3160 - REVISIÓN DEL PDF Y CONFIRMACIÓN DE ENVÍO SIN HOJA DE COMPARTIR.
 // V3159 - PDF DEL PARTE ORDINARIO SEMANAL CON FIRMAS LOCALES, SIN ALTERAR FICHAJES.
@@ -4111,6 +4112,7 @@ window.ZX_fichaje_real=async function(){
 
     <div class="zx_card">
       <button type="button" class="zx_btn_big zx_azul" id="zx_registro_semanal">Registro semanal</button>
+      <button type="button" class="zx_btn_big zx_gris" id="zx_archivo_normales">Horas normales · informes enviados</button>
     </div>
 
     <div class="zx_card">
@@ -4150,6 +4152,7 @@ window.ZX_fichaje_real=async function(){
 
   enlazarVehiculoRapido(vehiculoRapido);
   document.getElementById("zx_registro_semanal").onclick=zxAbrirRegistroSemanal;
+  document.getElementById("zx_archivo_normales").onclick=()=>window.ZX_abrirArchivoInformes("normales");
 
   document.getElementById("zx_btn_fichar").onclick=function(){
     if(accionDirecta==="entrada" && !vehiculoRapido.actual){
