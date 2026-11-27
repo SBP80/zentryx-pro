@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - HORAS EXTRA
+// V3093 - PDF SEMANAL: SOLO NOMBRE DEL OPERARIO EN CABECERA.
 // V3092 - PDF SEMANAL DE HORAS EXTRA SIN FIRMAS; CONSERVA EL DOCUMENTO ANTERIOR.
 // V3091 - ACCESO AL ARCHIVO DE HORAS EXTRA.
 // V3090 - INFORME PERSONAL SEMANAL DE VIERNES A JUEVES SIN FIRMAS.
@@ -1137,16 +1138,10 @@ function zxHxSemanaFilasPDF(m){
   });
 }
 function zxHxSemanaContenidoPDF(filas,i,paginas,m){
-  const xs=[34,154,340,526,650,808],top=475,hh=28,rh=26;
+  const xs=[34,154,340,526,650,808],top=522,hh=28,rh=26;
   let c="0.10 0.20 0.35 rg\n";
-  c+=cmdTextoPDF("Zentryx PRO | Horas extraordinarias",34,555,20,true);
-  c+=cmdTextoPDF(cortarPDF(m.nombre,80),34,530,12,true);
-  c+=cmdTextoPDF("Periodo: "+formatoFecha(m.desde)+" - "+formatoFecha(m.hasta),34,511,11,false);
-  c+=cmdTextoPDF("Página "+(i+1)+" de "+paginas,710,555,10,false);
-  if(m.avisos.length||m.filas.some(f=>f.estado==="Día futuro")){
-    c+="0.65 0.30 0.04 rg\n";
-    c+=cmdTextoPDF("BORRADOR: semana incompleta o registros pendientes de revisar.",34,493,10,true);
-  }
+  const nombre=normalizarTextoPDF(m.nombre);
+  c+=cmdTextoPDF(nombre,34,555,Math.min(20,Math.max(9,Math.floor(730/(Math.max(1,nombre.length)*0.65)))),true);
   c+="0.92 0.95 0.99 rg\n"+xs[0]+" "+(top-hh)+" "+(xs[5]-xs[0])+" "+hh+" re f\n";
   c+="0 0 0 rg 0.70 0.75 0.82 RG 0.5 w\n";
   const linea=(x1,y1,x2,y2)=>x1+" "+y1+" m "+x2+" "+y2+" l S\n";
@@ -1163,8 +1158,12 @@ function zxHxSemanaContenidoPDF(filas,i,paginas,m){
   if(i===paginas-1){
     c+=cmdTextoPDF("Total horas: "+formatoDuracion(m.totalMin),34,64,15,true);
     c+=cmdTextoPDF("Total importe: "+formatoDinero(m.totalCent/100),410,64,15,true);
-    c+=cmdTextoPDF("Duración e importes según registros guardados. Las pausas no computan.",34,39,9,false);
   }
+  if(m.avisos.length||m.filas.some(f=>f.estado==="Día futuro")){
+    c+="0.65 0.30 0.04 rg\n";
+    c+=cmdTextoPDF("BORRADOR: semana incompleta o registros pendientes de revisar.",34,34,10,true);
+  }
+  if(paginas>1){c+="0 0 0 rg\n";c+=cmdTextoPDF("Página "+(i+1)+" de "+paginas,710,34,9,false);}
   return c;
 }
 function zxHxSemanaPDF(m){
