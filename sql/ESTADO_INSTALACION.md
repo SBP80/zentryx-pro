@@ -9,9 +9,16 @@
 - Verificación posterior: esquema privado creado; RLS activa en ambas tablas; acceso de anon y authenticated denegado; service_role autorizado; cero filas en preferencias y registro; cero empresas habilitadas; cuatro trabajadores activos sin cambios.
 - La aplicación de producción sigue en V3654. No hay envío automático activado.
 
-## Aún no aplicados en producción (comprobado en esta sesión)
+## Segundo SQL aplicado en producción
 
-- SQL_SUSCRIPCIONES_AVISOS_V1.
+- SQL_SUSCRIPCIONES_AVISOS_V1: aplicado correctamente mediante Supabase.
+- Migración registrada: `20261127233310 / sql_suscripciones_avisos_v1`.
+- Fuente exacta: `sql/pendientes/SQL_SUSCRIPCIONES_AVISOS_V1.sql`, blob `aa7db99e19d0ab1202b0dd2fa1f2bef062f9f21f`.
+- No ejecutar otra vez. Fuente conservada para las pruebas de PostgreSQL.
+- Verificación posterior: RLS activa; anon y authenticated sin acceso; service_role autorizado a consultar y actualizar estado, sin reasignar propietario; cero suscripciones nuevas y activas; 23 registros preexistentes en public.usuarios_dispositivos, cuatro trabajadores activos, cero avisos y cero cuentas Auth. Sin envío automático.
+
+## Aún no aplicado en producción (según última comprobación)
+
 - SQL_ARCHIVO_INFORMES_V1.
 
 No activar avisos ni vincular cuentas reales sin comprobar la autorización y los permisos del sistema actual.
