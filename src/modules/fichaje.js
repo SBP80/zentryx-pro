@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - FICHAJE PRO
+// V3166 - VERIFICACIÓN POR CORREO PARA ACTIVAR AVISOS, SIN CAMBIAR EL ACCESO HABITUAL.
 // V3165 - CONTROL PERSONAL DE NOTIFICACIONES SIN ACTIVAR EL SERVIDOR.
 // V3164 - CONECTA EL PARTE AL CLIENTE COMÚN DE ENVÍOS.
 // V3163 - DATOS IDENTIFICATIVOS DE EMPRESA Y TRABAJADOR EN EL PDF ORDINARIO.
@@ -3357,13 +3358,21 @@ function zxPartePDFAccion(datos,filas,dias,uid,modal){
 function zxAbrirAvisosPersonales(){
   cerrarModal();
   const actual=sesion();
-  const uid=String(actual.id||""),empresa=String(actual.empresa_id||"");
+  const uid=String(actual.id||""),empresa=String(actual.empresa_id||""),inicio=String(actual.created_at||"");
   document.body.insertAdjacentHTML("beforeend",
     '<div id="zx_modal_fichaje" class="zx_modal_fondo"><div class="zx_modal_caja">'+
     '<button type="button" class="zx_btn_big zx_gris" id="zx_aviso_cerrar">Cerrar</button>'+
     '<h2>Mis notificaciones</h2>'+
     '<div class="zx_modal_contexto">Avisos de entrada, comida, salida y documentos semanales.</div>'+
     '<p id="zx_aviso_estado" role="status" aria-live="polite">Comprobando disponibilidad...</p>'+
+    '<div id="zx_aviso_identidad" hidden style="display:none">'+
+    '<label class="zx_label" for="zx_aviso_correo">Correo de tu cuenta autorizada</label>'+
+    '<input type="email" id="zx_aviso_correo" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="254">'+
+    '<button type="button" class="zx_btn_big zx_azul" id="zx_aviso_codigo_enviar">Recibir código</button>'+
+    '<div id="zx_aviso_codigo_panel" hidden style="display:none">'+
+    '<label class="zx_label" for="zx_aviso_codigo">Código recibido por correo</label>'+
+    '<input type="text" id="zx_aviso_codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="10">'+
+    '<button type="button" class="zx_btn_big zx_azul" id="zx_aviso_codigo_verificar">Verificar código</button></div></div>'+
     '<button type="button" class="zx_btn_big zx_azul" id="zx_aviso_activar" disabled hidden>Activar notificaciones</button>'+
     '<button type="button" class="zx_btn_big zx_gris" id="zx_aviso_baja" disabled hidden>Desactivar en este dispositivo</button>'+
     '<button type="button" class="zx_btn_big zx_gris" id="zx_aviso_revisar" hidden>Volver a comprobar</button>'+
@@ -3371,21 +3380,70 @@ function zxAbrirAvisosPersonales(){
   const modal=document.getElementById("zx_modal_fichaje");
   const el=id=>modal.querySelector("#zx_aviso_"+id);
   const estado=el("estado"),activar=el("activar"),baja=el("baja"),revisar=el("revisar"),cerrar=el("cerrar");
-  let acceso=null,ocupado=false;
-  const vigente=()=>modal.isConnected&&uid&&empresa&&String(sesion().id||"")===uid&&String(sesion().empresa_id||"")===empresa;
+  const identidad=el("identidad"),correo=el("correo"),codigo=el("codigo"),panelCodigo=el("codigo_panel"),enviarCodigo=el("codigo_enviar"),verificarCodigo=el("codigo_verificar");
+  let acceso=null,ocupado=false,correoSolicitado="";
+  const vigente=()=>modal.isConnected&&uid&&empresa&&String(sesion().id||"")===uid&&String(sesion().empresa_id||"")===empresa&&String(sesion().created_at||"")===inicio&&(typeof window.ZENTRYX_sessionValid!=="function"||window.ZENTRYX_sessionValid());
+  function mostrarPanel(p,visible){p.hidden=!visible;p.style.display=visible?"":"none";}
+  function limpiarCodigo(){codigo.value="";correoSolicitado="";mostrarPanel(panelCodigo,false);}
+  function bloquearIdentidad(v){correo.disabled=v;codigo.disabled=v;enviarCodigo.disabled=v;verificarCodigo.disabled=v;}
+  function segura(){return window.ZX_SESION_SEGURA_INFORMES;}
+  function ocultarIdentidad(){mostrarPanel(identidad,false);limpiarCodigo();correo.value="";}
   const mostrar=(b,visible,habilitado)=>{b.hidden=!visible;b.style.display=visible?"":"none";b.disabled=!habilitado;};
   function bloquear(){activar.disabled=true;baja.disabled=true;revisar.disabled=true;cerrar.disabled=true;}
   function texto(t){if(vigente())estado.textContent=t;}
   function error(t){acceso=null;mostrar(activar,false,false);mostrar(baja,false,false);mostrar(revisar,true,true);texto(t);}
-  cerrar.onclick=()=>{if(!ocupado)cerrarModal();};
+  cerrar.onclick=()=>{if(!ocupado){ocultarIdentidad();cerrarModal();}};
+  correo.oninput=()=>{if(correo.value.trim()!==correoSolicitado)limpiarCodigo();};
+  enviarCodigo.onclick=async()=>{
+    if(ocupado||!vigente()||identidad.hidden)return;
+    const c=correo.value.trim(),auth=segura();
+    if(!auth||typeof auth.solicitarCodigo!=="function")return;
+    if(!c||!correo.checkValidity()){texto("Introduce el correo de tu cuenta autorizada.");return;}
+    ocupado=true;bloquear();bloquearIdentidad(true);limpiarCodigo();
+    texto("Solicitando código...");
+    try{
+      const r=await auth.solicitarCodigo(c);
+      if(!vigente()||auth!==segura())return;
+      if(r?.ok!==true)throw Error("No se pudo solicitar el código.");
+      correoSolicitado=c;mostrarPanel(panelCodigo,true);texto("Consulta tu correo e introduce el código recibido.");
+      enviarCodigo.textContent="Solicitar otro código";
+    }catch(e){if(vigente())texto(e.message||"No se pudo solicitar el código.");}
+    finally{ocupado=false;bloquearIdentidad(false);cerrar.disabled=false;}
+  };
+  verificarCodigo.onclick=async()=>{
+    if(ocupado||!vigente()||identidad.hidden||panelCodigo.hidden||!correoSolicitado||correo.value.trim()!==correoSolicitado)return;
+    const auth=segura(),c=correoSolicitado,k=codigo.value.trim();
+    if(!auth||typeof auth.verificarCodigo!=="function")return;
+    if(!/^\d{6,10}$/.test(k)){texto("Introduce el código recibido por correo.");return;}
+    ocupado=true;bloquear();bloquearIdentidad(true);texto("Comprobando código...");
+    let confirmado=false;
+    try{
+      const r=await auth.verificarCodigo(c,k);
+      if(!vigente()||auth!==segura())return;
+      if(r?.ok!==true)throw Error("No se ha confirmado tu cuenta.");
+      confirmado=true;ocultarIdentidad();
+    }catch(e){if(vigente())texto(e.message||"No se pudo verificar el código.");}
+    finally{codigo.value="";ocupado=false;bloquearIdentidad(false);cerrar.disabled=false;}
+    if(confirmado&&vigente())await preparar();
+  };
   async function preparar(){
     if(ocupado||!vigente())return;
     ocupado=true;acceso=null;bloquear();mostrar(activar,false,false);mostrar(baja,false,false);mostrar(revisar,false,false);
-    texto("Comprobando disponibilidad...");
+    ocultarIdentidad();texto("Comprobando disponibilidad...");
     try{
       const api=window.ZX_AVISOS_DISPOSITIVOS;
       if(!api?.disponible()){error("Los avisos automáticos aún no están disponibles. No se ha solicitado ningún permiso.");return;}
       if(!api.compatible()){error("Abre Zentryx PRO desde la pantalla de inicio de un dispositivo compatible.");return;}
+      const auth=segura();
+      if(auth){
+        const r=await auth.getSession();
+        if(!vigente()||auth!==segura())return;
+        if(!r?.data?.session){
+          mostrarPanel(identidad,true);bloquearIdentidad(false);
+          texto("Verifica tu cuenta para activar las notificaciones. Tu acceso habitual no cambia.");
+          return;
+        }
+      }
       const p=await api.preparar();
       if(!vigente())return;
       acceso=p;
