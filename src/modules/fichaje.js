@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - FICHAJE PRO
+// V3157 - BORRADOR DE PARTE ORDINARIO CON FIRMA DIARIA LOCAL VINCULADA A LOS FICHAJES.
 // V3156 - REGISTRO SEMANAL: SEPARA HORAS ORDINARIAS Y EXTRA SIN ALTERAR FICHAJES.
 // V3155 - REGISTRO SEMANAL LUNES A VIERNES, VISTA DE REVISION DE SOLO LECTURA.
 // V3154 - INTERFAZ PC/TABLET: PANTALLA PRINCIPAL EN DOS COLUMNAS, TARJETAS MÁS CLARAS Y MODALES MÁS ANCHOS EN ESCRITORIO. IPHONE NO CAMBIA.
@@ -2957,7 +2958,7 @@ function zxSemanaPreparar(dias,jornadas,eventos){
   return dias.map(fecha=>{
     const sesiones=jornadas.filter(j=>String(j.fecha).slice(0,10)===fecha)
       .sort((a,b)=>String(a.entrada||a.created_at||"").localeCompare(String(b.entrada||b.created_at||"")));
-    return {fecha,objetivoDia:zxSemanaObjetivo(sesiones[0]),sesiones:sesiones.map(j=>{
+    return {fecha,objetivoDia:zxSemanaObjetivo(sesiones[0]),huella:JSON.stringify(sesiones.map(j=>[String(j.id),j.estado,zxSemanaObjetivo(j),eventos.filter(f=>String(f.jornada_id)===String(j.id)).map(f=>[String(f.id||""),f.tipo,f.created_at]).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)))])),sesiones:sesiones.map(j=>{
       const fichajes=eventos.filter(f=>String(f.jornada_id)===String(j.id))
         .sort((a,b)=>new Date(a.created_at)-new Date(b.created_at));
       let estado="fuera",valido=true;
@@ -2998,41 +2999,113 @@ function zxSemanaSeparar(dia){
   const guardada=dia.sesiones.every(j=>j.extraGuardada!==null)?dia.sesiones.reduce((a,j)=>a+j.extraGuardada,0):null;
   return {trabajado,ordinario,extra,guardada};
 }
-function zxSemanaHTML(filas,dias){
+// Las firmas de esta versión son borradores locales, no documentos definitivos.
+function zxFirmaClave(uid,fecha){
+  return "zentryx_parte_ordinario_firma_borrador_v1:"+encodeURIComponent(uid)+":"+fecha;
+}
+function zxFirmaValida(reg,dia){
+  return !!(reg && dia && zxSemanaSeparar(dia) && reg.huella===dia.huella &&
+    typeof reg.imagen==="string" && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(reg.imagen) &&
+    typeof reg.firmadaEn==="string");
+}
+function zxFirmaLeer(uid,dia){
+  try{
+    const reg=JSON.parse(localStorage.getItem(zxFirmaClave(uid,dia.fecha))||"null");
+    return {reg:zxFirmaValida(reg,dia)?reg:null,anterior:!!reg};
+  }catch(e){return {reg:null,anterior:false};}
+}
+function zxFirmaGuardar(uid,dia,imagen){
+  const reg={huella:dia.huella,imagen,firmadaEn:new Date().toISOString()};
+  if(!zxFirmaValida(reg,dia)) throw new Error("No se pudo validar la firma.");
+  localStorage.setItem(zxFirmaClave(uid,dia.fecha),JSON.stringify(reg));
+  return reg;
+}
+function zxSemanaHTML(filas,dias,uid){
   const nombres=["Lunes","Martes","Miércoles","Jueves","Viernes"];
-  let total=0,incompletas=0,totalOrdinario=0,totalExtra=0,diasPendientes=0;
+  let total=0,firmadas=0,firmables=0,pendientes=0;
   const contenido=filas.map((dia,i)=>{
-    const cuerpo=dia.sesiones.map((j,n)=>{
-      if(j.completa) total+=j.resumen.trabajadoSeg;
-      else incompletas++;
-      return '<div style="border-top:1px solid #d5deeb;padding:8px 0">'+
-        (dia.sesiones.length>1?'<b>Jornada '+(n+1)+'</b><br>':'')+
-        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;font-size:16px">'+
-        '<span>Entrada <b>'+limpiar(j.entrada)+'</b></span><span>Salida <b>'+limpiar(j.salida)+'</b></span>'+
-        '<span>Comida <b>'+limpiar(j.comida)+'</b></span><span>Regreso <b>'+limpiar(j.regreso)+'</b></span>'+
-        (j.descanso!=="—"||j.finDescanso!=="—"?'<span>Descanso <b>'+limpiar(j.descanso)+'</b></span><span>Regreso <b>'+limpiar(j.finDescanso)+'</b></span>':'')+
-        '</div><div style="margin-top:5px;font-size:16px">'+
-        (j.completa?'Trabajado: <b>'+formatoSeg(j.resumen.trabajadoSeg)+' h:min:s</b>':'<b style="color:#b45309">'+(j.cerrada?'Registro incompleto · revisar fichajes':'Jornada abierta')+'</b>')+'</div></div>';
-    }).join("");
     const d=zxSemanaSeparar(dia);
-    let desglose="";
+    let cuerpo="";
     if(d){
-      totalOrdinario+=d.ordinario;totalExtra+=d.extra;
-      desglose='<div style="background:#eff6ff;border-radius:8px;padding:8px;margin-top:6px;font-size:16px">'+
-        '<b>Ordinarias: '+formatoSeg(d.ordinario)+' h:min:s</b><br><b style="color:#166534">Extra: '+formatoSeg(d.extra)+' h:min:s</b><br>'+
-        '<span>Objetivo diario: '+formatoSeg(dia.objetivoDia)+' h:min:s</span>'+
-        (d.guardada!==null&&d.guardada!==d.extra?'<div style="color:#b45309">Revisar: el extra calculado no coincide con el guardado.</div>':'')+
-        '</div>';
+      total+=d.ordinario;
+      const puedeFirmar=dia.fecha<=fechaHoyISO();
+      const f=zxFirmaLeer(uid,dia);
+      if(puedeFirmar) firmables++;
+      if(f.reg) firmadas++;
+      cuerpo='<div style="font-size:15px;margin-top:6px;color:#475569">Horario de referencia: 08:00–14:00 / 15:00–17:00</div>'+
+        '<div style="font-size:17px;margin-top:5px"><b>Ordinarias realizadas: '+formatoSeg(d.ordinario)+' h:min:s</b></div>'+
+        '<div style="display:flex;align-items:center;gap:8px;margin-top:8px">'+
+        (f.reg?'<img alt="Firma manuscrita del día" src="'+limpiar(f.reg.imagen)+'" style="width:112px;height:48px;object-fit:contain;background:white;border:1px solid #d5deeb;border-radius:6px"><span style="font-size:14px;color:#166534">Firmado (borrador)</span>':
+        '<span style="font-size:14px;color:#b45309">'+(f.anterior?'Firma anterior no válida: han cambiado los datos.':'Pendiente de firma')+'</span>')+
+        (puedeFirmar?'<button type="button" data-zx-firmar="'+limpiar(dia.fecha)+'" style="margin-left:auto;min-height:44px;padding:8px 14px;border:1px solid #1d4ed8;border-radius:9px;color:#1d4ed8;background:#fff;font-size:16px;font-weight:700">'+(f.reg?'Volver a firmar':'Firmar')+'</button>':'')+'</div>';
     }else if(dia.sesiones.length){
-      diasPendientes++;
-      desglose='<div style="color:#b45309;font-size:16px">Desglose pendiente de revisar.</div>';
+      pendientes++;
+      cuerpo='<div style="color:#b45309;font-size:15px;margin-top:5px">Jornada abierta, incompleta o sin objetivo confirmado. Revisar antes de firmar.</div>';
+    }else{
+      cuerpo='<div style="font-size:15px;color:#64748b;margin-top:5px">'+(dia.fecha>fechaHoyISO()?'Día futuro':'Sin registros')+'</div>';
     }
-    return '<div style="padding:10px 0;border-bottom:1px solid #d5deeb"><b style="font-size:18px">'+nombres[i]+' · '+limpiar(formatoFechaES(dia.fecha))+'</b>'+
-      (cuerpo||'<div style="font-size:16px;color:#64748b">'+(dia.fecha>fechaHoyISO()?'Día futuro':'Sin registros')+'</div>')+desglose+'</div>';
+    return '<div style="padding:10px 0;border-bottom:1px solid #d5deeb"><b style="font-size:18px">'+nombres[i]+' · '+limpiar(formatoFechaES(dia.fecha))+'</b>'+cuerpo+'</div>';
   }).join("");
-  return '<p style="font-size:16px;margin:6px 0">Vista de revisión · no genera todavía el PDF.</p>'+contenido+
-    '<p style="font-size:18px"><b>Total jornadas completas: '+formatoSeg(total)+' h:min:s</b><br>Ordinarias: '+formatoSeg(totalOrdinario)+' h:min:s<br>Extra: '+formatoSeg(totalExtra)+' h:min:s</p>'+(diasPendientes?'<p style="color:#b45309">Los totales ordinario y extra excluyen días pendientes.</p>':'')+
-    (incompletas?'<p style="color:#b45309;font-size:16px">Hay '+incompletas+' jornadas abiertas o incompletas. El total no incluye esas jornadas.</p>':'');
+  return '<p style="font-size:15px;margin:6px 0;color:#475569">Parte ordinario · borrador de uso interno. El horario de referencia no representa fichajes reales ni sustituye su registro.</p>'+
+    '<div style="background:#eff6ff;padding:9px;border-radius:9px;font-size:16px"><b>Firmas: '+firmadas+' de '+firmables+' jornadas disponibles</b></div>'+contenido+
+    '<p style="font-size:17px"><b>Total ordinario confirmado: '+formatoSeg(total)+' h:min:s</b></p>'+
+    (pendientes?'<p style="color:#b45309;font-size:15px">Hay '+pendientes+' días pendientes de revisar; no incluidos en el total.</p>':'')+
+    '<p style="font-size:13px;color:#64748b">Firmas de prueba guardadas solo en este dispositivo. Aún no se sincronizan ni generan PDF.</p>';
+}
+function zxFirmaPanel(modal,datos,dia,uid,recargar){
+  if(String(sesion().id||"")!==uid || !zxSemanaSeparar(dia) || dia.fecha>fechaHoyISO()) return;
+  const previo=modal.querySelector("[data-zx-firma-panel]");
+  if(previo) previo.remove();
+  const panel=document.createElement("section");
+  panel.setAttribute("data-zx-firma-panel","");
+  panel.style.cssText="padding:12px;background:#fff;border:1px solid #cbd5e1;border-radius:12px;margin:8px 0";
+  panel.innerHTML='<b style="font-size:19px">Firma · '+limpiar(formatoFechaES(dia.fecha))+'</b>'+
+    '<p style="font-size:15px;margin:6px 0">Confirma el parte ordinario de este día. Dibuja tu firma con el dedo.</p>'+
+    '<canvas aria-label="Zona de firma" width="600" height="210" style="display:block;width:100%;height:auto;touch-action:none;border:1px solid #94a3b8;border-radius:8px;background:#fff"></canvas>'+
+    '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">'+
+    '<button type="button" data-zx-limpiar style="flex:1;min-height:44px">Borrar</button>'+
+    '<button type="button" data-zx-cancelar style="flex:1;min-height:44px">Cancelar</button>'+
+    '<button type="button" data-zx-guardar class="zx_btn_big zx_azul" disabled>Guardar firma de prueba</button></div>'+
+    '<p data-zx-error role="status" style="font-size:15px;color:#b45309"></p>';
+  datos.prepend(panel);
+  const c=panel.querySelector("canvas"),ctx=c.getContext("2d");
+  const guardar=panel.querySelector("[data-zx-guardar]"),error=panel.querySelector("[data-zx-error]");
+  if(!ctx){error.textContent="No se puede utilizar el área de firma.";return;}
+  ctx.strokeStyle="#10213a";ctx.lineWidth=4;ctx.lineCap="round";ctx.lineJoin="round";
+  let activo=null,ultimo=null,trazos=0;
+  function punto(e){
+    const r=c.getBoundingClientRect();
+    return {x:(e.clientX-r.left)*c.width/r.width,y:(e.clientY-r.top)*c.height/r.height};
+  }
+  c.addEventListener("pointerdown",e=>{
+    if(activo!==null||!e.isPrimary||(e.pointerType==="mouse"&&e.button!==0))return;
+    e.preventDefault();activo=e.pointerId;ultimo=punto(e);
+    try{c.setPointerCapture(activo)}catch(_){}
+  });
+  c.addEventListener("pointermove",e=>{
+    if(e.pointerId!==activo||!ultimo)return;
+    e.preventDefault();const p=punto(e);
+    if(Math.hypot(p.x-ultimo.x,p.y-ultimo.y)<1)return;
+    ctx.beginPath();ctx.moveTo(ultimo.x,ultimo.y);ctx.lineTo(p.x,p.y);ctx.stroke();
+    ultimo=p;trazos++;guardar.disabled=trazos<3;
+  });
+  function fin(e){if(e.pointerId===activo){activo=null;ultimo=null;}}
+  c.addEventListener("pointerup",fin);c.addEventListener("pointercancel",fin);c.addEventListener("lostpointercapture",fin);
+  panel.querySelector("[data-zx-limpiar]").onclick=()=>{ctx.clearRect(0,0,c.width,c.height);trazos=0;guardar.disabled=true;error.textContent="";};
+  panel.querySelector("[data-zx-cancelar]").onclick=()=>panel.remove();
+  guardar.onclick=async()=>{
+    if(trazos<3)return;
+    guardar.disabled=true;error.textContent="Comprobando registros...";
+    try{
+      const r=await zxSemanaLeer([dia.fecha,dia.fecha,dia.fecha,dia.fecha,dia.fecha],uid);
+      const nueva=zxSemanaPreparar([dia.fecha],r.jornadas,r.eventos)[0];
+      if(!panel.isConnected||String(sesion().id||"")!==uid)return;
+      if(!zxSemanaSeparar(nueva)||nueva.huella!==dia.huella){error.textContent="Los fichajes han cambiado. Vuelve a abrir la jornada y revisa los datos.";return;}
+      zxFirmaGuardar(uid,nueva,c.toDataURL("image/png"));
+      await recargar();
+    }catch(e){if(panel.isConnected){error.textContent=e.message||"No se pudo guardar la firma.";guardar.disabled=false;}}
+  };
+  panel.scrollIntoView({block:"start",behavior:"auto"});
 }
 
 function zxAbrirRegistroSemanal(){
@@ -3043,7 +3116,7 @@ function zxAbrirRegistroSemanal(){
   document.body.insertAdjacentHTML("beforeend",
     '<div id="zx_modal_fichaje" class="zx_modal_fondo"><div class="zx_modal_caja">'+
     '<button type="button" class="zx_btn_big zx_gris" id="zx_semana_cerrar">Cerrar</button>'+
-    '<h2>Registro semanal</h2><div style="display:grid;grid-template-columns:44px 1fr 44px;gap:8px;align-items:center;text-align:center">'+
+    '<h2>Parte ordinario semanal</h2><div style="display:grid;grid-template-columns:44px 1fr 44px;gap:8px;align-items:center;text-align:center">'+
     '<button type="button" id="zx_semana_ant" aria-label="Semana anterior" style="min-height:44px;font-size:22px;color:#0866ed">‹</button>'+
     '<b id="zx_semana_periodo" style="font-size:17px"></b>'+
     '<button type="button" id="zx_semana_sig" aria-label="Semana siguiente" style="min-height:44px;font-size:22px;color:#0866ed">›</button></div>'+
@@ -3063,7 +3136,9 @@ function zxAbrirRegistroSemanal(){
     try{
       const r=await zxSemanaLeer(dias,uid);
       if(!modal.isConnected||propia!==solicitud) return;
-      datos.innerHTML=zxSemanaHTML(zxSemanaPreparar(dias,r.jornadas,r.eventos),dias);
+      const filas=zxSemanaPreparar(dias,r.jornadas,r.eventos);
+      datos.innerHTML=zxSemanaHTML(filas,dias,uid);
+      datos.querySelectorAll("[data-zx-firmar]").forEach(b=>b.onclick=()=>zxFirmaPanel(modal,datos,filas.find(f=>f.fecha===b.dataset.zxFirmar),uid,cargar));
     }catch(e){
       if(!modal.isConnected||propia!==solicitud) return;
       datos.textContent=e.message||"No se pudo consultar la semana.";
