@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - AJUSTES
+// V3124 - PREFERENCIAS DE AVISOS SEMANALES, BORRADOR LOCAL POR EMPRESA.
 // V3123 - DATOS FISCALES DE EMPRESA PARA EL PARTE SEMANAL.
 // V3122 - INTERFAZ PC/TABLET: AJUSTES PRIORIZA DOS COLUMNAS LEGIBLES, CABECERAS DE TARJETA MÁS CLARAS Y MEJOR SEPARACIÓN VISUAL. IPHONE NO CAMBIA.
 // V3121 - PRESUPUESTOS: VALORES DE DOSIER POR EMPRESA
@@ -8,7 +9,7 @@
 (function(){
 "use strict";
 
-const ZX_VERSION="3123";
+const ZX_VERSION="3124";
 const SETTINGS_KEY="zentryx_settings";
 const THEME_KEY="zentryx_theme";
 const CONFIG_KEY="zentryx_config";
@@ -507,6 +508,63 @@ function seccionLaboral(){
   `;
 }
 
+
+function preferenciasAvisosBase(){
+  return {version:1,habilitado:false,avisar_comida:true,inicio_comida:"14:00",fin_comida:"15:00",avisar_normales:true,informe_normales:"17:05",avisar_extras:true,informe_extras:"17:05",margen_min:0};
+}
+function validarPreferenciasAvisos(v){
+  const hora=x=>typeof x==="string"&&/^([01]\d|2[0-3]):[0-5]\d$/.test(x);
+  if(!v||!["habilitado","avisar_comida","avisar_normales","avisar_extras"].every(k=>typeof v[k]==="boolean")||
+    !["inicio_comida","fin_comida","informe_normales","informe_extras"].every(k=>hora(v[k]))||
+    (v.avisar_comida&&v.inicio_comida>=v.fin_comida)||
+    !Number.isInteger(v.margen_min)||v.margen_min<0||v.margen_min>60)throw Error("Comprueba las horas y el margen de aviso (0 a 60 min).");
+  return {version:1,habilitado:false,avisar_comida:v.avisar_comida,inicio_comida:v.inicio_comida,fin_comida:v.fin_comida,avisar_normales:v.avisar_normales,informe_normales:v.informe_normales,avisar_extras:v.avisar_extras,informe_extras:v.informe_extras,margen_min:v.margen_min};
+}
+function clavePreferenciasAvisos(){
+  const u=sesion();
+  if(!u.id||!u.empresa_id)throw Error("Necesitas una sesión válida.");
+  return "zentryx_avisos_borrador_v1:"+encodeURIComponent(String(u.empresa_id));
+}
+function leerPreferenciasAvisos(){
+  try{return validarPreferenciasAvisos(unir(preferenciasAvisosBase(),JSON.parse(localStorage.getItem(clavePreferenciasAvisos())||"{}")));}catch(_){return preferenciasAvisosBase();}
+}
+function guardarPreferenciasAvisos(v){
+  const p=validarPreferenciasAvisos(v);
+  localStorage.setItem(clavePreferenciasAvisos(),JSON.stringify(p));
+  return p;
+}
+function seccionAvisos(){
+  const p=leerPreferenciasAvisos();
+  const campo=(id,label,v)=>'<label class="zx_set_label" for="'+id+'">'+label+'</label><input id="'+id+'" type="time" value="'+limpiar(v)+'">';
+  return '<section class="zx_set_card" id="zx_set_avisos"><div class="zx_set_card_head"><div class="zx_set_icon cyan">🔔</div><div><h3>Avisos de fichaje e informes</h3><p>Horarios de referencia de la empresa.</p></div></div>'+
+    estadoInfo("Notificaciones al iPhone","Pendiente","Configuración de prueba. Los avisos no se activan al guardar.")+
+    estadoInfo("Entrada y salida","Horario personal","Se utilizan las horas de cada trabajador, sin duplicarlas aquí.")+
+    '<details id="set_avisos_detalle"><summary style="cursor:pointer;font-weight:800;padding:12px 0;list-style:none">Configurar horarios <span data-zx-av-flecha style="color:#2563eb">↓</span></summary>'+
+    toggle("set_av_comida","Avisar de la comida",p.avisar_comida,"")+
+    '<div class="zx_set_grid2"><div>'+campo("set_av_inicio","Inicio de comida",p.inicio_comida)+'</div><div>'+campo("set_av_fin","Fin de comida",p.fin_comida)+'</div></div>'+
+    toggle("set_av_extras","Informe de horas extra · jueves",p.avisar_extras,"Después de cerrar la jornada.")+
+    campo("set_av_hora_extras","Hora del aviso",p.informe_extras)+
+    toggle("set_av_normales","Parte ordinario · viernes",p.avisar_normales,"Después de cerrar la jornada.")+
+    campo("set_av_hora_normales","Hora del aviso",p.informe_normales)+
+    '<label class="zx_set_label" for="set_av_margen">Margen de fichaje · min</label><input id="set_av_margen" type="number" min="0" max="60" step="1" value="'+p.margen_min+'">'+
+    '<button type="button" class="zx_set_save" id="set_av_guardar" style="margin-top:12px">Guardar horarios de prueba</button><p id="set_av_estado" role="status" style="font-size:13px;color:#475569">Se guardan solo en este dispositivo.</p></details></section>';
+}
+function conectarAvisos(){
+  const d=document.getElementById("set_avisos_detalle");
+  if(d){d.ontoggle=()=>{const f=d.querySelector("[data-zx-av-flecha]");if(f){f.textContent=d.open?"↑":"↓";f.style.color=d.open?"#16a34a":"#2563eb";}};}
+  const b=document.getElementById("set_av_guardar");
+  if(!b)return;
+  b.onclick=()=>{
+    const el=id=>document.getElementById("set_av_"+id),estado=el("estado");
+    try{
+      const m=el("margen").value;
+      if(!/^\d+$/.test(m))throw Error("Indica el margen en minutos.");
+      guardarPreferenciasAvisos({habilitado:false,avisar_comida:el("comida").checked,inicio_comida:el("inicio").value,fin_comida:el("fin").value,avisar_normales:el("normales").checked,informe_normales:el("hora_normales").value,avisar_extras:el("extras").checked,informe_extras:el("hora_extras").value,margen_min:Number(m)});
+      estado.textContent="Horarios guardados en este dispositivo. Avisos todavía desactivados.";
+    }catch(e){estado.textContent=e.message||"No se pudo guardar.";}
+  };
+}
+
 function seccionApp(){
   return `
     <section class="zx_set_card" id="zx_set_app">
@@ -638,6 +696,7 @@ function pintar(){
         <button data-go="zx_set_modulos">🧩 Módulos</button>
         <button data-go="zx_set_presupuestos">💼 Presupuestos</button>
         <button data-go="zx_set_laboral">🕒 Laboral</button>
+        <button data-go="zx_set_avisos">🔔 Avisos</button>
         <button data-go="zx_set_app">📱 App</button>
         <button data-go="zx_set_servicios">✨ Servicios</button>
         <button data-go="zx_set_seguridad">🔒 Seguridad</button>
@@ -648,6 +707,7 @@ function pintar(){
       ${seccionModulos(cfg)}
       ${seccionPresupuestos(cfg)}
       ${seccionLaboral()}
+      ${seccionAvisos()}
       ${seccionApp()}
       ${seccionFuturo()}
       ${seccionSeguridad()}
@@ -659,6 +719,7 @@ function pintar(){
   `;
 
   conectar();
+  conectarAvisos();
 }
 
 function conectar(){
