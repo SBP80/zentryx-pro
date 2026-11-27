@@ -1,0 +1,66 @@
+// ZENTRYX PRO - Transporte HTTP de avisos V1001.
+// Utiliza la sesión de Supabase Auth, nunca el PIN o la sesión local como credencial.
+// La API debe estar en el mismo origen HTTPS. No se envían tokens a otros dominios.
+(function(){
+"use strict";
+const UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+const esUUID=v=>typeof v==="string"&&UUID.test(v);
+const tokenValido=v=>typeof v==="string"&&v.length<=16384&&/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(v);
+function crearTransporte({auth,leerSesion,origen,fetcher,validarSesion=()=>true}){
+ if(typeof auth?.getSession!=="function"||typeof leerSesion!=="function"||typeof fetcher!=="function"||typeof validarSesion!=="function")throw Error("Conexión de avisos sin configurar.");
+ const u=new URL(origen);
+ if(u.protocol!=="https:"||u.origin!==origen)throw Error("Conexión de avisos no segura.");
+ let cuenta=null;
+ function local(){
+  const s=leerSesion();
+  if(!validarSesion()||!esUUID(s?.id)||typeof s.empresa_id!=="string"||!s.empresa_id.trim())throw Error("Necesitas una sesión válida de Zentryx PRO.");
+  return {usuario_id:s.id,empresa_id:s.empresa_id};
+ }
+ const misma=(a,b)=>a.usuario_id===b.usuario_id&&a.empresa_id===b.empresa_id;
+ async function credencial(esperada){
+  const r=await auth.getSession(),s=r?.data?.session,user=s?.user,m=user?.app_metadata;
+  if(r?.error||!tokenValido(s?.access_token)||!esUUID(user?.id)||user.is_anonymous!==false||m?.zentryx_informes_habilitado!==true||m.zentryx_usuario_id!==esperada.usuario_id||m.zentryx_empresa_id!==esperada.empresa_id)throw Error("Necesitas vincular una cuenta segura para activar las notificaciones.");
+  if(!misma(local(),esperada))throw Error("La sesión de Zentryx ha cambiado.");
+  return {token:s.access_token,propietario:user.id,...esperada};
+ }
+ async function peticion(ruta,body,configurar=false){
+  const esperada=local(),c=await credencial(esperada);
+  if(!configurar&&(!cuenta||!misma(cuenta,c)||cuenta.propietario!==c.propietario))throw Error("Vuelve a comprobar el dispositivo.");
+  const url=origen+"/api/avisos/dispositivos/"+ruta;
+  const init={method:body===undefined?"GET":"POST",headers:{Accept:"application/json",Authorization:"Bearer "+c.token},credentials:"omit",cache:"no-store",redirect:"error",mode:"same-origin"};
+  if(body!==undefined){init.headers["Content-Type"]="application/json";init.body=JSON.stringify(body);if(new TextEncoder().encode(init.body).length>4096)throw Error("Solicitud de dispositivo demasiado grande.");}
+  // Comprobar de nuevo antes y después de la operación. El servidor valida el JWT.
+  if(!misma(local(),esperada))throw Error("La sesión ha cambiado.");
+  const respuesta=await fetcher(url,init);
+  if(respuesta.redirected===true||(respuesta.url&&respuesta.url!==url))throw Error("Respuesta de avisos no válida.");
+  if(!respuesta.ok){
+   if(respuesta.status===401||respuesta.status===403)throw Error("Cuenta segura no autorizada para las notificaciones.");
+   if(respuesta.status===503)throw Error("El servicio de avisos todavía no está disponible.");
+   throw Error("No se ha podido completar la operación de avisos.");
+  }
+  if(!/^application\/json(?:\s*;|$)/i.test(respuesta.headers.get("content-type")||""))throw Error("Respuesta de avisos no válida.");
+  const datos=await respuesta.json();
+  const actual=await credencial(esperada);
+  if(actual.propietario!==c.propietario)throw Error("La cuenta segura ha cambiado.");
+  if(configurar){
+   if(datos?.usuario_id!==c.usuario_id||datos?.empresa_id!==c.empresa_id||typeof datos.habilitado!=="boolean"||typeof datos.clave_publica!=="string")throw Error("Configuración de avisos no válida.");
+   cuenta=datos.habilitado?{propietario:c.propietario,usuario_id:c.usuario_id,empresa_id:c.empresa_id}:null;
+  }else if(datos?.ok!==true||(ruta==="registrar"&&(datos.usuario_id!==c.usuario_id||datos.empresa_id!==c.empresa_id)))throw Error("Operación de avisos no confirmada.");
+  return datos;
+ }
+ return Object.freeze({
+  configuracion(){cuenta=null;return peticion("configuracion",undefined,true);},
+  registrar({suscripcion}){return peticion("registrar",{suscripcion});},
+  revocar({endpoint}){return peticion("revocar",{endpoint});}
+ });
+}
+window.ZX_crearTransporteAvisos=crearTransporte;
+// Activación explícita desde la configuración del alojamiento, una vez publicada la API.
+// No se cambia el acceso habitual ni se crea una cuenta de manera automática.
+if(window.ZX_AVISOS_API_HABILITADA===true&&!window.ZX_AVISOS_DISPOSITIVOS_TRANSPORTE&&window.isSecureContext===true){
+ const auth=window.sb?.auth;
+ if(auth&&typeof window.ZENTRYX_readSession==="function"&&typeof window.ZENTRYX_sessionValid==="function"){
+  window.ZX_AVISOS_DISPOSITIVOS_TRANSPORTE=crearTransporte({auth,leerSesion:window.ZENTRYX_readSession,validarSesion:window.ZENTRYX_sessionValid,origen:location.origin,fetcher:window.fetch.bind(window)});
+ }
+}
+})();
