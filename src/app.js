@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - APP BASE
+// V3123 - Confirmar cada resultado de la cola sin sobrescribir operaciones nuevas.
 // V3122 - Confirmar el guardado de la cola antigua antes de modificar su caché.
 // V3121 - AÑADE PROYECTOS A LA CONFIGURACIÓN DE MÓDULOS
 // V3120 - BACKEND CENTRALIZADO Y SESIÓN LOCAL REDUCIDA
@@ -7,7 +8,7 @@
 (function(){
 "use strict";
 
-const ZX_VERSION="3122";
+const ZX_VERSION="3123";
 
 const BACKEND_CONFIG=window.ZENTRYX_BACKEND_CONFIG || {};
 const SUPABASE_URL=String(BACKEND_CONFIG.url || "");
@@ -25,6 +26,7 @@ const RUNTIME_KEY="__zentryx_app_runtime";
 
 let ZX_SERVICIOS_INICIADOS=false;
 let ZX_SYNC_TIMER=null;
+let ZX_SYNC_PROMISE=null;
 let ZX_NET_TIMER=null;
 let ZX_RUNTIME=null;
 let ZX_NET_STATE={
@@ -820,10 +822,6 @@ function colaLeer(){
   return storageGet(OFFLINE_QUEUE_KEY,[]);
 }
 
-function colaGuardar(lista){
-  return storageSet(OFFLINE_QUEUE_KEY,Array.isArray(lista) ? lista : []);
-}
-
 function colaPendiente(){
   return colaLeer().filter(function(i){
     return i && i.estado==="pendiente";
@@ -1071,7 +1069,13 @@ async function testConexion(){
   return estadoRed();
 }
 
-async function syncOfflineQueue(){
+function syncOfflineQueue(){
+  if(ZX_SYNC_PROMISE) return ZX_SYNC_PROMISE;
+  ZX_SYNC_PROMISE=syncOfflineQueueInternal().finally(function(){ ZX_SYNC_PROMISE=null; });
+  return ZX_SYNC_PROMISE;
+}
+
+async function syncOfflineQueueInternal(){
   if(!navigator.onLine){
     actualizarEstadoConexion();
     return {ok:false,offline:true};
@@ -1083,21 +1087,45 @@ async function syncOfflineQueue(){
     return {ok:false,error:"Sin Supabase"};
   }
 
-  const lista=colaLeer();
+  let lista;
+  try{ lista=colaLeerParaGuardar(); }
+  catch(e){ return {ok:false,error:e,storage_error:true,sincronizados:0}; }
   const pendientes=lista.filter(function(i){
     return i && i.estado==="pendiente";
   });
+  // Las operaciones históricas sin identificador inequívoco se conservan.
+  const ids=new Set();
+  for(const item of lista){
+    if(!item || typeof item.id!=="string" || !item.id || ids.has(item.id)){
+      return {ok:false,error:errorColaLocal(),storage_error:true,sincronizados:0};
+    }
+    ids.add(item.id);
+  }
 
   if(!pendientes.length){
     actualizarEstadoConexion();
     return {ok:true,sincronizados:0,pendientes:0};
   }
 
-  setSyncStatus("syncing");
+  if(document.body) setSyncStatus("syncing");
 
   let sincronizados=0;
+  const falloLocal=e=>({ok:false,error:e,storage_error:true,sincronizados});
 
   for(const item of pendientes){
+    const guardarResultado=()=>{
+      const actual=colaLeerParaGuardar();
+      const coincidencias=actual.filter(x=>x&&x.id===item.id);
+      if(coincidencias.length!==1||coincidencias[0].estado!=="pendiente") throw errorColaLocal();
+      const pos=actual.indexOf(coincidencias[0]);
+      actual[pos]={...coincidencias[0],...item};
+      colaGuardarConfirmada(actual);
+    };
+    try{
+      const actual=colaLeerParaGuardar().filter(x=>x&&x.id===item.id);
+      if(actual.length!==1) throw errorColaLocal();
+      if(actual[0].estado!=="pendiente") continue;
+    }catch(e){ return falloLocal(e); }
     try{
       item.intentos=(item.intentos || 0)+1;
       item.ultimo_intento=ahoraISO();
@@ -1114,23 +1142,28 @@ async function syncOfflineQueue(){
         r=await conTimeout(cliente.from(item.tabla).delete().eq(item.campo || "id",item.valor),ZX_TIMEOUTS.sincronizacion,"sync_delete_"+item.tabla);
       }else{
         item.error="Operación no soportada";
+        guardarResultado();
         continue;
       }
 
       if(r && r.error){
         item.error=r.error.message || "Error";
+        guardarResultado();
         continue;
       }
 
       item.estado="sincronizado";
       item.sincronizado_en=ahoraISO();
       item.error="";
+      guardarResultado();
       sincronizados++;
 
-      audit(item.tabla,item.operacion,item.valor || "","Sincronizado sin conexión",item);
+      try{audit(item.tabla,item.operacion,item.valor || "","Sincronizado sin conexión",item);}catch(e){}
 
     }catch(e){
+      if(e && e.codigo==="ZX_QUEUE_STORAGE") return falloLocal(e);
       item.error=e && e.message ? e.message : "Error";
+      try{ guardarResultado(); }catch(error){ return falloLocal(error); }
       if(esErrorRedLenta(e)){
         registrarResultadoRed(false,null,e);
         break;
@@ -1138,15 +1171,17 @@ async function syncOfflineQueue(){
     }
   }
 
-  colaGuardar(lista);
+  let quedan;
+  try{quedan=colaLeerParaGuardar().filter(i=>i&&i.estado==="pendiente").length;}
+  catch(e){return falloLocal(e);}
 
-  const quedan=colaPendiente().length;
-
-  if(quedan>0){
-    renderEstadoConexion("syncing");
-  }else{
-    renderEstadoConexion("synced");
-    setTimeout(actualizarEstadoConexion,1200);
+  if(document.body){
+    if(quedan>0){
+      renderEstadoConexion("syncing");
+    }else{
+      renderEstadoConexion("synced");
+      setTimeout(actualizarEstadoConexion,1200);
+    }
   }
 
   return {

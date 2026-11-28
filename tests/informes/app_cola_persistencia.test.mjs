@@ -57,3 +57,50 @@ test("Cola antigua: una operación idéntica confirmada no se vuelve a guardar n
  const e=entorno();await operaciones[0][1](e.app);e.estado.fallo="cuota";
  const r=await operaciones[0][1](e.app);assert.equal(r.error,null);assert.equal(JSON.parse(e.almacen.get(Q)).length,2);
 });
+
+function remotoDiferido(){
+ const llamadas=[],respuestas=[];
+ return {__zx_wrapped_client:true,llamadas,respuestas,from(tabla){return {insert(data){llamadas.push({tabla,data});return new Promise((ok,no)=>respuestas.push({ok,no}));}}}};
+}
+const itemSync=id=>({id,estado:"pendiente",tabla:"clientes",operacion:"insert",data:[{id}]});
+const almacenSync=(...ids)=>new Map([[Q,JSON.stringify(ids.map(itemSync))]]);
+test("Sync antiguo: dos llamadas simultáneas de la misma página comparten una sola petición",async()=>{
+ const remote=remotoDiferido(),e=entorno({online:true,remoto:remote,almacen:almacenSync("uno")});
+ const a=e.app.syncOfflineQueue(),b=e.app.syncOfflineQueue();
+ assert.equal(a,b);assert.equal(remote.llamadas.length,1);remote.respuestas[0].ok({error:null});
+ assert.equal((await a).sincronizados,1);assert.equal((await b).pendientes,0);
+});
+test("Sync antiguo: una nueva operación durante la espera permanece guardada",async()=>{
+ const remote=remotoDiferido(),e=entorno({online:true,remoto:remote,almacen:almacenSync("uno")});
+ const p=e.app.syncOfflineQueue();e.app.services.offline.queue({tabla:"clientes",operacion:"insert",data:[{id:"nuevo"}]});
+ remote.respuestas[0].ok({error:null});const r=await p;
+ assert.equal(r.sincronizados,1);assert.equal(r.pendientes,1);
+ assert.equal(JSON.parse(e.almacen.get(Q))[1].data[0].id,"nuevo");
+});
+test("Sync antiguo: confirma cada respuesta antes de iniciar la siguiente",async()=>{
+ const remote=remotoDiferido(),e=entorno({online:true,remoto:remote,almacen:almacenSync("uno","dos")});
+ const p=e.app.syncOfflineQueue();remote.respuestas[0].ok({error:null});
+ for(let i=0;i<30&&remote.llamadas.length<2;i++)await Promise.resolve();
+ assert.equal(remote.llamadas.length,2);
+ const reabierto=entorno({almacen:e.almacen});
+ assert.equal(reabierto.app.colaLeer()[0].estado,"sincronizado");assert.equal(reabierto.app.colaPendiente().length,1);
+ remote.respuestas[1].ok({error:null});assert.equal((await p).sincronizados,2);
+});
+test("Sync antiguo: fallo al conservar la respuesta detiene el envío restante",async()=>{
+ const remote=remotoDiferido(),e=entorno({online:true,remoto:remote,almacen:almacenSync("uno","dos")});
+ const p=e.app.syncOfflineQueue();e.estado.fallo="cuota";remote.respuestas[0].ok({error:null});
+ const r=await p;assert.equal(r.ok,false);assert.equal(r.storage_error,true);assert.equal(r.sincronizados,0);
+ assert.equal(remote.llamadas.length,1);assert.equal(e.app.colaPendiente().length,2);
+});
+test("Sync antiguo: cola ilegible o identificadores duplicados no se envían ni se borran",async()=>{
+ for(const contenido of ["{mal",JSON.stringify([itemSync("uno"),itemSync("uno")])]){
+  const remote=remotoDiferido(),e=entorno({online:true,remoto:remote,almacen:new Map([[Q,contenido]])});
+  const r=await e.app.syncOfflineQueue();assert.equal(r.storage_error,true);assert.equal(remote.llamadas.length,0);assert.equal(e.almacen.get(Q),contenido);
+ }
+});
+test("Sync antiguo: pérdida de red conserva el error y las operaciones nuevas",async()=>{
+ const remote=remotoDiferido(),e=entorno({online:true,remoto:remote,almacen:almacenSync("uno")});
+ const p=e.app.syncOfflineQueue();e.app.services.offline.queue({tabla:"clientes",operacion:"insert",data:[{id:"nuevo"}]});
+ remote.respuestas[0].no(Error("network failed"));const r=await p;
+ assert.equal(r.sincronizados,0);assert.equal(r.pendientes,2);assert.equal(e.app.colaPendiente()[0].intentos,1);
+});

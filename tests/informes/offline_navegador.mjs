@@ -42,7 +42,7 @@ try{
  const esperado=["app.html","index.html",...rutas].map(p=>new URL(p,origin+"/").href).sort();
  const leer=()=>page.evaluate(async()=>{
   const reg=await navigator.serviceWorker.getRegistration();
-  const nombre="zx-shell:"+location.origin+"/:3688-r2";
+  const nombre="zx-shell:"+location.origin+"/:3688-r3";
   const nombres=await caches.keys();
   const c=nombres.includes(nombre)?await caches.open(nombre):null;
   return {activo:reg?.active?.state||null,script:reg?.active?.scriptURL||null,instalando:reg?.installing?.state||null,esperando:reg?.waiting?.state||null,nombres,guardados:c?(await c.keys()).map(x=>x.url).sort():[]};
