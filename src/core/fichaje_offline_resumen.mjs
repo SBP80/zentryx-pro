@@ -1,11 +1,12 @@
+// V1004 - Compartir cálculo de historial persistido completo con el servidor.
 // V1003 - Conservar microsegundos de PostgreSQL al calcular segundos por tramo.
 // V1002 - Compartir cálculo con jornadas iniciadas en el servidor, sin inventar UUID antiguos.
 // V1001 - Resumen verificable de una jornada local cerrada.
 // Conserva el redondeo por tramo de Fichaje V3168. Sin escrituras ni consultas.
 // Para una jornada nueva se exige un objetivo efectivo explícito, incluso si es cero.
-import {reconstruirEstado} from "./fichaje_offline_estado.mjs";
+import {reconstruirEstado,siguiente} from "./fichaje_offline_estado.mjs";
 import {reconstruirContinuacionRemota} from "./fichaje_offline_continuacion.mjs";
-export const ZX_VERSION="1003";
+export const ZX_VERSION="1004";
 function fallo(codigo,mensaje){const e=new Error(mensaje);e.codigo=codigo;return e;}
 function entero(x){if(typeof x!=="number"||!Number.isSafeInteger(x)||x<0)throw fallo("ZX_OBJETIVO_INVALIDO","Objetivo laboral no verificado");return x;}
 function importeValido(x){if(typeof x!=="number"||!Number.isFinite(x)||x<0)throw fallo("ZX_PRECIO_INVALIDO","Tarifa histórica no verificada");return x;}
@@ -30,6 +31,20 @@ export function resumenContinuacionLocal(grupo,identidad){
  const g=reconstruirContinuacionRemota({base:grupo?.base,identidad,pendientes:grupo?.eventos});
  if(!g.cerrada)throw fallo("ZX_JORNADA_ABIERTA","No se puede confirmar el resumen de una jornada abierta");
  return calcularResumen(g.jornada,[...grupo.base.fichajes,...grupo.eventos]);
+}
+// Solo datos persistidos, autorizados y leídos dentro de la transacción del servidor.
+// No inventar UUID en movimientos históricos que no los tenían.
+export function calcularCierreConfirmado(lectura){
+ const j=lectura?.jornada,ev=lectura?.fichajes;
+ if(!j||typeof j.id!=="string"||j.usuario_id!==lectura.usuario_id||!Array.isArray(ev)||ev.length<2)throw fallo("ZX_HISTORIAL_INVALIDO","Historial persistido incompleto");
+ let estado="fuera";const ids=new Set();
+ for(const f of ev){
+  if(typeof f.id!=="string"||f.jornada_id!==j.id||f.usuario_id!==j.usuario_id||ids.has(f.id)||(ids.size&&estado==="fuera"))throw fallo("ZX_HISTORIAL_INVALIDO","Historial persistido incoherente");
+  estado=siguiente(estado,f.tipo);ids.add(f.id);
+ }
+ if(ev[0].tipo!=="entrada"||ev.at(-1).tipo!=="salida"||estado!=="fuera")throw fallo("ZX_JORNADA_ABIERTA","Falta una salida confirmada");
+ const resumen=calcularResumen(j,ev);
+ return {resumen,plan:planHorasExtraDesdeResumen(j,resumen,lectura.horasExtra?.[0]||null)};
 }
 function calcularResumen(j,ev){
  if(microsegundos(j.entrada)!==microsegundos(ev[0].created_at))throw fallo("ZX_CONFLICTO_JORNADA","La hora de entrada no coincide");

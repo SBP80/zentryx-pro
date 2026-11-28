@@ -6,6 +6,7 @@ import pg from "pg";
 import {crearIdentidadFichaje,crearLecturasIdentidad} from "../../server/informes/identidad.mjs";
 import {crearAutorizacionFichaje} from "../../server/fichaje/autorizar.mjs";
 import {crearLecturaCierreFichaje} from "../../server/fichaje/lectura_cierre.mjs";
+import {crearCierreContinuacionFichaje} from "../../server/fichaje/cerrar_continuacion.mjs";
 import {crearInsercionContinuacionFichaje} from "../../server/fichaje/insertar_continuacion.mjs";
 const estado=JSON.parse(await readFile(process.env.ZX_LOCAL_STATUS,"utf8"));
 const API=estado.API_URL||estado.api?.url,DB=estado.DB_URL||estado.db?.url;
@@ -149,6 +150,63 @@ try{
  console.log("OK: continuación real autorizada, comparación completa, rollback al retirar permiso, UUID sin duplicar, dos teléfonos concurrentes y rol limitado a insertar.");
 
 
+ // Cierre real: eliminar exclusivamente las filas ficticias de la prueba de lectura.
+ await propietario.query("delete from public.horas_extra_pro where jornada_id=$1",[ja]);
+ await propietario.query("delete from public.agenda_eventos where origen_id=$1",[ja]);
+ await propietario.query("update public.jornadas set config_precio_extra=20,es_festivo=false where id=$1::bigint",[ja]);
+ const poolCierre={async connect(){
+  const c=new Client({connectionString:DB});await c.connect();
+  try{await c.query("set role zx_fichaje_cierre_prueba");return {query:(...args)=>c.query(...args),release:()=>c.end()};}catch(e){await c.end();throw e;}
+ }};
+ const cerrar=crearCierreContinuacionFichaje({pool:poolCierre,autenticar,zonaHoraria:"Europe/Madrid"});
+ const antesSalida=await leerCierre(portador(ta),ja);
+ await assert.rejects(cerrar(portador(ta),{identidad:{usuario_id:u1,empresa_id:empresa},jornada_id:ja,esperado:antesSalida,resumen:{},horasExtra:{},agenda:null}),{codigo:"ZX_JORNADA_ABIERTA"});
+ await insertar(portador(ta),solicitud(antesSalida,movimiento("fin_comida",107,"14:00:00")));
+ await insertar(portador(ta),solicitud(await leerCierre(portador(ta),ja),movimiento("salida",108,"16:15:00")));
+ const previa=await leerCierre(portador(ta),ja);
+ assert.equal(previa.fichajes.length,6);
+ // Valores independientes del cálculo compartido: el primer tramo pierde un segundo
+ // por la entrada histórica .123456, de acuerdo con el redondeo por tramo.
+ const resumen={salida:"2026-11-28T16:15:00Z",estado:"cerrada",segundos_trabajados:28799,segundos_descanso:900,segundos_comida:3600,segundos_objetivo:25200,segundos_extra:3599,segundos_faltantes:0,minutos_trabajados:479,minutos_descanso:15,minutos_comida:60,minutos_objetivo:420,minutos_extra:59,minutos_faltantes:0,horas_extra:59,vehiculo_id:null,vehiculo_matricula:null,km_entrada:null,km_salida:null};
+ const horasExtra={accion:"crear",datos:{minutos:59,horas_decimal:0.9833,precio_hora:20,importe:19.67,tipo:"normal",observacion:"",usuario_id:u1,usuario:"ficticio",nombre:"Prueba",jornada_id:ja,fecha:"2026-11-28",estado:"pendiente"}};
+ const agenda={tipo:"horas_extra",titulo:"Trabajo extraordinario - Prueba",descripcion:"Jornada cerrada con 59 minutos de horas extra.",fecha_inicio:"2026-11-28",fecha_fin:"2026-11-28",hora_inicio:"08:00:00",hora_fin:"17:15:00",origen:"fichaje_extra",origen_id:ja,usuario_id:u1,usuario:"ficticio",estado:"activo"};
+ const peticion={identidad:{usuario_id:u1,empresa_id:empresa},jornada_id:ja,esperado:previa,resumen,horasExtra,agenda};
+ await assert.rejects(cerrar(portador(tc),peticion),{codigo:"ZX_ACCESO_DENEGADO"});
+ await assert.rejects(cerrar(portador(ta),{...peticion,resumen:{...resumen,segundos_extra:999}}),{codigo:"ZX_CONFLICTO_REMOTO"});
+ await assert.rejects(cerrar(portador(ta),{...peticion,horasExtra:{...horasExtra,datos:{...horasExtra.datos,importe:999}}}),{codigo:"ZX_CONFLICTO_REMOTO"});
+ await assert.rejects(cerrar(portador(ta),{...peticion,agenda:{...agenda,hora_fin:"20:00:00"}}),{codigo:"ZX_CONFLICTO_REMOTO"});
+ assert.deepEqual(await leerCierre(portador(ta),ja),previa);
+ // Forzar fallo en la última escritura y comprobar que las anteriores se revierten.
+ await propietario.query("alter table public.agenda_eventos add constraint zx_fallo_cierre_prueba check(titulo is distinct from 'Trabajo extraordinario - Prueba')");
+ await assert.rejects(cerrar(portador(ta),peticion),{code:"23514"});
+ assert.deepEqual(await leerCierre(portador(ta),ja),previa);
+ await propietario.query("alter table public.agenda_eventos drop constraint zx_fallo_cierre_prueba");
+ let autorizacionesCierre=0;
+ const cierreRevocado=crearCierreContinuacionFichaje({pool:poolCierre,autenticar:async c=>++autorizacionesCierre===1?autenticar(c):null,zonaHoraria:"Europe/Madrid"});
+ await assert.rejects(cierreRevocado(portador(ta),peticion),{codigo:"ZX_ACCESO_DENEGADO"});
+ assert.deepEqual(await leerCierre(portador(ta),ja),previa);
+ assert.deepEqual(await cerrar(portador(ta),peticion),{ok:true});
+ const cerrada=await leerCierre(portador(ta),ja);
+ assert.equal(cerrada.jornada.estado,"cerrada");assert.equal(cerrada.jornada.segundos_trabajados,28799);
+ assert.deepEqual(cerrada.fichajes,previa.fichajes);assert.equal(cerrada.horasExtra.length,1);assert.equal(cerrada.horasExtra[0].importe,19.67);assert.equal(cerrada.agenda.length,1);assert.equal(cerrada.agenda[0].hora_fin,"17:15:00");
+ await assert.rejects(cerrar(portador(ta),peticion),{codigo:"ZX_CONFLICTO_REMOTO"});
+ assert.deepEqual(await leerCierre(portador(ta),ja),cerrada);
+ const rolCierre=await poolCierre.connect();
+ try{
+  await assert.rejects(rolCierre.query("update public.fichajes set tipo='salida'"),{code:"42501"});
+  await assert.rejects(rolCierre.query("update public.jornadas set config_precio_extra=999"),{code:"42501"});
+  await assert.rejects(rolCierre.query("update public.usuarios set activo=false"),{code:"42501"});
+ }finally{await rolCierre.release();}
+ console.log("OK: cierre real con cálculo propio, rollback de jornada y horas extra si falla Agenda, permiso retirado, reintento sin duplicados y rol limitado.");
+ // Jornada pagada previa: no retirar ni modificar un registro pagado incluso sin extras nuevas.
+ await propietario.query("update public.jornadas set segundos_objetivo=28800,config_precio_extra=20,es_festivo=false where id=$1::bigint",[jc]);
+ await propietario.query("insert into public.fichajes(usuario_id,jornada_id,tipo,created_at) values($1,$2::bigint,'salida','2026-11-28T15:00:00Z')",[u3,jc]);
+ await propietario.query("insert into public.horas_extra_pro(usuario_id,jornada_id,estado,importe) values($1,$2,'pagada',77)",[u3,jc]);
+ const pagada=await leerCierre(portador(tc),jc);
+ const resumenPagada={...resumen,salida:"2026-11-28T15:00:00Z",segundos_trabajados:28800,segundos_descanso:0,segundos_comida:0,segundos_objetivo:28800,segundos_extra:0,minutos_trabajados:480,minutos_descanso:0,minutos_comida:0,minutos_objetivo:480,minutos_extra:0,horas_extra:0};
+ assert.deepEqual(await cerrar(portador(tc),{identidad:{usuario_id:u3,empresa_id:otra},jornada_id:jc,esperado:pagada,resumen:resumenPagada,horasExtra:{accion:"conservar"},agenda:null}),{ok:true});
+ assert.deepEqual((await leerCierre(portador(tc),jc)).horasExtra,pagada.horasExtra);
+ console.log("OK: el cierre conserva intacto el registro pagado.");
  // Alterar user_metadata no concede el permiso reservado al administrador.
  bien(await pedir("/auth/v1/user",{method:"PUT",jwt:ts,body:{data:metadata(u1,empresa)}}),"edición metadata local");
  assert.equal(await autenticar(portador(await entrar("fichaje-sin@example.invalid"))),null);
