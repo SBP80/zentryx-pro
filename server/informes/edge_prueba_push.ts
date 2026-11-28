@@ -1,4 +1,4 @@
-// Prueba única de Web Push V2: diagnóstico de respuesta Apple. Exclusivamente una orden GitHub OIDC autorizada.
+// Prueba única de Web Push V3: sin Topic opcional rechazado por Apple. Exclusivamente una orden GitHub OIDC autorizada.
 // Sin endpoint, destinatario, texto ni claves aportados por el cliente.
 import postgres from "npm:postgres@3.4.7";
 import webpush from "npm:web-push@3.6.7";
@@ -10,7 +10,7 @@ const audiencia="zentryx-pro-prueba-push-v1";
 const ref="refs/heads/pruebas-registro-semanal-v3155";
 const workflow="SBP80/zentryx-pro/.github/workflows/prueba-push-real.yml@"+ref;
 const jwks=createRemoteJWKSet(new URL(issuer+"/.well-known/jwks"),{timeoutDuration:7000});
-const nombre="zx_avisos_prueba_envio_v2";
+const nombre="zx_avisos_prueba_envio_v3";
 const dbUrl=Deno.env.get("SUPABASE_DB_URL");
 const db=dbUrl?postgres(dbUrl,{prepare:false,max:1,connect_timeout:5,idle_timeout:10,connection:{statement_timeout:5000}}):null;
 function salida(status:number,body:object){return new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});}
@@ -28,7 +28,7 @@ function preparar(s:any,par:any,correo:string){
  const subs={endpoint:s.endpoint,keys:{p256dh:s.p256dh,auth:s.auth_secret}};
  validarSuscripcion(subs);
  if(!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(correo))throw Error("contacto");
- const r=webpush.generateRequestDetails(subs,JSON.stringify({tipo:"prueba",id:"zx-prueba-real-v1"}),{TTL:300,urgency:"high",topic:"zx-prueba-real-v1",contentEncoding:"aes128gcm",vapidDetails:{subject:"mailto:"+correo,publicKey:par.publica,privateKey:par.privada}});
+ const r=webpush.generateRequestDetails(subs,JSON.stringify({tipo:"prueba",id:"zx-prueba-real-v1"}),{TTL:300,urgency:"high",contentEncoding:"aes128gcm",vapidDetails:{subject:"mailto:"+correo,publicKey:par.publica,privateKey:par.privada}});
  const headers=new Headers(r.headers as Record<string,string>);
  if(r.endpoint!==subs.endpoint||r.method!=="POST"||!(r.body instanceof Uint8Array)||!r.body.length||r.body.length>4096||headers.get("content-encoding")!=="aes128gcm"||!headers.get("authorization"))throw Error("solicitud");
  return {endpoint:subs.endpoint,headers,body:r.body};
