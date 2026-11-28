@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {horarioAvisos,evaluarAvisos,periodoAviso,ejecutarAvisos} from "../../server/informes/avisos.mjs";
+import {horarioAvisos,evaluarAvisos,periodoAviso,ejecutarAvisos,evaluarAvisosDoble} from "../../server/informes/avisos.mjs";
 const fecha="2026-11-27";
 const preferencias={habilitado:true,avisar_comida:true,inicio_comida:"14:00",fin_comida:"15:00",avisar_normales:true,informe_normales:"17:05",avisar_extras:true,informe_extras:"17:05",margen_min:0};
 const e=(tipo,h,f=fecha)=>({tipo,created_at:f+"T"+h+":00+01:00"});
@@ -79,4 +79,32 @@ test("20 fallo de notificación no se declara recibido ni se repite",async()=>{
  const reservas=new Set(),registros=[];
  const adaptador={reservar:async a=>{if(reservas.has(a.clave))return false;reservas.add(a.clave);return true;},notificar:async()=>{throw Error("red");},registrar:async(k,s)=>registros.push(s)};
  await ejecutarAvisos(base(),adaptador);await ejecutarAvisos(base(),adaptador);assert.deepEqual(registros,["incierto"]);
+});
+
+const doble=(hora,eventos=[],enviados=[],cambios={})=>evaluarAvisosDoble(base(hora,{eventos,enviados,preferencias:{...preferencias,margen_min:5},...cambios}));
+test("21 doble aviso: cuatro acciones, hora exacta y cinco minutos después",()=>{
+ for(const [tipo,h1,h2,eventos] of [["entrada","08:00","08:05",[]],["inicio_comida","14:00","14:05",[entrada]],["fin_comida","15:00","15:05",[entrada,comida]],["salida","17:00","17:05",[entrada,comida,regreso]]]){
+  const a=doble(h1,eventos)[0],b=doble(h2,eventos,[a.clave])[0];
+  assert.equal(a.tipo,tipo);assert.equal(a.intento,1);assert.equal(b.tipo,tipo);assert.equal(b.intento,2);assert.notEqual(a.clave,b.clave);
+  assert.deepEqual(doble(h2,eventos,[a.clave,b.clave]),[]);
+ }
+});
+test("22 doble aviso: sin tercer aviso, sin recuperar avisos atrasados",()=>{
+ for(const h of ["07:59","08:01","08:04","08:06","08:30","13:59"])assert.deepEqual(doble(h),[]);
+ assert.deepEqual(doble("17:06",[entrada]),[]);
+ assert.equal(doble("08:05").length,1);assert.equal(doble("08:05")[0].intento,2);
+});
+test("23 doble aviso: fichar entre los dos cancela el segundo",()=>{
+ for(const [h,eventos] of [["08:05",[e("entrada","08:03")]],["14:05",[entrada,e("inicio_comida","14:03")]],["15:05",[entrada,comida,e("fin_comida","15:03")]],["17:05",[entrada,comida,regreso,e("salida","17:03")]]])assert.deepEqual(doble(h,eventos),[]);
+});
+test("24 doble aviso: respeta calendario, permisos, configuración y eventos futuros",()=>{
+ for(const c of [{festivo:true},{ausencia:true},{objetivoMin:0},{bloquearFichaje:true},{verificado:false}])assert.deepEqual(doble("08:05",[],[],{contexto:{...base().contexto,...c}}),[]);
+ assert.deepEqual(doble("08:05",[],[],{activo:false}),[]);
+ assert.deepEqual(doble("08:05",[],[],{preferencias:{...preferencias,habilitado:false}}),[]);
+ assert.deepEqual(doble("08:05",[],[],{horario:{entrada:"08:00"}}),[]);
+ assert.deepEqual(doble("08:05",[e("entrada","08:06")]),[]);
+});
+test("25 documentos conservan un aviso y la clave V1",()=>{
+ const b=base("17:05",{eventos:[entrada,salida],informes:{normales:informe("normales")}});
+ const a=evaluarAvisosDoble(b);assert.deepEqual(a,evaluarAvisos(b));assert.equal(a.length,1);assert.deepEqual(evaluarAvisosDoble({...b,enviados:[a[0].clave]}),[]);
 });

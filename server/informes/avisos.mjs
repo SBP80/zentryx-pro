@@ -1,4 +1,4 @@
-// Zentryx PRO - Motor de avisos V1. Solo calcula recordatorios; nunca ficha ni envía informes.
+// Zentryx PRO - Motor de avisos V2. Solo calcula recordatorios; nunca ficha ni envía informes.
 // Los datos de jornada, festivos, ausencias y archivo deben ser lecturas recientes del servidor.
 const tipos=["entrada","inicio_comida","fin_comida","salida"];
 const textos={entrada:"Recuerda fichar la entrada.",inicio_comida:"Recuerda fichar el inicio de comida.",fin_comida:"Recuerda fichar el fin de comida.",salida:"Recuerda fichar la salida.",normales:"Revisa y envía el parte de horas normales.",extras:"Revisa y envía el informe de horas extras."};
@@ -83,6 +83,27 @@ export async function ejecutarAvisos(entrada,{reservar,notificar,registrar}){
     try{const r=await notificar(aviso);if(r?.aceptado===true)estado="aceptado";else if(r?.rechazoDefinitivo===true)estado="fallido";}catch(_){}
     await registrar(aviso.clave,estado);
     resultado.push({clave:aviso.clave,estado});
+  }
+  return resultado;
+}
+
+// Evaluación V2 en simulación. No conectada al emisor ni a las reservas V1.
+// Conserva el contrato V1 del primer aviso y de documentos. El segundo tiene clave propia.
+// Solo se permite el minuto programado: no acumular avisos atrasados al recuperar el servicio.
+export function evaluarAvisosDoble(entrada){
+  if(!entrada||!Array.isArray(entrada.eventos)||!Array.isArray(entrada.enviados??[]))return [];
+  const ahora=new Date(entrada.ahora).getTime();
+  if(!Number.isFinite(ahora)||entrada.eventos.some(e=>!Number.isFinite(Date.parse(e?.created_at))||Date.parse(e.created_at)>ahora))return [];
+  const preferencias={...entrada.preferencias,margen_min:0};
+  const h=horarioAvisos({...entrada,preferencias}),l=local(ahora),ya=new Set(entrada.enviados??[]);
+  const resultado=[];
+  for(const a of evaluarAvisos({...entrada,preferencias,enviados:[]})){
+    if(!tipos.includes(a.tipo)){if(!ya.has(a.clave))resultado.push(a);continue;}
+    const diferencia=l.minuto-h[a.tipo];
+    if(diferencia!==0&&diferencia!==5)continue;
+    const intento=diferencia===0?1:2;
+    const clave=intento===1?a.clave:JSON.stringify([...JSON.parse(a.clave),2]);
+    if(!ya.has(clave))resultado.push({...a,clave,intento});
   }
   return resultado;
 }
