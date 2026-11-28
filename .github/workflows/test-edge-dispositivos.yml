@@ -32,7 +32,7 @@ jobs:
           console.log("Estado HTTP:",r.status);
           const j=await r.json();
           assert.equal(r.status,200,"La conexión a las tablas privadas no se ha confirmado");
-          assert.deepEqual(j,{ok:true,version:"6",registro_habilitado:false,claves_listas:true});
+          assert.deepEqual(j,{ok:true,version:"7",registro_habilitado:false,claves_listas:true});
           console.log("OK 01: API publicada y conexión real a PostgreSQL confirmada.");
           const noKey=await call("/estado");
           assert.ok([401,403].includes(noKey.status),"La consulta requiere clave pública");
@@ -58,11 +58,11 @@ jobs:
           console.log("OK 08: el origen autorizado no activa por sí solo el registro.");
           const piloto="https://zentryx-registro-semanal-pruebas-ek9g6529w-zx-proyectos-pruebas.vercel.app";
           const p=await call("/estado",{headers:{origin:piloto,apikey:key}});
-          assert.equal(p.status,200);assert.deepEqual(await p.json(),{ok:true,version:"6",registro_habilitado:true,claves_listas:true});
+          assert.equal(p.status,200);assert.deepEqual(await p.json(),{ok:true,version:"7",registro_habilitado:true,claves_listas:true});
           const noToken=await call("/configuracion",{headers:{origin:piloto,apikey:key}});
           assert.equal(noToken.status,401);
           const falso=await call("/configuracion",{headers:{origin:piloto,apikey:key,authorization:"Bearer falso.token.falso"}});
-          assert.ok([401,403,503].includes(falso.status));
+          assert.ok([401,403].includes(falso.status));
           console.log("OK 10: piloto disponible, sin acceso mediante credenciales ausentes o falsas.");
 
 
