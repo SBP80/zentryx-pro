@@ -31,3 +31,18 @@ No activar avisos ni vincular cuentas reales sin comprobar la autorización y lo
 - No ejecutar otra vez. Pruebas SQL aisladas V1 y V2 superadas (GitHub Actions 46123840793).
 - Verificación: clave primaria con intento, 1 por defecto, intento 2 solo para fichajes, funciones V1 conservadas, permisos de servidor y clientes comprobados, cero reservas y cero empresas habilitadas.
 - Producción V3677 sin cambios. No hay envío automático activado. Pendiente conectar el motor V2 al almacén y al programador.
+
+## Programador temporal de simulación — 28/11/2026
+
+- Edge `zx-avisos-simulacion` V1 instalada, archivos idénticos al commit `dae34ec6f5cb5243c3631649ddf345143f270b41`. Pruebas GitHub 46124509248: 282/282 correctas.
+- Configuración privada Vault `zx_avisos_cron_simulacion_v1`: una fila, destino habitual validado por la orden V4 aceptada, sin exponer huella ni token.
+- `pg_cron` 1.6.4 y `http` 1.6 instalados. `pg_net` fue instalado, sus permisos de cola no se pudieron restringir con el rol postgres y se retiró sin CASCADE, tras comprobar cola vacía y ausencia de trabajos o disparadores dependientes. No se usó para transmitir secretos.
+- Llamada HTTP directa real: 200, simulación correcta, horario completo, cero avisos. Primer ciclo cron real confirmado correctamente el 28/11/2026 a las 09:14 hora Madrid.
+- Tarea `zx-avisos-simulacion-v1`, jobid 1, cada minuto, prueba de diez minutos con desactivación automática prevista. No crear otra tarea del mismo nombre. La parada automática queda pendiente de comprobar cuando termine el plazo.
+- SQL instalado: `sql/pendientes/SQL_AVISOS_CRON_SIMULACION_V1.sql`. No repetir. Migraciones registradas:
+- `20261128081214 / zx_avisos_extensiones_cron_v1`
+- `20261128081231 / zx_avisos_proteger_cola_cron_v1`
+- `20261128081310 / zx_avisos_http_directo_v1`
+- `20261128081354 / zx_avisos_cron_simulacion_v1`
+- `20261128081427 / zx_avisos_retirar_pg_net_no_usado_v1`
+- Producción V3677 y servicio de registro V10 intactos; cero reservas, cero empresas habilitadas. El programador solo llama al simulador; todavía no hay envío automático.
