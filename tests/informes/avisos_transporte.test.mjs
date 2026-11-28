@@ -34,3 +34,27 @@ test("09 cambio de sesión durante petición impide confirmar",async()=>{const e
 test("10 revocación exige confirmación",async()=>{const e=entorno();await e.api.configuracion();e.estado.respuesta={ok:false};await assert.rejects(e.api.revocar({endpoint:"ficticio"}),/no confirmada/);});
 test("11 configuración por defecto no instala transporte",()=>{const e=entorno();assert.equal(e.window.ZX_AVISOS_DISPOSITIVOS_TRANSPORTE,undefined);assert.throws(()=>e.crear({...e.opts,origen:"http://prueba.example.invalid"}),/no segura/);});
 test("12 límite de cuerpo antes de enviar",async()=>{const e=entorno();await e.api.configuracion();await assert.rejects(e.api.registrar({suscripcion:{dato:"x".repeat(4096)}}),/demasiado grande/);assert.equal(e.llamadas.length,1);});
+
+const backend={url:"https://idtaamivqbiuxtjywuux.supabase.co",publishableKey:"sb_publishable_ficticia"};
+test("13 Edge: destino fijo y credenciales solo para el proyecto correcto",async()=>{
+ const e=entorno(),api=e.crear({...e.opts,backend});await api.configuracion();await api.registrar({suscripcion:{endpoint:"ficticio"}});
+ assert.equal(e.llamadas[0].url,backend.url+"/functions/v1/zx-avisos-dispositivos/configuracion");
+ assert.equal(e.llamadas[1].init.mode,"cors");
+ assert.equal(e.llamadas[1].init.headers.apikey,backend.publishableKey);
+ assert.equal(e.llamadas[1].init.credentials,"omit");
+ assert.equal(e.llamadas[1].init.redirect,"error");
+});
+test("14 Edge: rechaza otro proyecto, ruta alterada o clave privada antes de transmitir",()=>{
+ const e=entorno();for(const b of [{...backend,url:"https://otro.supabase.co"},{...backend,url:backend.url+"/"},{...backend,publishableKey:"sb_secret_ficticia"}])assert.throws(()=>e.crear({...e.opts,backend:b}),/no autorizado/);
+ assert.equal(e.llamadas.length,0);
+});
+test("15 Edge: la falta de autorización no transmite token",async()=>{
+ const e=entorno(),api=e.crear({...e.opts,backend});e.estado.auth.user.app_metadata.zentryx_informes_habilitado=false;
+ await assert.rejects(api.configuracion(),/vincular una cuenta segura/);assert.equal(e.llamadas.length,0);
+});
+test("16 Edge: bloqueo del servidor no confirma configuración",async()=>{
+ const e=entorno(),api=e.crear({...e.opts,backend});e.estado.status=503;
+ await assert.rejects(api.configuracion(),/todavía no está disponible/);
+ await assert.rejects(api.registrar({suscripcion:{}}),/Vuelve a comprobar/);
+ assert.equal(e.llamadas.length,1);
+});
