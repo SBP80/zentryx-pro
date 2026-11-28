@@ -51,6 +51,6 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - run: psql -h 127.0.0.1 -U zx_prueba -d zx_prueba -v ON_ERROR_STOP=1 -f tests/informes/fichaje_id_operacion.sql
+      - run: psql -h 127.0.0.1 -U zx_prueba -d zx_prueba -v ON_ERROR_STOP=1 -f tests/informes/fichaje_id_operacion.sql -f tests/informes/fichaje_cierre_transaccion.sql
         env:
           PGPASSWORD: zx_prueba_local
