@@ -54,3 +54,13 @@ test("HTTP detiene una sesión sin token y una respuesta mal formada",async()=>{
  const malo=crearTransporteContinuacionHttp({obtenerToken:()=>jwt,fetchFn:async()=>new Response("no JSON")});
  await assert.rejects(malo.leerContinuacion(id),{codigo:"ZX_RESPUESTA_INVALIDA"});
 });
+
+test("HTTP de preview permite solo cookies del mismo origen, pero exige token de Fichaje",async()=>{
+ const {api,llamadas}=entorno();let token=jwt;let opciones;
+ const t=crearTransporteContinuacionHttp({obtenerToken:()=>token,previewProtegida:true,fetchFn:async(r,o)=>{opciones=o;assert.equal(r,RUTA);return api(new Request(url,o));}});
+ assert.deepEqual(await t.leerContinuacion(id),{jornada:{id}});
+ assert.equal(opciones.credentials,"same-origin");assert.equal(opciones.mode,"same-origin");assert.equal(opciones.redirect,"error");assert.equal(opciones.headers.Authorization,"Bearer a.b.c");
+ token=null;await assert.rejects(t.leerContinuacion(id),{codigo:"ZX_SESION_INVALIDA"});assert.equal(llamadas.length,1);
+ assert.equal((await api(peticion({accion:"leer",jornada_id:id},{authorization:"",cookie:"solo-prueba=1"}))).status,401);
+ assert.throws(()=>crearTransporteContinuacionHttp({obtenerToken:()=>jwt,previewProtegida:"true"}),/no configurado/);
+});
