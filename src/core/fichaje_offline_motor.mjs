@@ -1,22 +1,23 @@
+// V1002 - Compartir validación de GPS y vehículo; comprobar continuaciones confirmadas.
 // V1001 - Candidato aislado de motor local: condiciones verificadas + cola común.
 // No se carga en app.html. No abre conexiones ni cambia la asignación de vehículos.
 // Solo admite jornadas iniciadas por este motor. No sustituye aún al motor habitual.
 import {prepararCondicionesEntrada} from "./fichaje_offline_laboral.mjs";
 import {guardarMovimientoLocal,consultarJornadasLocales} from "./fichaje_offline_cola.mjs";
 import {resumenJornadaLocal} from "./fichaje_offline_resumen.mjs";
-export const ZX_VERSION="1001";
+export const ZX_VERSION="1002";
 function fallo(codigo,mensaje){const e=new Error(mensaje);e.codigo=codigo;return e;}
 function exigir(ok,codigo,msg){if(!ok)throw fallo(codigo,msg);}
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function op(x){exigir(typeof x==="string"&&uuid.test(x),"ZX_OPERACION_INVALIDA","Identificador de operación no válido");return x.toLowerCase();}
 const texto=x=>typeof x==="string"&&x.trim()!=="";
 const ms=x=>typeof x==="string"?Date.parse(x):NaN;
-function datosVehiculo(v){
+export function datosVehiculo(v){
  if(v===null)return {vehiculo_id:null,vehiculo_matricula:null,km_vehiculo:null};
  exigir(v&&texto(v.id)&&typeof v.matricula==="string"&&(v.km===null||(typeof v.km==="number"&&Number.isFinite(v.km)&&v.km>=0)),"ZX_VEHICULO_INVALIDO","Datos de vehículo no verificables");
  return {vehiculo_id:v.id,vehiculo_matricula:v.matricula,km_vehiculo:v.km};
 }
-function datosGeo(g){
+export function datosGeo(g){
  if(g===null)return {lat:null,lng:null,direccion:null};
  exigir(g&&typeof g.lat==="number"&&Number.isFinite(g.lat)&&Math.abs(g.lat)<=90&&typeof g.lng==="number"&&Number.isFinite(g.lng)&&Math.abs(g.lng)<=180&&(g.direccion===null||typeof g.direccion==="string"),"ZX_GEO_INVALIDA","Ubicación no válida");
  return {lat:g.lat,lng:g.lng,direccion:g.direccion};
@@ -53,6 +54,8 @@ export function crearMotorFichajeLocal({backend,leerSesion,validarSesion,puedeFi
     const remotas=contexto?.jornadasCerradas;
     const confirmadas=backend.queue.getStrict().filter(r=>r?.action==="fichaje_local_v1"&&r.status==="synced"&&r.user_id===i.usuario_id&&r.empresa_id===i.empresa_id&&r.data?.jornada?.fecha===contexto?.fecha);
     for(const r of confirmadas)exigir(Array.isArray(remotas)&&remotas.some(x=>x.operacion_id===r.data.jornada.operacion_id),"ZX_CONTEXTO_DESACTUALIZADO","Actualiza las jornadas confirmadas antes de iniciar otra");
+    const mixtas=backend.queue.getStrict().filter(r=>r?.action==="fichaje_continuacion_v1"&&r.status==="synced"&&r.user_id===i.usuario_id&&r.empresa_id===i.empresa_id&&r.data?.base?.jornada?.fecha===contexto?.fecha);
+    for(const r of mixtas)exigir(Array.isArray(remotas)&&remotas.some(x=>String(x.id)===String(r.data.base.jornada.id)&&x.usuario_id===i.usuario_id&&x.estado==="cerrada"),"ZX_CONTEXTO_DESACTUALIZADO","Actualiza las jornadas anteriores antes de iniciar otra");
     const anteriores=grupos.filter(x=>x.jornada.fecha===contexto?.fecha).map(x=>({...x.jornada,...resumenJornadaLocal(x)}));
     const laboral=prepararCondicionesEntrada({contexto,identidad:i,entrada:instante,jornadasLocales:anteriores,confirmarContinuacion});
     j=op(generarId());
