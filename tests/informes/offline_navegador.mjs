@@ -42,7 +42,7 @@ try{
  const esperado=["app.html","index.html",...rutas].map(p=>new URL(p,origin+"/").href).sort();
  const leer=()=>page.evaluate(async()=>{
   const reg=await navigator.serviceWorker.getRegistration();
-  const nombre="zx-shell:"+location.origin+"/:3687";
+  const nombre="zx-shell:"+location.origin+"/:3688";
   const nombres=await caches.keys();
   const c=nombres.includes(nombre)?await caches.open(nombre):null;
   return {activo:reg?.active?.state||null,script:reg?.active?.scriptURL||null,instalando:reg?.installing?.state||null,esperando:reg?.waiting?.state||null,nombres,guardados:c?(await c.keys()).map(x=>x.url).sort():[]};
@@ -73,21 +73,21 @@ try{
  if(motor==="chromium")await ctx.setOffline(true);
  await new Promise(r=>server.close(r));
  assert.equal(server.listening,false);
- await assert.rejects(fetch(origin+"/index.html?v=3687&t=42"));
+ await assert.rejects(fetch(origin+"/index.html?v=3688&t=42"));
  console.log("Servidor detenido y acceso directo imposible; modo de red:",motor==="chromium"?"offline emulado adicional":"servidor detenido; CDN permitido para aislar la navegación local");
  const local=await ctx.newPage();
- const respuesta=await local.goto(origin+"/index.html?v=3687&t=42",{waitUntil:"load",timeout:30000});
+ const respuesta=await local.goto(origin+"/index.html?v=3688&t=42",{waitUntil:"load",timeout:30000});
  assert.equal(respuesta.status(),200);
  // WebKit no siempre informa el origen del recurso mediante esta API de Playwright.
  console.log("Respuesta desde receptor según Playwright:",respuesta.fromServiceWorker());
  if(motor==="chromium")assert.equal(respuesta.fromServiceWorker(),true);
  assert.equal(await local.evaluate(()=>navigator.serviceWorker.controller?.scriptURL),origin+"/sw-avisos.js");
- assert.equal(await local.evaluate(()=>String(window.ZX_VERSION)),"3687");
+ assert.equal(await local.evaluate(()=>String(window.ZX_VERSION)),"3688");
  assert.equal(await local.evaluate(()=>typeof window.supabase?.createClient),"function");
  assert.equal(await local.evaluate(()=>window.ZENTRYX_sessionValid()),false);
- assert.match(await local.locator("body").innerText(),/V3687/);
+ assert.match(await local.locator("body").innerText(),/V3688/);
  console.log("OK: apertura desde una página nueva con servidor detenido.");
- await local.goto(origin+"/app.html?v=3687&t=43",{waitUntil:"load",timeout:30000}).catch(e=>{if(!/interrupted|ERR_ABORTED/.test(String(e)))throw e;});
+ await local.goto(origin+"/app.html?v=3688&t=43",{waitUntil:"load",timeout:30000}).catch(e=>{if(!/interrupted|ERR_ABORTED/.test(String(e)))throw e;});
  await local.waitForURL(/index\.html/, {timeout:30000});
  assert.equal(await local.evaluate(()=>window.ZENTRYX_sessionValid()),false);
  console.log("OK: acceso a app sin sesión redirige al acceso normal incluso sin Internet.");
@@ -121,7 +121,7 @@ try{
  assert.equal((await escribir(local,"inicio_descanso",3,"09:00")).estado,"descanso");
  await local.close();
  const nueva=await ctx.newPage();
- await nueva.goto(origin+"/index.html?v=3687&t=44",{waitUntil:"load",timeout:30000});
+ await nueva.goto(origin+"/index.html?v=3688&t=44",{waitUntil:"load",timeout:30000});
  await preparar(nueva);
  const lectura=()=>nueva.evaluate(()=>window.__pruebaFichaje.consultarJornadasLocales(window.ZENTRYX_BACKEND,{usuario_id:"ficticio",empresa_id:"empresa-ficticia"}));
  let g=(await lectura())[0];
@@ -176,7 +176,7 @@ try{
  assert.equal((await registrarMotor(nueva,"entrada","07:00:00",{contexto:caso().contexto,vehiculo:{id:"veh1",matricula:"TEST",km:100}})).estado,"dentro");
  assert.equal((await registrarMotor(nueva,"inicio_descanso","09:00:00")).estado,"descanso");
  await nueva.close();
- const p2=await ctx.newPage();await p2.goto(origin+"/index.html?v=3687&t=45",{waitUntil:"load",timeout:30000});await prepararMotor(p2);
+ const p2=await ctx.newPage();await p2.goto(origin+"/index.html?v=3688&t=45",{waitUntil:"load",timeout:30000});await prepararMotor(p2);
  assert.equal((await p2.evaluate(()=>window.__motorPrueba.estado())).estado,"descanso");
  for(const [tipo,h,esperado] of [["fin_descanso","09:15:00","dentro"],["inicio_comida","13:00:00","comida"],["fin_comida","14:00:00","dentro"],["salida","16:15:00","fuera"]]){
   assert.equal((await registrarMotor(p2,tipo,h,tipo==="salida"?{vehiculo:{id:"veh1",matricula:"TEST",km:142}}:{})).estado,esperado);
@@ -190,7 +190,7 @@ try{
  remoto.estado.online=true;remoto.estado.perderCierre=true;
  assert.equal((await intentar(p2)).ok,false);assert.equal(remoto.fichajes.size,6);assert.equal(remoto.extras.size,1);assert.equal((await p2.evaluate(()=>window.__motorPrueba.estado())).pendientes,6);
  await p2.close();
- const p3=await ctx.newPage();await p3.goto(origin+"/index.html?v=3687&t=46",{waitUntil:"load",timeout:30000});await prepararMotor(p3);
+ const p3=await ctx.newPage();await p3.goto(origin+"/index.html?v=3688&t=46",{waitUntil:"load",timeout:30000});await prepararMotor(p3);
  remoto.estado.online=true;
  const cierre=await intentar(p3);assert.equal(cierre.ok,true,JSON.stringify(cierre));assert.equal(cierre.confirmados,6);
  assert.equal((await p3.evaluate(()=>window.__motorPrueba.estado())).pendientes,0);

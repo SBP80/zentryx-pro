@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - BACKEND MANAGER
+// V3130 - CONFIRMACION CONJUNTA DE CONTINUACION TRAS VERIFICAR CIERRE
 // V3129 - PROTEGER CONTINUACIONES DE JORNADAS REMOTAS EN LA MISMA COLA
 // V3128 - PROTEGER COLA COMPUESTA Y NO DESCARTAR OPERACIONES NO CONFIRMADAS
 // V3127 - CONFIRMACION CONJUNTA DE UNA JORNADA LOCAL VERIFICADA
@@ -11,7 +12,7 @@
 (function(){
 "use strict";
 
-const ZX_BACKEND_VERSION="3129";
+const ZX_BACKEND_VERSION="3130";
 const RUNTIME_KEY="__zentryx_backend_runtime";
 const MAX_SYNCED_QUEUE_ITEMS=100;
 const MAX_QUEUE_ATTEMPTS=8;
@@ -394,6 +395,17 @@ function queueConfirmarFichajeGrupo({usuario_id,empresa_id,jornada_operacion_id,
   const u=session(),misma=x=>x&&x.action==="fichaje_local_v1"&&x.user_id===usuario_id&&x.empresa_id===empresa_id&&x.data?.evento?.jornada_operacion_id===jornada_operacion_id;
   if(!usuario_id||!empresa_id||String(u.id)!==usuario_id||String(u.empresa_id)!==empresa_id) throw queueStorageError();
   if(!Array.isArray(datos)||!Array.isArray(recibos)||datos.length<2||datos.length!==recibos.length||datos[0]?.evento?.tipo!=="entrada"||datos.at(-1)?.evento?.tipo!=="salida")throw queueStorageError();
+  return queueConfirmarGrupo(misma,datos,recibos);
+}
+
+function queueConfirmarContinuacionGrupo({usuario_id,empresa_id,jornada_id,datos,recibos}){
+  const u=session(),misma=x=>x&&x.action==="fichaje_continuacion_v1"&&x.user_id===usuario_id&&x.empresa_id===empresa_id&&x.data?.evento?.jornada_id===jornada_id;
+  if(!usuario_id||!empresa_id||String(u.id)!==usuario_id||String(u.empresa_id)!==empresa_id||typeof jornada_id!=="string"||!(/^[1-9][0-9]*$/).test(jornada_id))throw queueStorageError();
+  if(!Array.isArray(datos)||!Array.isArray(recibos)||datos.length<1||datos.length!==recibos.length||String(datos[0]?.base?.jornada?.id)!==jornada_id||datos.at(-1)?.evento?.tipo!=="salida"||datos.some((d,k)=>d?.evento?.tipo==="entrada"||(k>0&&d.base!==null)))throw queueStorageError();
+  return queueConfirmarGrupo(misma,datos,recibos);
+}
+
+function queueConfirmarGrupo(misma,datos,recibos){
   const actual=queueReadStrict(),grupo=actual.filter(misma);
   if(grupo.length!==datos.length||grupo.some((x,k)=>x.status!=="pending"||x.id!==datos[k]?.evento?.operacion_id||JSON.stringify(x.data)!==JSON.stringify(datos[k])))throw queueStorageError();
   const ids=new Set(),remotos=new Set();
@@ -781,6 +793,7 @@ const Backend={
     get:queueGet,
     getStrict:queueReadStrict,
     confirmarFichajeGrupo:queueConfirmarFichajeGrupo,
+    confirmarContinuacionGrupo:queueConfirmarContinuacionGrupo,
     pending:queuePending,
     add:queueAdd,
     diagnostics:queueDiagnostics,

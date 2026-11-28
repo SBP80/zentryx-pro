@@ -1,3 +1,4 @@
+// V1004 - Compartir preparación y comprobación de cierre con continuaciones.
 // V1003 - Verificar también los datos históricos de vehículo y kilometraje.
 // V1002 - Campos reales de Agenda y estado pendiente de Horas extra; zona horaria explícita.
 // V1001 - Verificación del cierre antes de confirmar el lote local.
@@ -7,7 +8,7 @@
 import {consultarJornadasLocales} from "./fichaje_offline_cola.mjs";
 import {enviarFichajesLocales} from "./fichaje_offline_envio.mjs";
 import {resumenJornadaLocal,planHorasExtraLocal} from "./fichaje_offline_resumen.mjs";
-export const ZX_VERSION="1003";
+export const ZX_VERSION="1004";
 const activos=new WeakSet();
 function fallo(codigo,mensaje){const e=new Error(mensaje);e.codigo=codigo;return e;}
 function exigir(ok,msg){if(!ok)throw fallo("ZX_CIERRE_NO_CONFIRMADO",msg);}
@@ -15,7 +16,7 @@ function mismo(a,b){return JSON.stringify(a)===JSON.stringify(b);}
 function instante(a,b){return typeof a==="string"&&typeof b==="string"&&Number.isFinite(Date.parse(a))&&Date.parse(a)===Date.parse(b);}
 function id(a,b){return a!==null&&a!==undefined&&b!==null&&b!==undefined&&String(a)===String(b);}
 function dato(a,b){return b===null?a===null:(typeof b==="number"?typeof a==="number"&&a===b:a===b);}
-function fechasAgenda(g,res,zona){
+export function fechasAgenda(g,res,zona){
  exigir(typeof zona==="string"&&zona.trim()!=="","Falta zona horaria verificada");
  let formato;
  try{formato=new Intl.DateTimeFormat("en-GB",{timeZone:zona,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});}
@@ -28,10 +29,10 @@ function fechasAgenda(g,res,zona){
  exigir(ini.fecha===g.jornada.fecha,"La fecha laboral no coincide con la zona horaria");
  return {fecha_inicio:ini.fecha,fecha_fin:fin.fecha,hora_inicio:ini.hora,hora_fin:fin.hora};
 }
-function agendaReal(g,res,r,fechas){
+export function agendaReal(g,res,r,fechas){
  return {tipo:"horas_extra",titulo:"Trabajo extraordinario - "+(g.jornada.nombre||g.jornada.usuario||g.jornada.usuario_id),descripcion:"Jornada cerrada con "+res.minutos_extra+" minutos de horas extra.",...fechas,origen:"fichaje_extra",origen_id:r.jornada_id,usuario_id:g.jornada.usuario_id,usuario:g.jornada.usuario||"",estado:"activo"};
 }
-function resumenVehiculo(g){
+export function resumenVehiculo(g){
  const entrada=g.datos.find(d=>d.evento.tipo==="entrada"&&(d.detalles.vehiculo_id||d.detalles.vehiculo_matricula))?.detalles;
  const salida=g.datos.find(d=>d.evento.tipo==="salida"&&(d.detalles.vehiculo_id||d.detalles.vehiculo_matricula))?.detalles;
  const j=g.jornada;
@@ -58,12 +59,15 @@ function verificarMovimientos(lectura,g,r){
   vistos.add(String(f.id));
   for(const [campo,v] of Object.entries(d.detalles))exigir(dato(f[campo],v),"Dato de fichaje distinto: "+campo);
  }
+ verificarVinculosCierre(lectura,j.usuario_id,r.jornada_id);
+}
+export function verificarVinculosCierre(lectura,usuario,jornada_id){
  exigir(Array.isArray(lectura.horasExtra)&&lectura.horasExtra.length<=1,"Horas extra ambiguas");
  exigir(Array.isArray(lectura.agenda)&&lectura.agenda.length<=1,"Agenda de horas extra ambigua");
- for(const h of lectura.horasExtra)exigir(id(h.jornada_id,r.jornada_id)&&h.usuario_id===j.usuario_id,"Horas extra de otra jornada");
- for(const a of lectura.agenda)exigir(a.origen==="fichaje_extra"&&id(a.origen_id,r.jornada_id)&&a.usuario_id===j.usuario_id,"Agenda de otra jornada");
+ for(const h of lectura.horasExtra)exigir(id(h.jornada_id,jornada_id)&&h.usuario_id===usuario,"Horas extra de otra jornada");
+ for(const a of lectura.agenda)exigir(a.origen==="fichaje_extra"&&id(a.origen_id,jornada_id)&&a.usuario_id===usuario,"Agenda de otra jornada");
 }
-function verificarResumen(lectura,res,plan,antes,agendaEsperada){
+export function verificarResumen(lectura,res,plan,antes,agendaEsperada){
  for(const [k,v] of Object.entries(res))exigir(k==="salida"?instante(lectura.jornada[k],v):dato(lectura.jornada[k],v),"Resumen sin confirmar: "+k);
  const extra=lectura.horasExtra[0],anterior=antes.horasExtra[0];
  if(plan.accion==="conservar")exigir(mismo(extra,anterior),"Registro pagado modificado");

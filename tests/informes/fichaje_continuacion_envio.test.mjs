@@ -4,19 +4,19 @@ import {entorno,identidad} from "./fichaje_offline_fixture.mjs";
 import {guardarContinuacionLocal,consultarContinuacionLocal} from "../../src/core/fichaje_continuacion_cola.mjs";
 import {enviarContinuacionLocal} from "../../src/core/fichaje_continuacion_envio.mjs";
 import {resumenContinuacionLocal,planHorasExtraContinuacion} from "../../src/core/fichaje_offline_resumen.mjs";
+import {sincronizarCierreContinuacion} from "../../src/core/fichaje_continuacion_cierre.mjs";
 const J="9007199254740993",Q="zentryx_backend_queue",h=t=>"2026-11-28T"+t+"Z";
 const uuid=n=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
 const copia=x=>JSON.parse(JSON.stringify(x));
 function base(){return {...identidad,completo:true,moduloActivo:true,permisoFichaje:true,comprobado_en:h("09:10:00"),valido_hasta:h("10:00:00"),jornada:{id:J,usuario_id:identidad.usuario_id,fecha:"2026-11-28",entrada:h("07:00:00"),estado:"abierta",segundos_objetivo:28800},fichajes:[{id:"1",jornada_id:J,usuario_id:identidad.usuario_id,tipo:"entrada",created_at:h("07:00:00")},{id:"2",jornada_id:J,usuario_id:identidad.usuario_id,tipo:"inicio_descanso",created_at:h("09:00:00")}]};}
-function preparar(e){
- const b=base();
+function preparar(e,b=base()){
  for(const [tipo,n,hora] of [["fin_descanso",20,"09:15:00"],["inicio_comida",21,"13:00:00"],["fin_comida",22,"14:00:00"],["salida",23,"16:15:00"]]){
   const accion={...identidad,jornada_id:J,tipo,operacion_id:uuid(n),created_at:h(hora),...(tipo==="salida"?{km_vehiculo:142}:{})};
   guardarContinuacionLocal(e.b,{identidad,accion,base:n===20?b:null});
  }
 }
-function remoto(){
- const datos=base(),estado={online:true,ident:{...identidad},perder:null,conflicto:false,omitir:false},envios=[];
+function remoto(datos=base()){
+ const estado={online:true,ident:{...identidad},perder:null,conflicto:false,omitir:false},envios=[];
  const transporte={
   async leerContinuacion(){return copia(datos);},
   async insertarSiCoincide(p){
@@ -105,4 +105,62 @@ test("continuación festiva usa objetivo cero y tarifa festiva histórica",()=>{
 test("una tarifa histórica ausente no se inventa",()=>{
  const e=entorno();preparar(e);const g=consultarContinuacionLocal(e.b,identidad);g.base.jornada.segundos_objetivo=25200;
  assert.throws(()=>planHorasExtraContinuacion(g,identidad),{codigo:"ZX_PRECIO_INVALIDO"});
+});
+
+function casoCierre(){
+ const b=base();Object.assign(b.jornada,{segundos_objetivo:25200,config_precio_extra:18});
+ return b;
+}
+function remotoCierre(b=casoCierre()){
+ const r=remoto(copia(b)),extras=[],agenda=[];let cierres=0;
+ r.estado.perderCierre=false;r.estado.falloCierre=false;
+ r.transporte.leerCierreContinuacion=async()=>copia({...r.datos,horasExtra:extras,agenda});
+ r.transporte.aplicarCierreContinuacion=async p=>{
+  assert.deepEqual(await r.transporte.leerCierreContinuacion(),p.esperado);
+  if(r.estado.falloCierre)throw Error("fallo cierre");
+  cierres++;Object.assign(r.datos.jornada,copia(p.resumen));
+  if(p.horasExtra.accion==="crear")extras.push({id:"extra-1",...copia(p.horasExtra.datos)});
+  if(p.horasExtra.accion==="actualizar")Object.assign(extras[0],copia(p.horasExtra.datos));
+  if(p.horasExtra.accion==="eliminar")extras.splice(0);
+  if(p.agenda)agenda.push({id:"agenda-1",...copia(p.agenda)});
+  if(r.estado.perderCierre){r.estado.online=false;r.estado.perderCierre=false;throw Error("respuesta cierre perdida");}
+ };
+ return {...r,extras,agenda,cierres:()=>cierres,cerrar:e=>sincronizarCierreContinuacion(e.b,{transporte:r.transporte,obtenerIdentidad:()=>r.estado.ident,hayConexion:()=>r.estado.online,zonaHoraria:"Europe/Madrid"})};
+}
+test("cierre de continuación confirma cuatro pendientes sin duplicar entrada",async()=>{
+ const e=entorno(),b=casoCierre(),r=remotoCierre(b);preparar(e,b);
+ const v=await r.cerrar(e);assert.equal(v.confirmados,4);assert.equal(v.jornada_id,J);assert.equal(e.b.queue.pending().length,0);
+ assert.equal(r.datos.fichajes.length,6);assert.equal(r.datos.fichajes[0].id,"1");assert.equal(r.datos.jornada.estado,"cerrada");assert.equal(r.extras[0].importe,18);assert.equal(r.agenda.length,1);assert.equal(r.cierres(),1);
+});
+test("respuesta perdida del cierre recupera resultado sin volver a escribir",async()=>{
+ let e=entorno();const b=casoCierre(),r=remotoCierre(b);preparar(e,b);const antes=e.almacen.get(Q);r.estado.perderCierre=true;
+ await assert.rejects(r.cerrar(e),/respuesta cierre perdida/);assert.equal(e.almacen.get(Q),antes);
+ e=entorno(e.almacen,e.contador);r.estado.online=true;
+ const v=await r.cerrar(e);assert.equal(v.confirmados,4);assert.equal(v.recuperado,true);assert.equal(r.cierres(),1);assert.equal(r.extras.length,1);assert.equal(r.agenda.length,1);
+});
+test("fallo antes del cierre conserva pendientes aun con movimientos ya escritos",async()=>{
+ const e=entorno(),b=casoCierre(),r=remotoCierre(b);preparar(e,b);r.estado.falloCierre=true;
+ await assert.rejects(r.cerrar(e),/fallo cierre/);assert.equal(e.b.queue.pending().length,4);assert.equal(r.datos.fichajes.length,6);assert.equal(r.extras.length,0);
+ r.estado.falloCierre=false;assert.equal((await r.cerrar(e)).confirmados,4);
+});
+test("cierre ajeno sin los movimientos propios no se confirma",async()=>{
+ const e=entorno(),b=casoCierre(),r=remotoCierre(b);preparar(e,b);r.datos.jornada.estado="cerrada";
+ await assert.rejects(r.cerrar(e));assert.equal(e.b.queue.pending().length,4);assert.equal(r.cierres(),0);
+});
+test("cierre recuperado con horas extra ausentes conserva pendientes",async()=>{
+ const e=entorno(),b=casoCierre(),r=remotoCierre(b);preparar(e,b);r.estado.perderCierre=true;await assert.rejects(r.cerrar(e));
+ r.estado.online=true;r.extras.splice(0);await assert.rejects(r.cerrar(e),{codigo:"ZX_CIERRE_NO_CONFIRMADO"});assert.equal(e.b.queue.pending().length,4);assert.equal(r.cierres(),1);
+});
+test("cierre recuperado con historial antiguo modificado no se confirma",async()=>{
+ const e=entorno(),b=casoCierre(),r=remotoCierre(b);preparar(e,b);r.estado.perderCierre=true;await assert.rejects(r.cerrar(e));r.estado.online=true;r.datos.fichajes[0].created_at=h("07:00:01");
+ await assert.rejects(r.cerrar(e));assert.equal(e.b.queue.pending().length,4);
+});
+test("fallo al confirmar la cola permite recuperar cierre sin repetir escritura",async()=>{
+ const e=entorno(),b=casoCierre(),r=remotoCierre(b);preparar(e,b);e.estado.fallo=true;await assert.rejects(r.cerrar(e),{codigo:"ZX_QUEUE_STORAGE"});
+ assert.equal(e.b.queue.pending().length,4);e.estado.fallo=false;assert.equal((await r.cerrar(e)).confirmados,4);assert.equal(r.cierres(),1);
+});
+test("continuación cerrada con importe ya pagado no lo altera",async()=>{
+ const e=entorno(),b=casoCierre(),r=remotoCierre(b);preparar(e,b);
+ const pagada={id:"extra-1",jornada_id:J,usuario_id:identidad.usuario_id,estado:"pagada",importe:123,precio_hora:25};r.extras.push(pagada);
+ assert.equal((await r.cerrar(e)).confirmados,4);assert.deepEqual(r.extras,[pagada]);
 });
