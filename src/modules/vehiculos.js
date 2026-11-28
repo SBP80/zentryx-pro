@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - VEHÍCULOS
+// V3227 - Validar lecturas de odómetro antes de guardar; no convertir vacíos o texto a cero.
 // V3226 - INTERFAZ PC/TABLET: CONTENIDO CENTRADO, CABECERA MÁS CLARA Y LISTADO MENOS DENSO EN ESCRITORIO. IPHONE NO CAMBIA.
 // V3225 - CORRECCIONES UI MÓVIL, KM, CONTADORES Y MAPAS
 // V3224 - MEDIDA KM VISIBLE EN RECORRIDOS Y PUNTO KILOMÉTRICO
@@ -8,7 +9,7 @@
 (function(){
 "use strict";
 
-const ZX_VERSION="3226";
+const ZX_VERSION="3227";
 const TABLA="vehiculos";
 const CACHE_KEY="zentryx_cache_vehiculos_v3154";
 const ASISTENCIA_KEY="zentryx_vehiculos_asistencia_v3154";
@@ -165,6 +166,21 @@ function guardarCache(lista){
 function numero(v){
   const n=Number(String(v ?? "0").replace(",","."));
   return Number.isFinite(n) ? n : 0;
+}
+
+// vehiculos.km_actual es integer en PostgreSQL. Cero es válido solo si se indica.
+// No cambiar numero(): también se usa para otros campos de presentación.
+function lecturaOdometro(v){
+  if(typeof v!=="string"&&typeof v!=="number")return null;
+  const texto=String(v).trim();
+  if(!/^\d+(?:[.,]0+)?$/.test(texto))return null;
+  const n=Number(texto.replace(",","."));
+  return Number.isSafeInteger(n)&&n>=0&&n<=2147483647?n:null;
+}
+function validarOdometro(v){
+  const n=lecturaOdometro(v);
+  if(n===null)alert("Indica una lectura válida del cuentakilómetros, en km enteros y no negativos.");
+  return n;
 }
 
 
@@ -3221,8 +3237,11 @@ async function guardarVehiculo(id,docActual,nombreDocActual){
     return;
   }
 
-  const km=numero(valor("veh_km"));
-  if(km<0){alert("Los km no pueden ser negativos.");return}
+  const km=validarOdometro(valor("veh_km"));
+  if(km===null)return;
+  const revisionTexto=valor("veh_revision_km");
+  const revisionKm=revisionTexto===""?null:validarOdometro(revisionTexto);
+  if(revisionTexto!==""&&revisionKm===null)return;
 
   const file=(document.getElementById("veh_doc")?.files || [])[0] || null;
   if(file){
@@ -3244,7 +3263,7 @@ async function guardarVehiculo(id,docActual,nombreDocActual){
     itv_fecha:valor("veh_itv") || null,
     seguro_fecha:valor("veh_seguro") || null,
     proxima_revision_fecha:valor("veh_revision") || null,
-    proxima_revision_km:valor("veh_revision_km") ? numero(valor("veh_revision_km")) : null,
+    proxima_revision_km:revisionKm,
     documento_url:docUrl || docActual || null,
     documento_nombre:file ? file.name : nombreDocActual || null,
     notas:valor("veh_notas")
@@ -3469,7 +3488,8 @@ async function tomarVehiculo(id){
 
   document.getElementById("veh_tomar_cancelar").onclick=cerrarModal;
   document.getElementById("veh_tomar_ok").onclick=async function(){
-    const km=numero(valor("veh_km_inicio_uso"));
+    const km=validarOdometro(valor("veh_km_inicio_uso"));
+    if(km===null)return;
     if(km<numero(v.km_actual)){alert("Los kilómetros no pueden ser inferiores a los registrados.");return}
 
     let autorizacionIncidencia=false;
@@ -3684,7 +3704,8 @@ async function devolverVehiculo(id){
   };
 
   document.getElementById("veh_devolver_ok").onclick=async function(){
-    const km=numero(valor("veh_km_salida"));
+    const km=validarOdometro(valor("veh_km_salida"));
+    if(km===null)return;
     if(km<numero(v.km_actual)){alert("Los kilómetros finales no pueden ser inferiores a los actuales.");return}
     const btn=document.getElementById("veh_devolver_ok");
     btn.disabled=true;
@@ -3751,7 +3772,8 @@ async function devolverVehiculo(id){
 
   const btnTransfer=document.getElementById("veh_transferir_ok");
   if(btnTransfer) btnTransfer.onclick=async function(){
-    const km=numero(valor("veh_km_salida"));
+    const km=validarOdometro(valor("veh_km_salida"));
+    if(km===null)return;
     if(km<numero(v.km_actual)){alert("Los kilómetros no pueden ser inferiores a los actuales.");return}
     const nuevoId=String(valor("veh_transferir_usuario")||"");
     const nuevo=usuariosTransferencia.find(x=>String(x.id)===nuevoId);
@@ -4107,7 +4129,8 @@ async function cerrarUsoPendiente(vehiculoId,usoId){
   const kmDefecto=Math.max(numero(v.km_actual),numero(uso.km_inicio));
   const kmTexto=prompt("Kilómetros finales del vehículo.",String(kmDefecto));
   if(kmTexto===null) return;
-  const kmFin=numero(kmTexto);
+  const kmFin=validarOdometro(kmTexto);
+  if(kmFin===null)return;
   if(kmFin<numero(uso.km_inicio)){alert("Los kilómetros finales no pueden ser inferiores a los iniciales.");return}
   const motivo=pedirMotivoObligatorio("Motivo del cierre manual del uso pendiente.");
   if(!motivo) return;

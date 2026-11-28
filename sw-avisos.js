@@ -1,4 +1,4 @@
-// ZENTRYX PRO - Service worker de avisos y arranque local V18.
+// ZENTRYX PRO - Service worker de avisos y arranque local V19.
 // Solo conserva archivos estáticos de esta versión. No guarda sesiones ni datos de trabajo.
 // Los mensajes de pantalla bloqueada no incluyen nombres, horarios ni importes.
 "use strict";
@@ -52,7 +52,7 @@ self.addEventListener("notificationclick",event=>{
 const version="3688";
 const prefijo="zx-shell:"+base.href+":";
 // Revisión de archivos independiente del número de HTML mientras no se publique.
-const cacheNombre=prefijo+version+"-r8-cola";
+const cacheNombre=prefijo+version+"-r9-km";
 const paginas=["index.html","app.html"].map(p=>new URL(p,base).href);
 const recursos=[
  "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2",
@@ -88,7 +88,7 @@ const recursos=[
  "src/modules/proyectos.js?v=1169&build=20261004j",
  "src/modules/trabajos.js?v=3245&build=20261004f",
  "src/modules/usuarios.js?v=3175&build=20261004i",
- "src/modules/vehiculos.js?v=3226&build=20261004f",
+ "src/modules/vehiculos.js?v=3227&build=20261128km",
  "src/ui/avisos_navegacion.js?v=1001",
  "src/ui/layout.js?v=3163&build=20261128avisos"
 ].map(p=>new URL(p,base).href);
