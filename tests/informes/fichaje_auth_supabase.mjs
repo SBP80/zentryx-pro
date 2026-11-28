@@ -6,6 +6,8 @@ import pg from "pg";
 import {crearIdentidadFichaje,crearLecturasIdentidad} from "../../server/informes/identidad.mjs";
 import {crearAutorizacionFichaje} from "../../server/fichaje/autorizar.mjs";
 import {crearLecturaCierreFichaje} from "../../server/fichaje/lectura_cierre.mjs";
+import {entorno} from "./fichaje_offline_fixture.mjs";
+import {crearControladorFichajeOffline} from "../../src/core/fichaje_offline_controlador.mjs";
 import {crearCierreContinuacionFichaje} from "../../server/fichaje/cerrar_continuacion.mjs";
 import {crearInsercionContinuacionFichaje} from "../../server/fichaje/insertar_continuacion.mjs";
 const estado=JSON.parse(await readFile(process.env.ZX_LOCAL_STATUS,"utf8"));
@@ -207,6 +209,58 @@ try{
  assert.deepEqual(await cerrar(portador(tc),{identidad:{usuario_id:u3,empresa_id:otra},jornada_id:jc,esperado:pagada,resumen:resumenPagada,horasExtra:{accion:"conservar"},agenda:null}),{ok:true});
  assert.deepEqual((await leerCierre(portador(tc),jc)).horasExtra,pagada.horasExtra);
  console.log("OK: el cierre conserva intacto el registro pagado.");
+ // Recorrido de extremo a extremo con el controlador offline real, cola persistente
+ // de pruebas y los tres servicios reales contra Auth y PostgreSQL desechables.
+ const jid=(await propietario.query("insert into public.jornadas(usuario_id,estado,fecha,entrada,segundos_objetivo,usuario,nombre,config_precio_extra,es_festivo) values($1,'abierta','2026-11-27','2026-11-27T07:00:00Z',25200,'ficticio','Prueba',18,false) returning id::text as id",[u1])).rows[0].id;
+ await propietario.query("insert into public.fichajes(usuario_id,jornada_id,tipo,created_at) values($1,$2::bigint,'entrada','2026-11-27T07:00:00Z'),($1,$2::bigint,'inicio_descanso','2026-11-27T09:00:00Z')",[u1,jid]);
+ const baseReal={...await leerCierre(portador(ta),jid),comprobado_en:"2026-11-27T09:00:00Z",valido_hasta:"2026-11-27T22:00:00Z"};
+ const red={online:false,perderMovimiento:true,perderCierre:true,insertados:0,cierres:0},almacen=new Map(),contador={n:200};
+ let hora="2026-11-27T09:15:00Z";
+ const lecturaReal=async(id,u)=>{
+  assert.equal(red.online,true);assert.equal(u,u1);return leerCierre(portador(ta),id);
+ };
+ const transporteReal={
+  leerContinuacion:lecturaReal,leerCierreContinuacion:lecturaReal,
+  async insertarSiCoincide(p){
+   assert.equal(red.online,true);await insertar(portador(ta),p);red.insertados++;
+   if(red.perderMovimiento){red.perderMovimiento=false;red.online=false;throw Error("Respuesta de movimiento perdida");}
+  },
+  async aplicarCierreContinuacion(p){
+   assert.equal(red.online,true);await cerrar(portador(ta),p);red.cierres++;
+   if(red.perderCierre){red.perderCierre=false;red.online=false;throw Error("Respuesta de cierre perdida");}
+  }
+ };
+ function abrirControlador(){
+  const e=entorno(almacen,contador);
+  e.estado.sesion={...e.estado.sesion,id:u1,empresa_id:empresa};
+  const ctrl=crearControladorFichajeOffline({backend:e.b,leerSesion:()=>e.estado.sesion,validarSesion:()=>e.estado.valida,puedeFichar:()=>e.estado.permiso,leerContexto:()=>({base:baseReal}),ahora:()=>hora,generarId:()=>op(++contador.n),hayConexion:()=>red.online,transporte:transporteReal,zonaHoraria:"Europe/Madrid"});
+  return {e,ctrl};
+ }
+ let dispositivo=abrirControlador();
+ assert.deepEqual(dispositivo.ctrl.consultar().acciones,["fin_descanso"]);
+ for(const [tipo,h] of [["fin_descanso","09:15:00"],["inicio_comida","13:00:00"],["fin_comida","14:00:00"],["salida","16:15:00"]]){
+  hora="2026-11-27T"+h+"Z";
+  assert.equal(dispositivo.ctrl.registrar({tipo,dispositivo:"Prueba E2E"}).guardado,true);
+ }
+ assert.equal(dispositivo.ctrl.consultar().pendientes,4);
+ assert.equal((await leerCierre(portador(ta),jid)).fichajes.length,2);
+ // Recrear el controlador con el mismo almacenamiento, como al reabrir la app.
+ dispositivo=abrirControlador();assert.equal(dispositivo.ctrl.consultar().pendientes,4);
+ red.online=true;
+ await assert.rejects(dispositivo.ctrl.sincronizar(),/Respuesta de movimiento perdida/);
+ assert.equal(dispositivo.ctrl.consultar().pendientes,4);
+ assert.equal((await leerCierre(portador(ta),jid)).fichajes.length,3);
+ dispositivo=abrirControlador();red.online=true;
+ await assert.rejects(dispositivo.ctrl.sincronizar(),/Respuesta de cierre perdida/);
+ assert.equal(dispositivo.ctrl.consultar().pendientes,4);
+ const persistida=await leerCierre(portador(ta),jid);
+ assert.equal(persistida.jornada.estado,"cerrada");assert.equal(persistida.fichajes.length,6);assert.equal(persistida.jornada.segundos_trabajados,28800);assert.equal(persistida.horasExtra.length,1);assert.equal(persistida.horasExtra[0].importe,18);assert.equal(persistida.agenda.length,1);assert.equal(red.insertados,4);assert.equal(red.cierres,1);
+ dispositivo=abrirControlador();red.online=true;
+ assert.deepEqual(await dispositivo.ctrl.sincronizar(),{ok:true,confirmados:4,jornada_id:jid,recuperado:true});
+ assert.equal(dispositivo.ctrl.consultar().pendientes,0);
+ assert.equal(red.insertados,4);assert.equal(red.cierres,1);
+ assert.deepEqual(await leerCierre(portador(ta),jid),persistida);
+ console.log("OK: recorrido completo del controlador offline y Auth/PG reales, reinicios, dos respuestas perdidas, cuatro pendientes confirmados, seis movimientos y una sola jornada/extra/agenda.");
  // Alterar user_metadata no concede el permiso reservado al administrador.
  bien(await pedir("/auth/v1/user",{method:"PUT",jwt:ts,body:{data:metadata(u1,empresa)}}),"edición metadata local");
  assert.equal(await autenticar(portador(await entrar("fichaje-sin@example.invalid"))),null);
