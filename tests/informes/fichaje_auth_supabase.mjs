@@ -6,6 +6,9 @@ import pg from "pg";
 import {crearIdentidadFichaje,crearLecturasIdentidad} from "../../server/informes/identidad.mjs";
 import {crearAutorizacionFichaje} from "../../server/fichaje/autorizar.mjs";
 import {crearLecturaCierreFichaje} from "../../server/fichaje/lectura_cierre.mjs";
+import {conHttpLocal} from "./fichaje_http_local.mjs";
+import {crearApiContinuacionFichaje} from "../../server/fichaje/api_continuacion.mjs";
+import {crearTransporteContinuacionHttp} from "../../src/core/fichaje_continuacion_http.mjs";
 import {entorno} from "./fichaje_offline_fixture.mjs";
 import {crearControladorFichajeOffline} from "../../src/core/fichaje_offline_controlador.mjs";
 import {crearCierreContinuacionFichaje} from "../../server/fichaje/cerrar_continuacion.mjs";
@@ -216,17 +219,21 @@ try{
  const baseReal={...await leerCierre(portador(ta),jid),comprobado_en:"2026-11-27T09:00:00Z",valido_hasta:"2026-11-27T22:00:00Z"};
  const red={online:false,perderMovimiento:true,perderCierre:true,insertados:0,cierres:0},almacen=new Map(),contador={n:200};
  let hora="2026-11-27T09:15:00Z";
+ await conHttpLocal(crearApiContinuacionFichaje({leer:leerCierre,insertar,cerrar}),async fetchFn=>{
+ const http=crearTransporteContinuacionHttp({obtenerToken:()=>ta,fetchFn});
+ const ajenoHttp=crearTransporteContinuacionHttp({obtenerToken:()=>tc,fetchFn});
+ await assert.rejects(ajenoHttp.leerContinuacion(jid),{codigo:"ZX_ACCESO_DENEGADO"});
  const lecturaReal=async(id,u)=>{
-  assert.equal(red.online,true);assert.equal(u,u1);return leerCierre(portador(ta),id);
+  assert.equal(red.online,true);assert.equal(u,u1);return http.leerContinuacion(id);
  };
  const transporteReal={
   leerContinuacion:lecturaReal,leerCierreContinuacion:lecturaReal,
   async insertarSiCoincide(p){
-   assert.equal(red.online,true);await insertar(portador(ta),p);red.insertados++;
+   assert.equal(red.online,true);await http.insertarSiCoincide(p);red.insertados++;
    if(red.perderMovimiento){red.perderMovimiento=false;red.online=false;throw Error("Respuesta de movimiento perdida");}
   },
   async aplicarCierreContinuacion(p){
-   assert.equal(red.online,true);await cerrar(portador(ta),p);red.cierres++;
+   assert.equal(red.online,true);await http.aplicarCierreContinuacion(p);red.cierres++;
    if(red.perderCierre){red.perderCierre=false;red.online=false;throw Error("Respuesta de cierre perdida");}
   }
  };
@@ -260,7 +267,8 @@ try{
  assert.equal(dispositivo.ctrl.consultar().pendientes,0);
  assert.equal(red.insertados,4);assert.equal(red.cierres,1);
  assert.deepEqual(await leerCierre(portador(ta),jid),persistida);
- console.log("OK: recorrido completo del controlador offline y Auth/PG reales, reinicios, dos respuestas perdidas, cuatro pendientes confirmados, seis movimientos y una sola jornada/extra/agenda.");
+ console.log("OK: recorrido completo por HTTP local, controlador offline y Auth/PG reales, reinicios, dos respuestas perdidas, cuatro pendientes confirmados, seis movimientos y una sola jornada/extra/agenda.");
+ });
  // Alterar user_metadata no concede el permiso reservado al administrador.
  bien(await pedir("/auth/v1/user",{method:"PUT",jwt:ts,body:{data:metadata(u1,empresa)}}),"edición metadata local");
  assert.equal(await autenticar(portador(await entrar("fichaje-sin@example.invalid"))),null);
