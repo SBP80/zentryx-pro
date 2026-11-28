@@ -1,9 +1,10 @@
-// Zentryx PRO - Emisor Web Push V2. Exclusivamente servidor.
+// Zentryx PRO - Emisor Web Push V3. Exclusivamente servidor.
 // Recibe la biblioteca web-push (generateRequestDetails) desde el entorno de ejecución.
 // No utiliza destinos externos al registro privado ni reintenta envíos automáticamente.
 import {createHash,createECDH,timingSafeEqual} from "node:crypto";
 import {Buffer} from "node:buffer";
 import {validarEndpoint,validarSuscripcion} from "./dispositivos.mjs";
+import {intentoAviso} from "./avisos.mjs";
 const tipos=new Set(["entrada","inicio_comida","fin_comida","salida","normales","extras"]);
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const esUUID=v=>typeof v==="string"&&uuid.test(v);
@@ -21,7 +22,7 @@ function validarAviso(a){
  exigir(a&&id(a.empresa_id)&&esUUID(a.usuario_id)&&tipos.has(a.tipo)&&typeof a.fecha==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(a.fecha),"Aviso no válido.");
  const f=new Date(a.fecha+"T12:00:00Z");
  exigir(Number.isFinite(f.getTime())&&f.toISOString().slice(0,10)===a.fecha,"Fecha de aviso no válida.");
- exigir(a.clave===JSON.stringify([a.empresa_id,a.usuario_id,a.fecha,a.tipo]),"Clave de aviso no válida.");
+ exigir(intentoAviso(a)!==null,"Clave de aviso no válida.");
  exigir((a.tipo!=="normales"||f.getUTCDay()===5)&&(a.tipo!=="extras"||f.getUTCDay()===4),"Día de informe no válido.");
 }
 function cabecera(headers,nombre){return Object.entries(headers||{}).find(([k])=>k.toLowerCase()===nombre)?.[1];}

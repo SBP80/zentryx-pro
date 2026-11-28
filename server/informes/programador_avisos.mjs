@@ -1,7 +1,7 @@
-// Zentryx PRO - Coordinador de avisos V1.
+// Zentryx PRO - Coordinador de avisos V2.
 // Una ejecución por llamada desde un programador de confianza. No instala cron.
 // Nunca ficha, envía informes ni usa datos de la sesión local del navegador.
-import {evaluarAvisos,ejecutarAvisos} from "./avisos.mjs";
+import {evaluarAvisosDoble,ejecutarAvisos} from "./avisos.mjs";
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 function valido(p){
  return p?.verificado===true&&typeof p.propietario==="string"&&uuid.test(p.propietario)&&typeof p.usuario_id==="string"&&uuid.test(p.usuario_id)&&typeof p.empresa_id==="string"&&p.empresa_id.length>0&&p.empresa_id.length<=200&&p.empresa_id.trim()===p.empresa_id;
@@ -53,18 +53,19 @@ export function crearProgramadorAvisos({listarTrabajadores,leerContexto,autoriza
          if(!datos){resumen.omitidos++;continue;}
          resumen.trabajadores++;
          await ejecutarAvisos(datos,{
+           evaluar:evaluarAvisosDoble,
            async reservar(a){
              if(reloj()-inicio>=maxDuracionMs)return false;
              // Releer las fuentes antes de consumir la reserva definitiva.
              const fresco=await entrada(p);
-             if(!fresco||!evaluarAvisos(fresco).some(x=>x.clave===a.clave))return false;
+             if(!fresco||!evaluarAvisosDoble(fresco).some(x=>x.clave===a.clave))return false;
              if(reloj()-inicio>=maxDuracionMs)return false;
              return almacen.reservar(a);
            },
            async notificar(a){
              // Si un fichaje se registra entre reserva y envío, no enviar el aviso.
              const fresco=await entrada(p);
-             if(!fresco||!evaluarAvisos(fresco).some(x=>x.clave===a.clave))return {aceptado:false,rechazoDefinitivo:true};
+             if(!fresco||!evaluarAvisosDoble(fresco).some(x=>x.clave===a.clave))return {aceptado:false,rechazoDefinitivo:true};
              return emisor.notificar(a);
            },
            async registrar(k,e){

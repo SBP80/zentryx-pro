@@ -1,11 +1,11 @@
-// Zentryx PRO - Conexión del programador de avisos V1.
+// Zentryx PRO - Conexión del programador de avisos V2.
 // Solo servidor: usa las tablas ya previstas, sin crear otras ni escribir fichajes.
 import {crearProgramadorAvisos} from "./programador_avisos.mjs";
 import {crearAlmacenAvisos} from "./avisos_archivo.mjs";
 import {crearAlmacenDispositivos,validarEndpoint} from "./dispositivos.mjs";
 import {crearFuentesLaboralesAvisos} from "./fuentes_laborales.mjs";
 import {crearEmisorWebPush} from "./webpush.mjs";
-import {evaluarAvisos} from "./avisos.mjs";
+import {evaluarAvisosDoble,intentoAviso} from "./avisos.mjs";
 
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const validoId=v=>typeof v==="string"&&uuid.test(v);
@@ -15,7 +15,7 @@ const valido=p=>p&&p.verificado===true&&validoId(p.propietario)&&validoId(p.usua
 const mismo=(a,b)=>a?.propietario===b?.propietario&&a?.usuario_id===b?.usuario_id&&a?.empresa_id===b?.empresa_id;
 const fechaValida=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
 function avisoValido(a){
- return a&&validoId(a.usuario_id)&&empresa(a.empresa_id)&&fechaValida(a.fecha)&&tipos.has(a.tipo)&&a.clave===JSON.stringify([a.empresa_id,a.usuario_id,a.fecha,a.tipo]);
+ return a&&validoId(a.usuario_id)&&empresa(a.empresa_id)&&fechaValida(a.fecha)&&tipos.has(a.tipo)&&intentoAviso(a)!==null;
 }
 // Autorización procedente de Auth, no de campos editables por el trabajador.
 const cuentas=[
@@ -49,7 +49,7 @@ export function crearAutorizacionesAvisos(pool){
   if(!avisoValido(a))return null;
   const p=await cuentaActual(a.usuario_id,a.empresa_id);
   if(!p||!await autorizarTrabajador(p))return null;
-  const r=await pool.query("select exists(select 1 from zx_avisos_privado.registro where empresa_id=$1 and usuario_id=$2 and fecha=$3::date and tipo=$4 and estado='reservado') as reservado",[a.empresa_id,a.usuario_id,a.fecha,a.tipo]);
+  const r=await pool.query("select exists(select 1 from zx_avisos_privado.registro where empresa_id=$1 and usuario_id=$2 and fecha=$3::date and tipo=$4 and intento=$5::integer and estado='reservado') as reservado",[a.empresa_id,a.usuario_id,a.fecha,a.tipo,intentoAviso(a)]);
   return r.rows?.[0]?.reservado===true?p:null;
  }
  return Object.freeze({
@@ -83,7 +83,7 @@ export function crearRuntimeAvisos({pool,webpush,clavePublica,clavePrivada,conta
    const t=reloj(),leido=Date.parse(datos.leido_en);
    if(!Number.isFinite(leido)||leido>t||t-leido>30000)return false;
    if(datos.eventos.some(e=>!Number.isFinite(Date.parse(e.created_at))||Date.parse(e.created_at)>t))return false;
-   const siguePendiente=evaluarAvisos({...datos,ahora:new Date(t).toISOString(),preferencias,enviados:[]}).some(x=>x.clave===a.clave);
+   const siguePendiente=evaluarAvisosDoble({...datos,ahora:new Date(t).toISOString(),preferencias,enviados:[]}).some(x=>x.clave===a.clave);
    return siguePendiente&&await auth.autorizarDispositivo(p,a,s);
   }
  });

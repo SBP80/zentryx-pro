@@ -1,4 +1,4 @@
-// Zentryx PRO - Motor de avisos V2. Solo calcula recordatorios; nunca ficha ni envía informes.
+// Zentryx PRO - Motor de avisos V3. Solo calcula recordatorios; nunca ficha ni envía informes.
 // Los datos de jornada, festivos, ausencias y archivo deben ser lecturas recientes del servidor.
 const tipos=["entrada","inicio_comida","fin_comida","salida"];
 const textos={entrada:"Recuerda fichar la entrada.",inicio_comida:"Recuerda fichar el inicio de comida.",fin_comida:"Recuerda fichar el fin de comida.",salida:"Recuerda fichar la salida.",normales:"Revisa y envía el parte de horas normales.",extras:"Revisa y envía el informe de horas extras."};
@@ -74,10 +74,10 @@ export function evaluarAvisos({ahora,usuario_id,empresa_id,activo,preferencias,h
 }
 // El planificador real deberá reservar la clave de modo atómico en almacenamiento
 // persistente antes de notificar. No se repite por fallo ambiguo de entrega.
-export async function ejecutarAvisos(entrada,{reservar,notificar,registrar}){
-  if(![reservar,notificar,registrar].every(f=>typeof f==="function"))throw Error("Servicio de avisos sin configurar.");
+export async function ejecutarAvisos(entrada,{reservar,notificar,registrar,evaluar=evaluarAvisos}){
+  if(![reservar,notificar,registrar,evaluar].every(f=>typeof f==="function"))throw Error("Servicio de avisos sin configurar.");
   const resultado=[];
-  for(const aviso of evaluarAvisos(entrada)){
+  for(const aviso of evaluar(entrada)){
     if(await reservar(aviso)!==true)continue;
     let estado="incierto";
     try{const r=await notificar(aviso);if(r?.aceptado===true)estado="aceptado";else if(r?.rechazoDefinitivo===true)estado="fallido";}catch(_){}
@@ -87,7 +87,7 @@ export async function ejecutarAvisos(entrada,{reservar,notificar,registrar}){
   return resultado;
 }
 
-// Evaluación V2 en simulación. No conectada al emisor ni a las reservas V1.
+// Evaluación V2 de doble aviso. Conectada por el coordinador V2, no por el contrato V1.
 // Conserva el contrato V1 del primer aviso y de documentos. El segundo tiene clave propia.
 // Solo se permite el minuto programado: no acumular avisos atrasados al recuperar el servicio.
 export function evaluarAvisosDoble(entrada){
@@ -106,4 +106,15 @@ export function evaluarAvisosDoble(entrada){
     if(!ya.has(clave))resultado.push({...a,clave,intento});
   }
   return resultado;
+}
+
+// Identidad canónica compartida por almacén, autorización y emisor.
+// Las claves históricas de cuatro elementos identifican exclusivamente el intento 1.
+export function intentoAviso(a){
+  if(!a||![...tipos,"normales","extras"].includes(a.tipo))return null;
+  const n=a.intento===undefined?1:a.intento;
+  if(n!==1&&(n!==2||!tipos.includes(a.tipo)))return null;
+  const partes=[a.empresa_id,a.usuario_id,a.fecha,a.tipo];
+  if(n===2)partes.push(2);
+  return a.clave===JSON.stringify(partes)?n:null;
 }

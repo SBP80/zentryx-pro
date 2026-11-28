@@ -1,5 +1,6 @@
-// Zentryx PRO - Almacén de avisos V1. Adaptador de servidor para SQL_AVISOS_PROGRAMADOS_V1.
+// Zentryx PRO - Almacén de avisos V2. Compatible con SQL_AVISOS_DOBLE_V2.
 // No utiliza ni cambia las tablas de notificaciones existentes.
+import {intentoAviso} from "./avisos.mjs";
 const iso=/^\d{4}-\d{2}-\d{2}$/;
 const tipos=["entrada","inicio_comida","fin_comida","salida","normales","extras"];
 const id=v=>typeof v==="string"&&v.length>0&&v.length<=200&&v.trim()===v;
@@ -7,13 +8,14 @@ const estados=["aceptado","fallido","incierto"];
 function fecha(v){if(typeof v!=="string"||!iso.test(v))return false;const d=new Date(v+"T00:00:00Z");return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===v;}
 function parametros(a){
  if(!a||!id(a.empresa_id)||!id(a.usuario_id)||!fecha(a.fecha)||!tipos.includes(a.tipo))throw Error("Aviso no válido.");
- return [a.empresa_id,a.usuario_id,a.fecha,a.tipo];
+ const n=intentoAviso(a);if(n===null)throw Error("Clave de aviso no coincide.");
+ return [a.empresa_id,a.usuario_id,a.fecha,a.tipo,n];
 }
 function desdeClave(clave){
  if(typeof clave!=="string"||clave.length>1000)throw Error("Clave de aviso no válida.");
  const p=JSON.parse(clave);
- if(!Array.isArray(p)||p.length!==4)throw Error("Clave de aviso no válida.");
- return parametros({empresa_id:p[0],usuario_id:p[1],fecha:p[2],tipo:p[3]});
+ if(!Array.isArray(p)||!(p.length===4||(p.length===5&&p[4]===2)))throw Error("Clave de aviso no válida.");
+ return parametros({empresa_id:p[0],usuario_id:p[1],fecha:p[2],tipo:p[3],intento:p[4],clave});
 }
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 function validarHorarios(v){
@@ -48,13 +50,12 @@ export function crearAlmacenAvisos(pool,{autorizarAdministrador}={}){
   },
   async reservar(aviso){
    const p=parametros(aviso);
-   if(aviso.clave!==JSON.stringify(p))throw Error("Clave de aviso no coincide.");
-   const r=await pool.query("select zx_avisos_privado.reservar($1,$2,$3::date,$4) as reservado",p);
+   const r=await pool.query("select zx_avisos_privado.reservar($1,$2,$3::date,$4,$5::integer) as reservado",p);
    return r.rows?.[0]?.reservado===true;
   },
   async registrar(clave,estado){
    if(!estados.includes(estado))throw Error("Estado de aviso no válido.");
-   const r=await pool.query("select zx_avisos_privado.registrar($1,$2,$3::date,$4,$5) as registrado",[...desdeClave(clave),estado]);
+   const r=await pool.query("select zx_avisos_privado.registrar($1,$2,$3::date,$4,$5::integer,$6) as registrado",[...desdeClave(clave),estado]);
    if(r.rows?.[0]?.registrado!==true)throw Error("No se pudo registrar el resultado del aviso.");
   }
  });

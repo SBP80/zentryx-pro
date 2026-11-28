@@ -79,3 +79,16 @@ test("18 viernes informe ordinario se procesa después de salida",async()=>{
  e.estado.antesLeer=d=>({...d,eventos:[{tipo:"entrada",created_at:"2026-11-27T07:00:00Z"},{tipo:"salida",created_at:"2026-11-27T16:00:00Z"}],informes:{normales:{verificado:true,desde:"2026-11-23",hasta:"2026-11-27",pendiente:true,sinJornadasAbiertas:true,tieneDatos:true,estado:"pendiente"}}});
  assert.equal((await e.api.ejecutar()).aceptados,1);assert.equal(e.envios[0].tipo,"normales");
 });
+
+test("19 dos avisos independientes y ninguna repetición",async()=>{
+ const e=entorno();e.estado.ahora=Date.parse("2026-11-27T07:00:00Z");
+ await e.api.ejecutar();await e.api.ejecutar();
+ e.estado.ahora+=5*60000;await e.api.ejecutar();await e.api.ejecutar();
+ e.estado.ahora+=60000;await e.api.ejecutar();
+ assert.deepEqual(e.envios.map(a=>a.intento),[1,2]);assert.equal(e.reservas.size,2);
+});
+test("20 fichaje entre avisos impide el segundo",async()=>{
+ const e=entorno();e.estado.ahora=Date.parse("2026-11-27T07:00:00Z");await e.api.ejecutar();
+ e.estado.ahora+=5*60000;e.estado.antesLeer=d=>({...d,eventos:[{tipo:"entrada",created_at:"2026-11-27T07:03:00Z"}]});await e.api.ejecutar();
+ assert.equal(e.envios.length,1);assert.equal(e.reservas.size,1);
+});

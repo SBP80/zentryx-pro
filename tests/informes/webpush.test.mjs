@@ -54,3 +54,11 @@ test("16 todos los tipos de aviso se preparan sin Topic",async()=>{
  assert.equal(e.llamadas.length,6);
  for(const g of e.generadas){assert.equal(Object.hasOwn(g.o,"topic"),false);assert.equal(g.o.contentEncoding,"aes128gcm");}
 });
+
+test("17 segundo aviso conserva el tipo y tiene identificador opaco distinto",async()=>{
+ const e=entorno(),a=aviso();await e.api.notificar(a);
+ await e.api.notificar({...a,intento:2,clave:JSON.stringify([...JSON.parse(a.clave),2])});
+ const [x,y]=e.generadas.map(g=>JSON.parse(g.payload));assert.equal(x.tipo,y.tipo);assert.notEqual(x.id,y.id);
+ await assert.rejects(e.api.notificar({...a,intento:2}),/Clave de aviso/);
+ const n=aviso("normales");await assert.rejects(e.api.notificar({...n,intento:2,clave:JSON.stringify([...JSON.parse(n.clave),2])}),/Clave de aviso/);
+});
