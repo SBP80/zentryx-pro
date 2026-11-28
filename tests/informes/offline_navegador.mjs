@@ -90,5 +90,49 @@ try{
  await local.waitForURL(/index\.html/, {timeout:30000});
  assert.equal(await local.evaluate(()=>window.ZENTRYX_sessionValid()),false);
  console.log("OK: acceso a app sin sesión redirige al acceso normal incluso sin Internet.");
+ // Prueba adicional aislada: mismo backend y componentes candidatos, con localStorage
+ // del navegador real. Se inyectan los módulos únicamente en el automatizador.
+ // No se hace login, no se conecta a Supabase ni se cambia el receptor publicado.
+ const backendTexto=await readFile(new URL("src/core/backend.js",raiz),"utf8");
+ const estadoTexto=await readFile(new URL("src/core/fichaje_offline_estado.mjs",raiz),"utf8");
+ const colaTexto=await readFile(new URL("src/core/fichaje_offline_cola.mjs",raiz),"utf8");
+ const preparar=async p=>{
+  await p.addScriptTag({content:`window.ZENTRYX={usuarioActual:()=>({id:"ficticio",empresa_id:"empresa-ficticia"})};window.sb=null;window.supabaseClient=null;\n`+backendTexto});
+  await p.evaluate(async ({estadoTexto,colaTexto})=>{
+   const crear=t=>URL.createObjectURL(new Blob([t],{type:"text/javascript"}));
+   const estadoUrl=crear(estadoTexto);
+   const colaUrl=crear(colaTexto.replace('"./fichaje_offline_estado.mjs"',JSON.stringify(estadoUrl)));
+   window.__pruebaFichaje=await import(colaUrl);
+  },{estadoTexto,colaTexto});
+ };
+ const escribir=async (p,tipo,n,hora)=>{
+  return p.evaluate(({tipo,n,hora})=>{
+   const uuid=i=>"00000000-0000-4000-8000-"+String(i).padStart(12,"0");
+   const J=uuid(1),U="ficticio",E="empresa-ficticia",created_at="2026-11-28T"+hora+":00Z";
+   const accion={operacion_id:uuid(n),jornada_operacion_id:J,usuario_id:U,tipo,created_at};
+   const datos={identidad:{usuario_id:U,empresa_id:E},accion};
+   if(tipo==="entrada"){datos.jornada={operacion_id:J,usuario_id:U,fecha:"2026-11-28",entrada:created_at,estado:"abierta",segundos_objetivo:0};datos.entradaAutorizada=true;datos.sinJornadaRemotaVerificada=true;}
+   return window.__pruebaFichaje.guardarMovimientoLocal(window.ZENTRYX_BACKEND,datos);
+  },{tipo,n,hora});
+ };
+ await preparar(local);
+ assert.equal((await escribir(local,"entrada",2,"07:00")).estado,"dentro");
+ assert.equal((await escribir(local,"inicio_descanso",3,"09:00")).estado,"descanso");
+ await local.close();
+ const nueva=await ctx.newPage();
+ await nueva.goto(origin+"/index.html?v=3684&t=44",{waitUntil:"load",timeout:30000});
+ await preparar(nueva);
+ const lectura=()=>nueva.evaluate(()=>window.__pruebaFichaje.consultarJornadasLocales(window.ZENTRYX_BACKEND,{usuario_id:"ficticio",empresa_id:"empresa-ficticia"}));
+ let g=(await lectura())[0];
+ assert.equal(g.eventos.length,2);
+ assert.equal(g.estado.estado,"descanso");
+ for(const [tipo,n,hora,esperado] of [["fin_descanso",4,"09:15","dentro"],["inicio_comida",5,"13:00","comida"],["fin_comida",6,"14:00","dentro"],["salida",7,"16:15","fuera"]]){
+  assert.equal((await escribir(nueva,tipo,n,hora)).estado,esperado);
+ }
+ g=(await lectura())[0];assert.equal(g.eventos.length,6);assert.equal(g.estado.cerrada,true);assert.equal(g.eventos[0].created_at,"2026-11-28T07:00:00Z");
+ assert.equal(await nueva.evaluate(()=>window.ZENTRYX_BACKEND.queue.pending().length),6);
+ await nueva.reload({waitUntil:"load",timeout:30000});await preparar(nueva);
+ g=(await lectura())[0];assert.equal(g.estado.cerrada,true);assert.equal(g.eventos.length,6);
+ console.log("OK: seis movimientos persistidos en localStorage real tras cierre y recarga; servidor detenido; sin transporte remoto.");
  await ctx.close();
 }finally{await browser.close();if(server.listening)await new Promise(r=>server.close(r));}
