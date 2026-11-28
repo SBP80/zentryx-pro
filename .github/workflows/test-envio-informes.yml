@@ -32,6 +32,9 @@ on:
       - 'tests/informes/webpush.test.mjs'
       - 'tests/informes/dispositivos.test.mjs'
       - 'sw-avisos.js'
+      - 'src/ui/avisos_navegacion.js'
+      - 'src/ui/layout.js'
+      - 'tests/informes/avisos_navegacion.test.mjs'
       - 'src/core/avisos_dispositivos.js'
       - 'tests/informes/avisos_dispositivos.test.mjs'
       - 'tests/informes/sw-avisos.test.mjs'
@@ -57,4 +60,4 @@ jobs:
         with:
           persist-credentials: false
       - name: Comprobar servicio sin credenciales ni envios reales
-        run: node --test tests/informes/entrada_cron_avisos.test.mjs tests/informes/simulacion_avisos.test.mjs tests/informes/envio.test.mjs tests/informes/cliente.test.mjs tests/informes/identidad.test.mjs tests/informes/proveedores.test.mjs tests/informes/destinatarios.test.mjs tests/informes/avisos.test.mjs tests/informes/sw-avisos.test.mjs tests/informes/avisos_dispositivos.test.mjs tests/informes/dispositivos.test.mjs tests/informes/webpush.test.mjs tests/informes/programador_avisos.test.mjs tests/informes/fuentes_laborales.test.mjs tests/informes/runtime_avisos.test.mjs tests/informes/api_dispositivos.test.mjs tests/informes/avisos_transporte.test.mjs tests/informes/informes_identidad.test.mjs tests/informes/fichaje_identidad.test.mjs
+        run: node --test tests/informes/avisos_navegacion.test.mjs tests/informes/entrada_cron_avisos.test.mjs tests/informes/simulacion_avisos.test.mjs tests/informes/envio.test.mjs tests/informes/cliente.test.mjs tests/informes/identidad.test.mjs tests/informes/proveedores.test.mjs tests/informes/destinatarios.test.mjs tests/informes/avisos.test.mjs tests/informes/sw-avisos.test.mjs tests/informes/avisos_dispositivos.test.mjs tests/informes/dispositivos.test.mjs tests/informes/webpush.test.mjs tests/informes/programador_avisos.test.mjs tests/informes/fuentes_laborales.test.mjs tests/informes/runtime_avisos.test.mjs tests/informes/api_dispositivos.test.mjs tests/informes/avisos_transporte.test.mjs tests/informes/informes_identidad.test.mjs tests/informes/fichaje_identidad.test.mjs

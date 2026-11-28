@@ -5,14 +5,14 @@ import {runInNewContext} from "node:vm";
 const src=readFileSync(new URL("../../sw-avisos.js",import.meta.url),"utf8");
 const scope="https://prueba.example.invalid/zentryx/";
 function entorno(ventanas=[]){
- const handlers={},notificaciones=[],abiertas=[],foco=[];
+ const handlers={},notificaciones=[],abiertas=[],foco=[],mensajes=[];
  const self={registration:{scope,async showNotification(title,options){notificaciones.push({title,options});}},
- clients:{async matchAll(){return ventanas.map(v=>({url:v,async focus(){foco.push(v);}}));},async openWindow(url){abiertas.push(url);}},
+ clients:{async matchAll(){return ventanas.map(v=>({url:v,async focus(){foco.push(v);},postMessage(m){mensajes.push({url:v,tipo:m.tipo});}}));},async openWindow(url){abiertas.push(url);}},
  addEventListener(tipo,f){handlers[tipo]=f;}};
  runInNewContext(src,{self,URL});
  async function push(p,invalido=false){let tarea;handlers.push({data:p===undefined?undefined:{json(){if(invalido)throw Error("JSON");return p;}},waitUntil(v){tarea=v;}});await tarea;}
  async function click(data){let tarea,cerrado=false;handlers.notificationclick({notification:{data,close(){cerrado=true;}},waitUntil(v){tarea=v;}});await tarea;assert.equal(cerrado,true);}
- return {handlers,notificaciones,abiertas,foco,push,click};
+ return {handlers,notificaciones,abiertas,foco,mensajes,push,click};
 }
 test("01 recibe los seis tipos de aviso y muestra texto visible",async()=>{
  const e=entorno();for(const tipo of ["entrada","inicio_comida","fin_comida","salida","normales","extras"])await e.push({tipo,id:tipo});
@@ -69,4 +69,14 @@ test("12 al tocar cada recordatorio con la aplicación cerrada se usa el acceso 
  const e=entorno();
  for(const tipo of ["entrada","inicio_comida","fin_comida","salida"])await e.click({tipo,url:"https://otro.invalid"});
  assert.deepEqual(e.abiertas,Array(4).fill(scope+"index.html"));
+});
+
+test("13 avisa a ventana app abierta solo para tipos de fichaje",async()=>{
+ const url=scope+"app.html?v=3678",e=entorno([url]);
+ for(const tipo of ["entrada","inicio_comida","fin_comida","salida","extras","prueba","general"])await e.click({tipo});
+ assert.equal(e.mensajes.length,4);for(const m of e.mensajes)assert.deepEqual(m,{url,tipo:"zx-aviso-fichaje"});
+ assert.equal(e.abiertas.length,0);
+});
+test("14 acceso de inicio no recibe orden de navegación",async()=>{
+ const e=entorno([scope+"index.html"]);await e.click({tipo:"entrada"});assert.equal(e.mensajes.length,0);
 });
