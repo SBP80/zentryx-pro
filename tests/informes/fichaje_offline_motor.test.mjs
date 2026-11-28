@@ -1,22 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
-import {runInNewContext} from "node:vm";
-import {crearMotorFichajeLocal} from "../../src/core/fichaje_offline_motor.mjs";
 import {consultarJornadasLocales} from "../../src/core/fichaje_offline_cola.mjs";
 import {resumenJornadaLocal} from "../../src/core/fichaje_offline_resumen.mjs";
-import {identidad,entrada,caso,servidorFicticio} from "./fichaje_offline_fixture.mjs";
-const src=readFileSync(new URL("../../src/core/backend.js",import.meta.url),"utf8"),fix=readFileSync(new URL("../../src/core/backend_queue_fix.js",import.meta.url),"utf8"),Q="zentryx_backend_queue";
-function entorno(almacen=new Map(),contador={n:0}){
- const estado={sesion:{id:identidad.usuario_id,empresa_id:identidad.empresa_id,session_id:"prueba",usuario:"ficticio",nombre:"Prueba"},valida:true,permiso:true,hora:entrada,fallo:false};
- const localStorage={getItem:k=>almacen.has(k)?almacen.get(k):null,setItem(k,v){if(k===Q&&estado.fallo)throw Error("cuota");almacen.set(k,v);},removeItem:k=>almacen.delete(k)};
- const window={ZENTRYX:{usuarioActual:()=>estado.sesion},addEventListener(){},dispatchEvent(){}};
- const ctx={window,localStorage,navigator:{onLine:false},console:{log(){},warn(){}},CustomEvent:class{},setTimeout(){return 1},clearTimeout(){},Date,Math,document:{addEventListener(){}}};
- runInNewContext(src,ctx);runInNewContext(fix,ctx);const b=window.ZENTRYX_BACKEND;
- const motor=crearMotorFichajeLocal({backend:b,leerSesion:()=>estado.sesion,validarSesion:()=>estado.valida,puedeFichar:()=>estado.permiso,ahora:()=>estado.hora,generarId:()=>"00000000-0000-4000-8000-"+String(++contador.n).padStart(12,"0")});
- const registrar=(tipo,h,extra={})=>{estado.hora="2026-11-28T"+h+"Z";return motor.registrar({tipo,...extra});};
- return {b,motor,estado,almacen,contador,registrar};
-}
+import {identidad,entrada,caso,servidorFicticio,entorno,jornadaCompleta} from "./fichaje_offline_fixture.mjs";
+const Q="zentryx_backend_queue";
 test("entrada calcula objetivo real y guarda jornada con hora de pulsación",()=>{
  const e=entorno();const r=e.registrar("entrada","07:00:00",{contexto:caso().contexto});assert.equal(r.estado,"dentro");
  const g=consultarJornadasLocales(e.b,identidad)[0];assert.equal(g.jornada.segundos_objetivo,25200);assert.equal(g.jornada.config_precio_extra,18);assert.equal(g.eventos[0].created_at,entrada);
@@ -64,11 +51,6 @@ test("cambio de usuario no muestra ni modifica registros ajenos",()=>{
  assert.equal(e.motor.estado().pendientes,0);assert.throws(()=>e.registrar("salida","16:00:00"),{codigo:"ZX_JORNADA_PENDIENTE"});assert.equal(e.b.queue.pending().length,1);
 });
 
-function jornadaCompleta(e){
- e.registrar("entrada","07:00:00",{contexto:caso().contexto,vehiculo:{id:"veh1",matricula:"TEST",km:100},geo:{lat:40,lng:-3,direccion:null}});
- for(const [tipo,h] of [["inicio_descanso","09:00:00"],["fin_descanso","09:15:00"],["inicio_comida","13:00:00"],["fin_comida","14:00:00"]])e.registrar(tipo,h);
- e.registrar("salida","16:15:00",{vehiculo:{id:"veh1",matricula:"TEST",km:142}});
-}
 test("recorrido completo motor a cierre: recuperación de conexión, recarga y datos históricos",async()=>{
  let e=entorno();jornadaCompleta(e);const remoto=servidorFicticio(),original=consultarJornadasLocales(e.b,identidad)[0];
  remoto.estado.online=false;await assert.rejects(remoto.cerrar(e));assert.equal(remoto.escrituras.length,0);

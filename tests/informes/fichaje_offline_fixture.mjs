@@ -1,5 +1,8 @@
 // Datos y transporte ficticios compartidos por Node y navegadores. No hay acceso real.
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {runInNewContext} from "node:vm";
+import {crearMotorFichajeLocal} from "../../src/core/fichaje_offline_motor.mjs";
 import {sincronizarCierreLocal} from "../../src/core/fichaje_offline_cierre.mjs";
 export const identidad={usuario_id:"u-ficticio",empresa_id:"e-ficticia"},entrada="2026-11-28T07:00:00Z";
 export function caso(){
@@ -48,4 +51,22 @@ export function servidorFicticio(){
  };
  const cerrar=e=>sincronizarCierreLocal(e.b,{transporte,obtenerIdentidad:()=>e.estado.valida&&e.estado.permiso?{usuario_id:e.estado.sesion.id,empresa_id:e.estado.sesion.empresa_id}:null,hayConexion:()=>estado.online,zonaHoraria:"Europe/Madrid"});
  return {jornadas,fichajes,extras,agenda,estado,escrituras,cerrar,transporte};
+}
+
+const src=readFileSync(new URL("../../src/core/backend.js",import.meta.url),"utf8"),fix=readFileSync(new URL("../../src/core/backend_queue_fix.js",import.meta.url),"utf8"),Q="zentryx_backend_queue";
+export function entorno(almacen=new Map(),contador={n:0}){
+ const estado={sesion:{id:identidad.usuario_id,empresa_id:identidad.empresa_id,session_id:"prueba",usuario:"ficticio",nombre:"Prueba"},valida:true,permiso:true,hora:entrada,fallo:false};
+ const localStorage={getItem:k=>almacen.has(k)?almacen.get(k):null,setItem(k,v){if(k===Q&&estado.fallo)throw Error("cuota");almacen.set(k,v);},removeItem:k=>almacen.delete(k)};
+ const window={ZENTRYX:{usuarioActual:()=>estado.sesion},addEventListener(){},dispatchEvent(){}};
+ const ctx={window,localStorage,navigator:{onLine:false},console:{log(){},warn(){}},CustomEvent:class{},setTimeout(){return 1},clearTimeout(){},Date,Math,document:{addEventListener(){}}};
+ runInNewContext(src,ctx);runInNewContext(fix,ctx);const b=window.ZENTRYX_BACKEND;
+ const motor=crearMotorFichajeLocal({backend:b,leerSesion:()=>estado.sesion,validarSesion:()=>estado.valida,puedeFichar:()=>estado.permiso,ahora:()=>estado.hora,generarId:()=>"00000000-0000-4000-8000-"+String(++contador.n).padStart(12,"0")});
+ const registrar=(tipo,h,extra={})=>{estado.hora="2026-11-28T"+h+"Z";return motor.registrar({tipo,...extra});};
+ return {b,motor,estado,almacen,contador,registrar};
+}
+
+export function jornadaCompleta(e,vehiculoId="veh1"){
+ e.registrar("entrada","07:00:00",{contexto:caso().contexto,vehiculo:{id:vehiculoId,matricula:"TEST",km:100},geo:{lat:40,lng:-3,direccion:null}});
+ for(const [tipo,h] of [["inicio_descanso","09:00:00"],["fin_descanso","09:15:00"],["inicio_comida","13:00:00"],["fin_comida","14:00:00"]])e.registrar(tipo,h);
+ e.registrar("salida","16:15:00",{vehiculo:{id:vehiculoId,matricula:"TEST",km:142}});
 }

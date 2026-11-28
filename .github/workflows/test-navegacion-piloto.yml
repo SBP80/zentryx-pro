@@ -54,3 +54,5 @@ jobs:
       - run: psql -h 127.0.0.1 -U zx_prueba -d zx_prueba -v ON_ERROR_STOP=1 -f tests/informes/fichaje_id_operacion.sql -f tests/informes/fichaje_cierre_transaccion.sql
         env:
           PGPASSWORD: zx_prueba_local
+      - run: npm install --no-save --no-package-lock --ignore-scripts pg@8.16.3
+      - run: node tests/informes/fichaje_offline_postgres.mjs
