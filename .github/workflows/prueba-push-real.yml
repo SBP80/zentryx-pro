@@ -1,4 +1,4 @@
-name: Una notificacion real al iPhone piloto
+name: Prueba real de notificacion sin Topic
 on:
   push:
     branches: [pruebas-registro-semanal-v3155]
