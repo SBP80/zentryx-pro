@@ -12,8 +12,8 @@ function entorno(){
  const config={storage,obtenerIdentidad:()=>estado.valida?{...estado}:null,tablasPermitidas:{clientes:["id,nombre","id"]},ahora:()=>estado.ahora,ttlMs:1000};
  return {mapa,estado,config,c:crearCacheConsultas(config)};
 }
-test("caché exacta V1001 guarda y recupera solo el resultado de la misma consulta",()=>{
- const e=entorno();assert.equal(ZX_VERSION,"1001");const t=e.c.iniciar("clientes",op);
+test("caché exacta V1002 guarda y recupera solo el resultado de la misma consulta",()=>{
+ const e=entorno();assert.equal(ZX_VERSION,"1002");const t=e.c.iniciar("clientes",op);
  assert.equal(e.c.leer(t).estado,"ausente");assert.equal(e.c.guardar(t,resultado([fila])).guardado,true);
  const c2=crearCacheConsultas(e.config),r=c2.leer(c2.iniciar("clientes",op));assert.equal(r.estado,"disponible");assert.deepEqual(r.data,[fila]);
 });
@@ -69,7 +69,7 @@ test("caducidad y reloj incoherente no entregan datos",()=>{
 test("fallos de almacenamiento y copia dañada no se presentan como datos disponibles",()=>{
  const e=entorno(),t=e.c.iniciar("clientes",op);
  for(const fallo of ["cuota","ignorar"]){e.estado.fallo=fallo;assert.throws(()=>e.c.guardar(t,resultado([fila])),{codigo:"ZX_CACHE_STORAGE"});}
- e.estado.fallo=null;e.c.guardar(t,resultado([fila]));const key=[...e.mapa.keys()].find(k=>k.startsWith("zx_cache_consultas_v1001:"));e.mapa.set(key,"{mal");
+ e.estado.fallo=null;e.c.guardar(t,resultado([fila]));const key=[...e.mapa.keys()].find(k=>k.startsWith("zx_cache_consultas_v1002:"));e.mapa.set(key,"{mal");
  assert.equal(e.c.leer(t).estado,"no_verificable");e.estado.fallo="leer";assert.equal(e.c.leer(t).estado,"no_verificable");
 });
 test("eliminar solo borra el resultado actual y conserva las colas y cachés anteriores",()=>{
@@ -80,5 +80,16 @@ test("eliminar solo borra el resultado actual y conserva las colas y cachés ant
 });
 test("ticket fabricado y resultado con metadatos de otro ámbito no se aceptan",()=>{
  const e=entorno(),t=e.c.iniciar("clientes",op);assert.throws(()=>e.c.leer({}),{codigo:"ZX_CACHE_IDENTIDAD"});e.c.guardar(t,resultado([fila]));
- const key=[...e.mapa.keys()].find(k=>k.startsWith("zx_cache_consultas_v1001:")),v=JSON.parse(e.mapa.get(key));v.alcance[1]="otro";e.mapa.set(key,JSON.stringify(v));assert.equal(e.c.leer(t).estado,"no_verificable");
+ const key=[...e.mapa.keys()].find(k=>k.startsWith("zx_cache_consultas_v1002:")),v=JSON.parse(e.mapa.get(key));v.alcance[1]="otro";e.mapa.set(key,JSON.stringify(v));assert.equal(e.c.leer(t).estado,"no_verificable");
+});
+
+test("los campos de filtro u orden no admiten valores convertidos implícitamente",()=>{
+ const e=entorno();for(const cambio of [{eq:[[undefined,"x"]]},{eq:[[null,"x"]]},{order:[[undefined,{}]]},{order:[[null,{}]]}])
+  assert.throws(()=>e.c.iniciar("clientes",{...op,...cambio}),{codigo:"ZX_CACHE_CONSULTA_NO_COMPATIBLE"});
+});
+test("la proyección debe contener todas las columnas declaradas, incluso si su valor es nulo",()=>{
+ const e=entorno(),t=e.c.iniciar("clientes",op);
+ assert.throws(()=>e.c.guardar(t,resultado([{id:"ficticio"}])),{codigo:"ZX_CACHE_CONSULTA_NO_COMPATIBLE"});
+ assert.equal(e.c.leer(t).estado,"ausente");
+ e.c.guardar(t,resultado([{id:"ficticio",nombre:null}]));assert.equal(e.c.leer(t).data[0].nombre,null);
 });

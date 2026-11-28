@@ -1,12 +1,14 @@
+// V1002 - Validar nombres de campos y proyecciones completas sin coerción.
 // V1001 - Caché de resultados exactos, aislada por empresa, trabajador y revisión de permisos.
 // Candidato NO conectado a los módulos. No lee ni migra cachés antiguas. No toca colas.
 // El proveedor de identidad deberá comprobar la sesión y la revisión de permisos.
 // No cifra los datos ni sustituye los permisos del servidor.
-export const ZX_VERSION="1001";
-const PREFIJO="zx_cache_consultas_v1001:";
+export const ZX_VERSION="1002";
+const PREFIJO="zx_cache_consultas_v1002:";
 const OPERADORES=["eq","neq","gte","lte"];
 const OPCIONES=new Set(["select",...OPERADORES,"order","limit"]);
 const CAMPO=/^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
+const campoValido=x=>typeof x==="string"&&CAMPO.test(x);
 const PROHIBIDO=/^(pin(?:_hash)?|password|contrase(?:ñ|n)a|access_token|refresh_token|token|secret|api_key|service_role|authorization)$/i;
 const MAX_TEXTO=4096,MAX_RESULTADO=524288;
 function fallo(codigo,mensaje){const e=new Error(mensaje);e.codigo=codigo;return e;}
@@ -28,7 +30,7 @@ function camposSeleccion(x){
 }
 const escalar=x=>x===null||typeof x==="boolean"||typeof x==="number"&&Number.isFinite(x)||typeof x==="string"&&x.length<=MAX_TEXTO;
 function descriptor(tabla,op,permitidas){
- if(!CAMPO.test(tabla)||!permitidas.has(tabla)||!op||typeof op!=="object"||Array.isArray(op)||Object.keys(op).some(k=>!OPCIONES.has(k)))throw consultaNo();
+ if(!campoValido(tabla)||!permitidas.has(tabla)||!op||typeof op!=="object"||Array.isArray(op)||Object.keys(op).some(k=>!OPCIONES.has(k)))throw consultaNo();
  const cols=camposSeleccion(op.select),select=cols.join(",");
  if(!permitidas.get(tabla).has(select))throw consultaNo();
  const d={tabla,select};
@@ -36,14 +38,14 @@ function descriptor(tabla,op,permitidas){
   if(op[k]===undefined)continue;
   if(!Array.isArray(op[k])||op[k].length>40)throw consultaNo();
   d[k]=op[k].map(p=>{
-   if(!Array.isArray(p)||p.length!==2||!CAMPO.test(p[0])||PROHIBIDO.test(p[0])||!escalar(p[1]))throw consultaNo();
+   if(!Array.isArray(p)||p.length!==2||!campoValido(p[0])||PROHIBIDO.test(p[0])||!escalar(p[1]))throw consultaNo();
    return [p[0],p[1]];
   });
  }
  if(op.order!==undefined){
   if(!Array.isArray(op.order)||op.order.length>20)throw consultaNo();
   d.order=op.order.map(p=>{
-   if(!Array.isArray(p)||p.length!==2||!CAMPO.test(p[0])||PROHIBIDO.test(p[0])||!p[1]||typeof p[1]!=="object"||Array.isArray(p[1]))throw consultaNo();
+   if(!Array.isArray(p)||p.length!==2||!campoValido(p[0])||PROHIBIDO.test(p[0])||!p[1]||typeof p[1]!=="object"||Array.isArray(p[1]))throw consultaNo();
    if(Object.keys(p[1]).some(k=>!["ascending","nullsFirst"].includes(k))||Object.values(p[1]).some(v=>typeof v!=="boolean"))throw consultaNo();
    // Conservar los valores explícitos y no inferir reglas de orden del servidor.
    const o={};for(const k of ["ascending","nullsFirst"])if(Object.hasOwn(p[1],k))o[k]=p[1][k];
@@ -60,8 +62,8 @@ function descriptor(tabla,op,permitidas){
 function filasSeguras(filas,cols){
  if(!Array.isArray(filas)||filas.length>10000)throw consultaNo();
  for(const fila of filas){
-  if(!fila||typeof fila!=="object"||Array.isArray(fila)||Object.keys(fila).some(k=>!cols.includes(k)))throw consultaNo();
-  // V1001 admite únicamente columnas escalares explícitas. No guardar adjuntos o estructuras con secretos.
+  if(!fila||typeof fila!=="object"||Array.isArray(fila)||Object.keys(fila).length!==cols.length||cols.some(k=>!Object.hasOwn(fila,k))||Object.keys(fila).some(k=>!cols.includes(k)))throw consultaNo();
+  // Solo admite columnas escalares explícitas. No guardar adjuntos o estructuras con secretos.
   if(Object.values(fila).some(v=>!escalar(v)))throw consultaNo();
  }
  return filas;
