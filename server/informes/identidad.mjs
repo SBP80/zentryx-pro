@@ -1,3 +1,4 @@
+import {Buffer} from "node:buffer";
 // Zentryx PRO - Identidad de informes V1.
 // Exclusivamente servidor. No confía en la sesión local de Zentryx ni en user_metadata.
 // El cliente Supabase debe estar configurado para el proyecto correcto, sin persistir
