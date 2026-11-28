@@ -1,12 +1,13 @@
 // ===============================
 // ZENTRYX PRO - APP BASE
+// V3122 - Confirmar el guardado de la cola antigua antes de modificar su caché.
 // V3121 - AÑADE PROYECTOS A LA CONFIGURACIÓN DE MÓDULOS
 // V3120 - BACKEND CENTRALIZADO Y SESIÓN LOCAL REDUCIDA
 // ===============================
 (function(){
 "use strict";
 
-const ZX_VERSION="3121";
+const ZX_VERSION="3122";
 
 const BACKEND_CONFIG=window.ZENTRYX_BACKEND_CONFIG || {};
 const SUPABASE_URL=String(BACKEND_CONFIG.url || "");
@@ -829,9 +830,38 @@ function colaPendiente(){
   });
 }
 
+function errorColaLocal(){
+  const e=new Error("No se pudo confirmar el guardado pendiente en este dispositivo.");
+  e.codigo="ZX_QUEUE_STORAGE";
+  return e;
+}
+
+// No confundir una cola ilegible con una cola nueva.
+function colaLeerParaGuardar(){
+  try{
+    const raw=localStorage.getItem(OFFLINE_QUEUE_KEY);
+    if(raw===null) return [];
+    const lista=JSON.parse(raw);
+    if(!Array.isArray(lista)) throw errorColaLocal();
+    return lista;
+  }catch(e){
+    throw errorColaLocal();
+  }
+}
+
+function colaGuardarConfirmada(lista){
+  try{
+    const raw=JSON.stringify(lista);
+    localStorage.setItem(OFFLINE_QUEUE_KEY,raw);
+    if(localStorage.getItem(OFFLINE_QUEUE_KEY)!==raw) throw errorColaLocal();
+  }catch(e){
+    throw errorColaLocal();
+  }
+}
+
 function colaAdd(item){
   const u=usuarioActual();
-  const lista=colaLeer();
+  const lista=colaLeerParaGuardar();
 
   const nuevo=Object.assign({
     id:uuid(),
@@ -853,12 +883,24 @@ function colaAdd(item){
 
   if(!existe){
     lista.push(nuevo);
+    colaGuardarConfirmada(lista);
   }
 
-  colaGuardar(lista);
-  actualizarEstadoConexion();
+  // Un fallo de la interfaz no cambia el resultado del guardado confirmado.
+  try{ actualizarEstadoConexion(); }catch(e){}
 
   return lista;
+}
+
+// El contenido visible solo cambia después de confirmar la cola persistente.
+function guardarOperacionLocal(op,actualizarCache){
+  try{
+    colaAdd(op);
+  }catch(e){
+    return {data:null,error:e,offline:true,queued:false};
+  }
+  actualizarCache();
+  return null;
 }
 
 function ensureEstadoConexion(){
@@ -1160,17 +1202,18 @@ async function insert(tabla,data,opciones){
   const payload=Array.isArray(data) ? data : [data];
 
   if(!navigator.onLine || !cliente){
-    payload.forEach(function(item){
-      if(item && item.id) cacheUpsert(tabla,item);
-    });
-
-    colaAdd({
+    const fallo=guardarOperacionLocal({
       tabla:tabla,
       operacion:"insert",
       data:payload,
       campo:opciones.campo || "id",
       valor:opciones.valor || ""
+    },function(){
+      payload.forEach(function(item){
+        if(item && item.id) cacheUpsert(tabla,item);
+      });
     });
+    if(fallo) return fallo;
 
     return {data:payload,error:null,offline:true};
   }
@@ -1189,18 +1232,19 @@ async function insert(tabla,data,opciones){
   }catch(e){
     registrarResultadoRed(false,null,e);
 
-    payload.forEach(function(item){
-      if(item && item.id) cacheUpsert(tabla,item);
-    });
-
-    colaAdd({
+    const fallo=guardarOperacionLocal({
       tabla:tabla,
       operacion:"insert",
       data:payload,
       campo:opciones.campo || "id",
       valor:opciones.valor || "",
       origen:"timeout"
+    },function(){
+      payload.forEach(function(item){
+        if(item && item.id) cacheUpsert(tabla,item);
+      });
     });
+    if(fallo) return fallo;
 
     return {data:payload,error:null,offline:true,degradada:true,mensaje:e.message || "Guardado pendiente por conexión débil"};
   }
@@ -1212,15 +1256,16 @@ async function update(tabla,data,campo,valor){
   const cliente=getSupabase();
 
   if(!navigator.onLine || !cliente){
-    cacheUpsert(tabla,Object.assign({},data,{[campo]:valor}),campo);
-
-    colaAdd({
+    const fallo=guardarOperacionLocal({
       tabla:tabla,
       operacion:"update",
       data:data,
       campo:campo,
       valor:valor
+    },function(){
+      cacheUpsert(tabla,Object.assign({},data,{[campo]:valor}),campo);
     });
+    if(fallo) return fallo;
 
     return {data:data,error:null,offline:true};
   }
@@ -1238,16 +1283,17 @@ async function update(tabla,data,campo,valor){
 
   }catch(e){
     registrarResultadoRed(false,null,e);
-    cacheUpsert(tabla,Object.assign({},data,{[campo]:valor}),campo);
-
-    colaAdd({
+    const fallo=guardarOperacionLocal({
       tabla:tabla,
       operacion:"update",
       data:data,
       campo:campo,
       valor:valor,
       origen:"timeout"
+    },function(){
+      cacheUpsert(tabla,Object.assign({},data,{[campo]:valor}),campo);
     });
+    if(fallo) return fallo;
 
     return {data:data,error:null,offline:true,degradada:true,mensaje:e.message || "Guardado pendiente por conexión débil"};
   }
@@ -1258,15 +1304,16 @@ async function upsert(tabla,data){
   const payload=Array.isArray(data) ? data : [data];
 
   if(!navigator.onLine || !cliente){
-    payload.forEach(function(item){
-      if(item && item.id) cacheUpsert(tabla,item);
-    });
-
-    colaAdd({
+    const fallo=guardarOperacionLocal({
       tabla:tabla,
       operacion:"upsert",
       data:payload
+    },function(){
+      payload.forEach(function(item){
+        if(item && item.id) cacheUpsert(tabla,item);
+      });
     });
+    if(fallo) return fallo;
 
     return {data:payload,error:null,offline:true};
   }
@@ -1285,16 +1332,17 @@ async function upsert(tabla,data){
   }catch(e){
     registrarResultadoRed(false,null,e);
 
-    payload.forEach(function(item){
-      if(item && item.id) cacheUpsert(tabla,item);
-    });
-
-    colaAdd({
+    const fallo=guardarOperacionLocal({
       tabla:tabla,
       operacion:"upsert",
       data:payload,
       origen:"timeout"
+    },function(){
+      payload.forEach(function(item){
+        if(item && item.id) cacheUpsert(tabla,item);
+      });
     });
+    if(fallo) return fallo;
 
     return {data:payload,error:null,offline:true,degradada:true,mensaje:e.message || "Guardado pendiente por conexión débil"};
   }
@@ -1306,14 +1354,15 @@ async function remove(tabla,campo,valor){
   const cliente=getSupabase();
 
   if(!navigator.onLine || !cliente){
-    cacheDelete(tabla,valor,campo);
-
-    colaAdd({
+    const fallo=guardarOperacionLocal({
       tabla:tabla,
       operacion:"delete",
       campo:campo,
       valor:valor
+    },function(){
+      cacheDelete(tabla,valor,campo);
     });
+    if(fallo) return fallo;
 
     return {data:null,error:null,offline:true};
   }
@@ -1331,15 +1380,16 @@ async function remove(tabla,campo,valor){
 
   }catch(e){
     registrarResultadoRed(false,null,e);
-    cacheDelete(tabla,valor,campo);
-
-    colaAdd({
+    const fallo=guardarOperacionLocal({
       tabla:tabla,
       operacion:"delete",
       campo:campo,
       valor:valor,
       origen:"timeout"
+    },function(){
+      cacheDelete(tabla,valor,campo);
     });
+    if(fallo) return fallo;
 
     return {data:null,error:null,offline:true,degradada:true,mensaje:e.message || "Borrado pendiente por conexión débil"};
   }
