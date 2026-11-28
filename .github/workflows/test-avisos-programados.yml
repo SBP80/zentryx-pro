@@ -4,6 +4,8 @@ on:
     branches: [pruebas-registro-semanal-v3155]
     paths:
       - 'sql/pendientes/SQL_AVISOS_PROGRAMADOS_V1.sql'
+      - 'sql/pendientes/SQL_AVISOS_DOBLE_V2.sql'
+      - 'sql/pruebas/TEST_AVISOS_DOBLE_V2.sql'
       - 'sql/pendientes/SQL_SUSCRIPCIONES_AVISOS_V1.sql'
       - 'sql/pruebas/TEST_SUSCRIPCIONES_AVISOS_V1.sql'
       - 'sql/pruebas/TEST_AVISOS_PROGRAMADOS_V1.sql'
@@ -39,3 +41,4 @@ jobs:
         run: |
           psql -h 127.0.0.1 -p 5432 -U postgres -d zx_avisos_test -v ON_ERROR_STOP=1 -f sql/pruebas/TEST_AVISOS_PROGRAMADOS_V1.sql
           psql -h 127.0.0.1 -p 5432 -U postgres -d zx_avisos_test -v ON_ERROR_STOP=1 -f sql/pruebas/TEST_SUSCRIPCIONES_AVISOS_V1.sql
+          psql -h 127.0.0.1 -p 5432 -U postgres -d zx_avisos_test -v ON_ERROR_STOP=1 -f sql/pruebas/TEST_AVISOS_DOBLE_V2.sql
