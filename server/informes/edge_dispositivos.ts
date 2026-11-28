@@ -1,4 +1,4 @@
-// Zentryx PRO - Entrada de servidor para dispositivos V3.
+// Zentryx PRO - Entrada de servidor para dispositivos V4.
 // Publicación inicial: comprobación de conexión real, sin altas ni envíos.
 // Para autorizar un piloto habrá que revisar y publicar una versión posterior.
 import postgres from "npm:postgres@3.4.7";
@@ -7,7 +7,7 @@ import {crearServicioDispositivos,crearAlmacenDispositivos} from "./dispositivos
 import {crearApiDispositivos} from "./api_dispositivos.mjs";
 import {crearAlmacenClaves} from "./claves_vapid.mjs";
 
-const version="3";
+const version="4";
 const registroHabilitado=false;
 const nombre="zx-avisos-dispositivos";
 const proyecto="https://idtaamivqbiuxtjywuux.supabase.co";
@@ -71,7 +71,13 @@ Deno.serve(async(req:Request)=>{
  if(origin&&!origen)return json(403,{ok:false});
  if(accion==="preparar-claves"){
   // Operación de instalación idempotente, sin aceptar datos ni devolver claves.
-  if(!prepararClaves||origin||req.method!=="POST"||req.body!==null||!clavesPublicas().includes(req.headers.get("apikey")||""))return json(403,{ok:false});
+  if(!prepararClaves||origin||req.method!=="POST"||!clavesPublicas().includes(req.headers.get("apikey")||""))return json(403,{ok:false});
+  if(req.headers.get("content-length")&&!/^0+$/.test(req.headers.get("content-length")!))return json(403,{ok:false});
+  if(req.body){
+   const lector=req.body.getReader();
+   try{const x=await lector.read();if(!x.done){await lector.cancel();return json(403,{ok:false});}}
+   finally{lector.releaseLock();}
+  }
   try{const r=await claves?.preparar();return json(r?.lista?200:503,{ok:r?.lista===true,version});}catch(_){return json(503,{ok:false,version});}
  }
  if(req.method==="OPTIONS"){
