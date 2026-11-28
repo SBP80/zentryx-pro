@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {createServer} from "node:http";
 import {readFile} from "node:fs/promises";
 import {chromium,webkit} from "playwright";
+import {caso,identidad,servidorFicticio} from "./fichaje_offline_fixture.mjs";
 const motor=process.env.ZX_NAVEGADOR||"chromium";
 assert.ok(["chromium","webkit"].includes(motor));
 const raiz=new URL("../../",import.meta.url);
@@ -134,5 +135,70 @@ try{
  await nueva.reload({waitUntil:"load",timeout:30000});await preparar(nueva);
  g=(await lectura())[0];assert.equal(g.estado.cerrada,true);assert.equal(g.eventos.length,6);
  console.log("OK: seis movimientos persistidos en localStorage real tras cierre y recarga; servidor detenido; sin transporte remoto.");
+ // Recorrido de extremo a extremo con motor completo y cierre reales.
+ // Se conserva el servidor HTTP apagado; el transporte de negocio es FICTICIO,
+ // ejecutado en Node mediante una función del automatizador, sin Supabase.
+ const remoto=servidorFicticio();
+ await ctx.exposeFunction("__zxPruebaRemota",async(metodo,args)=>{
+  assert.ok(["buscarJornada","insertarJornada","buscarFichaje","insertarFichaje","leerCierre","aplicarCierre"].includes(metodo));
+  if(!remoto.estado.online)throw Error("Conexión ficticia interrumpida");
+  return (await remoto.transporte[metodo](...args))??null;
+ });
+ const modulos=["fichaje_offline_estado","fichaje_offline_cola","fichaje_sync_identidad","fichaje_offline_laboral","fichaje_offline_resumen","fichaje_offline_envio","fichaje_offline_cierre","fichaje_offline_motor"];
+ const textos=await Promise.all(modulos.map(async m=>[m,await readFile(new URL("src/core/"+m+".mjs",raiz),"utf8")]));
+ const reparador=await readFile(new URL("src/core/backend_queue_fix.js",raiz),"utf8");
+ const prepararMotor=async p=>{
+  await p.addScriptTag({content:`window.ZENTRYX={usuarioActual:()=>({id:"u-ficticio",empresa_id:"e-ficticia"})};window.sb=null;window.supabaseClient=null;\n`+backendTexto+"\n"+reparador});
+  await p.evaluate(async ({textos,identidad})=>{
+   const urls={};
+   for(const [m,source] of textos){
+    const t=source.replace(/"\.\/([a-z_]+)\.mjs"/g,(_,n)=>{if(!urls[n])throw Error("Dependencia ausente: "+n);return JSON.stringify(urls[n]);});
+    urls[m]=URL.createObjectURL(new Blob([t],{type:"text/javascript"}));
+   }
+   const {crearMotorFichajeLocal}=await import(urls.fichaje_offline_motor);
+   const {sincronizarCierreLocal}=await import(urls.fichaje_offline_cierre);
+   const {consultarJornadasLocales}=await import(urls.fichaje_offline_cola);
+   const b=window.ZENTRYX_BACKEND;
+   const sesion={id:identidad.usuario_id,empresa_id:identidad.empresa_id,session_id:"navegador-ficticio",usuario:"ficticio",nombre:"Prueba"};
+   let hora=null;
+   const motor=crearMotorFichajeLocal({backend:b,leerSesion:()=>sesion,validarSesion:()=>true,puedeFichar:()=>true,ahora:()=>hora,generarId:()=>crypto.randomUUID()});
+   const transporte=Object.fromEntries(["buscarJornada","insertarJornada","buscarFichaje","insertarFichaje","leerCierre","aplicarCierre"].map(m=>[m,(...args)=>window.__zxPruebaRemota(m,args)]));
+   window.__motorPrueba={
+    registrar({tipo,h,...extra}){hora="2026-11-28T"+h+"Z";return motor.registrar({tipo,...extra});},
+    estado:()=>motor.estado(),
+    grupos:()=>consultarJornadasLocales(b,identidad),
+    cerrar:()=>sincronizarCierreLocal(b,{transporte,obtenerIdentidad:()=>identidad,hayConexion:()=>true,zonaHoraria:"Europe/Madrid"})
+   };
+  },{textos,identidad});
+ };
+ const registrarMotor=(p,tipo,h,extra={})=>p.evaluate(x=>window.__motorPrueba.registrar(x),{tipo,h,...extra});
+ await prepararMotor(nueva);
+ assert.equal((await registrarMotor(nueva,"entrada","07:00:00",{contexto:caso().contexto,vehiculo:{id:"veh1",matricula:"TEST",km:100}})).estado,"dentro");
+ assert.equal((await registrarMotor(nueva,"inicio_descanso","09:00:00")).estado,"descanso");
+ await nueva.close();
+ const p2=await ctx.newPage();await p2.goto(origin+"/index.html?v=3686&t=45",{waitUntil:"load",timeout:30000});await prepararMotor(p2);
+ assert.equal((await p2.evaluate(()=>window.__motorPrueba.estado())).estado,"descanso");
+ for(const [tipo,h,esperado] of [["fin_descanso","09:15:00","dentro"],["inicio_comida","13:00:00","comida"],["fin_comida","14:00:00","dentro"],["salida","16:15:00","fuera"]]){
+  assert.equal((await registrarMotor(p2,tipo,h,tipo==="salida"?{vehiculo:{id:"veh1",matricula:"TEST",km:142}}:{})).estado,esperado);
+ }
+ const original=(await p2.evaluate(()=>window.__motorPrueba.grupos()))[0];
+ assert.equal(original.jornada.segundos_objetivo,25200);assert.equal(original.eventos.length,6);
+ remoto.estado.perderMovimiento="inicio_comida";
+ const intentar=p=>p.evaluate(async()=>{try{return await window.__motorPrueba.cerrar();}catch(e){return {ok:false,error:String(e.message||e)};}});
+ assert.equal((await intentar(p2)).ok,false);assert.equal(remoto.fichajes.size,4);assert.equal((await p2.evaluate(()=>window.__motorPrueba.estado())).pendientes,6);
+ await p2.reload({waitUntil:"load",timeout:30000});await prepararMotor(p2);
+ remoto.estado.online=true;remoto.estado.perderCierre=true;
+ assert.equal((await intentar(p2)).ok,false);assert.equal(remoto.fichajes.size,6);assert.equal(remoto.extras.size,1);assert.equal((await p2.evaluate(()=>window.__motorPrueba.estado())).pendientes,6);
+ await p2.close();
+ const p3=await ctx.newPage();await p3.goto(origin+"/index.html?v=3686&t=46",{waitUntil:"load",timeout:30000});await prepararMotor(p3);
+ remoto.estado.online=true;
+ const cierre=await intentar(p3);assert.equal(cierre.ok,true,JSON.stringify(cierre));assert.equal(cierre.confirmados,6);
+ assert.equal((await p3.evaluate(()=>window.__motorPrueba.estado())).pendientes,0);
+ const j=remoto.jornadas.get(original.jornada.operacion_id);
+ assert.equal(j.segundos_trabajados,28800);assert.equal(j.minutos_extra,60);assert.equal(j.km_entrada,100);assert.equal(j.km_salida,142);assert.equal(remoto.extras.get(j.id).importe,18);assert.equal(remoto.agenda.size,1);assert.equal(remoto.escrituras.length,7);
+ for(const ev of original.eventos)assert.equal(remoto.fichajes.get(ev.operacion_id).created_at,ev.created_at);
+ // Los seis registros de la prueba anterior, de otro usuario, siguen pendientes.
+ assert.equal(await p3.evaluate(()=>window.ZENTRYX_BACKEND.queue.pending().length),6);
+ console.log("OK: motor completo, contexto laboral, vehículo, pérdida de respuesta de movimiento y cierre, dos reinicios y confirmación sin duplicados; localStorage real y transporte ficticio.");
  await ctx.close();
 }finally{await browser.close();if(server.listening)await new Promise(r=>server.close(r));}
