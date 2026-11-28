@@ -1,23 +1,34 @@
 // ZENTRYX PRO - backend_queue_fix.js
+// V1005 - LECTURA ESTRICTA Y CONSERVACION DE FICHAJES COMPUESTOS
 // V1004 - NO REACTIVA OPERACIONES YA SINCRONIZADAS
 (function(){
 "use strict";
 
-const FIX_VERSION="1004";
+const FIX_VERSION="1005";
 const QUEUE_KEY="zentryx_backend_queue";
 let sincronizacionAutomaticaLanzada=false;
 
+function errorCola(){
+  const e=new Error("No se pudo verificar la cola local. No se realizará la reparación.");
+  e.codigo="ZX_QUEUE_STORAGE";return e;
+}
 function leerCola(){
   try{
-    const data=JSON.parse(localStorage.getItem(QUEUE_KEY)||"[]");
-    return Array.isArray(data)?data:[];
-  }catch(e){
-    return [];
-  }
+    const raw=localStorage.getItem(QUEUE_KEY);
+    if(raw===null)return [];
+    const data=JSON.parse(raw);
+    if(!Array.isArray(data))throw errorCola();
+    return data;
+  }catch(e){throw errorCola();}
 }
 
-function guardarCola(lista){
-  localStorage.setItem(QUEUE_KEY,JSON.stringify(Array.isArray(lista)?lista:[]));
+function guardarCola(original,lista){
+  try{
+    if(!Array.isArray(lista)||JSON.stringify(leerCola())!==JSON.stringify(original))throw errorCola();
+    if(JSON.stringify(original)===JSON.stringify(lista))return;
+    localStorage.setItem(QUEUE_KEY,JSON.stringify(lista));
+    if(JSON.stringify(leerCola())!==JSON.stringify(lista))throw errorCola();
+  }catch(e){throw errorCola();}
 }
 
 function texto(v){
@@ -91,7 +102,7 @@ function esErrorReparable(item){
 }
 
 function corregirOperacion(item,opciones){
-  if(!item || typeof item!=="object") return item;
+  if(!item || typeof item!=="object" || item.action==="fichaje_local_v1") return item;
 
   const copia={...item};
   copia.data=corregirDato(copia.table,copia.data);
@@ -121,7 +132,7 @@ function repararColaCompleta(){
     return despues;
   });
 
-  guardarCola(nueva);
+  guardarCola(original,nueva);
   emitirEstado();
 
   return {
@@ -134,6 +145,8 @@ function repararColaCompleta(){
 function claveOperacion(item){
   return [
     item.status||"pending",
+    item.user_id||"",
+    item.empresa_id||"",
     item.table||"",
     item.action||"",
     item.field||"id",
@@ -143,7 +156,8 @@ function claveOperacion(item){
 }
 
 function deduplicarCola(){
-  const lista=leerCola().map(corregirOperacion);
+  const original=leerCola();
+  const lista=original.map(item=>corregirOperacion(item));
   const vistas=new Set();
   const limpia=[];
   let duplicados=0;
@@ -151,6 +165,7 @@ function deduplicarCola(){
 
   lista.forEach(function(item){
     if(!item) return;
+    if(item.action==="fichaje_local_v1"){limpia.push(item);return;}
 
     if(item.status==="synced"){
       const fecha=Date.parse(item.synced_at||item.created_at||"");
@@ -170,7 +185,7 @@ function deduplicarCola(){
     limpia.push(item);
   });
 
-  guardarCola(limpia);
+  guardarCola(original,limpia);
   emitirEstado();
 
   return {
@@ -262,14 +277,16 @@ function instalar(){
       if(item && item.status==="error" && corregida && corregida.status==="pending") reactivadas++;
       return corregida;
     });
-    guardarCola(nueva);
+    guardarCola(antes,nueva);
     emitirEstado();
     return reactivadas;
   };
 
   if(syncOriginal){
     backend.sync=async function(){
-      repararColaCompleta();
+      try{repararColaCompleta();}catch(error){
+        return {ok:false,storage_error:true,error,synced:0};
+      }
       const resultado=await syncOriginal();
       emitirEstado();
       return resultado;
@@ -285,8 +302,10 @@ function instalar(){
     return {...reparada,...depurada};
   };
 
-  const inicial=repararColaCompleta();
-  console.log("Zentryx backend_queue_fix V"+FIX_VERSION+" cargado.",inicial);
+  try{
+    const inicial=repararColaCompleta();
+    console.log("Zentryx backend_queue_fix V"+FIX_VERSION+" cargado.",inicial);
+  }catch(error){console.warn("Zentryx: cola local no verificable; se conserva sin cambios.",error);}
 
   setTimeout(function(){sincronizarTrasReparar(backend)},1200);
   return true;

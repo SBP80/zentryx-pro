@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - BACKEND MANAGER
+// V3128 - PROTEGER COLA COMPUESTA Y NO DESCARTAR OPERACIONES NO CONFIRMADAS
 // V3127 - CONFIRMACION CONJUNTA DE UNA JORNADA LOCAL VERIFICADA
 // V3126 - RESERVA LOCAL DE FICHAJES EN COLA EXISTENTE SIN ENVIO LEGACY
 // V3125 - CONSERVAR ALTAS SIMULTÁNEAS Y CONFIRMAR RESULTADOS DE SINCRONIZACIÓN POR OPERACIÓN
@@ -9,7 +10,7 @@
 (function(){
 "use strict";
 
-const ZX_BACKEND_VERSION="3127";
+const ZX_BACKEND_VERSION="3128";
 const RUNTIME_KEY="__zentryx_backend_runtime";
 const MAX_SYNCED_QUEUE_ITEMS=100;
 const MAX_QUEUE_ATTEMPTS=8;
@@ -248,13 +249,10 @@ function queueGet(){
 
 function compactQueue(list){
   const source=Array.isArray(list) ? list : [];
-  const pending=source.filter(function(item){
-    return item && item.status==="pending";
-  });
-  const other=source.filter(function(item){
-    return item && item.status!=="pending";
-  }).slice(-MAX_SYNCED_QUEUE_ITEMS);
-  return pending.concat(other);
+  // Solo limitar el historial confirmado antiguo; nunca quitar errores ni fichajes compuestos.
+  const protegidos=source.filter(item=>item&&(item.status!=="synced"||item.action==="fichaje_local_v1"));
+  const historial=source.filter(item=>item&&item.status==="synced"&&item.action!=="fichaje_local_v1").slice(-MAX_SYNCED_QUEUE_ITEMS);
+  return protegidos.concat(historial);
 }
 
 function queueSet(list){
@@ -292,34 +290,36 @@ function queueDiagnostics(){
 }
 
 function queuePrune(){
-  const list=queueGet();
+  const list=queueReadStrict();
   const seen=new Set();
   const cleaned=[];
   let duplicates=0, removedSynced=0;
   list.forEach(function(item){
     if(!item) return;
+    if(item.action==="fichaje_local_v1"){cleaned.push(item);return;}
     if(item.status==="synced"){
       const t=Date.parse(item.synced_at||item.created_at||"");
       if(Number.isFinite(t) && Date.now()-t>7*86400000){ removedSynced++; return; }
     }
-    const key=[item.status||"pending",item.table||"",item.action||"",item.field||"id",String(item.value||""),JSON.stringify(item.data||null)].join("|");
+    const key=[item.status||"pending",item.user_id||"",item.empresa_id||"",item.table||"",item.action||"",item.field||"id",String(item.value||""),JSON.stringify(item.data||null)].join("|");
     if((item.status||"pending")==="pending" && seen.has(key)){ duplicates++; return; }
     seen.add(key);
     cleaned.push(item);
   });
-  queueSet(cleaned);
+  queueWriteMaintenance(list,cleaned);
   return {duplicates:duplicates,removed_synced:removedSynced,total:cleaned.length};
 }
 
 function queueRetryErrors(){
-  const list=queueGet();
+  const original=queueReadStrict();
+  const list=JSON.parse(JSON.stringify(original));
   let changed=0;
   list.forEach(function(item){
-    if(item && item.status==="error"){
+    if(item && item.status==="error" && item.action!=="fichaje_local_v1"){
       item.status="pending"; item.attempts=0; item.error=""; delete item.failed_at; changed++;
     }
   });
-  queueSet(list);
+  queueWriteMaintenance(original,list);
   notify();
   return changed;
 }
@@ -339,6 +339,12 @@ function queueReadStrict(){
     if(!Array.isArray(list)) throw queueStorageError();
     return list;
   }catch(e){throw queueStorageError();}
+}
+
+function queueWriteMaintenance(original,nueva){
+  if(JSON.stringify(queueReadStrict())!==JSON.stringify(original))throw queueStorageError();
+  if(JSON.stringify(original)===JSON.stringify(nueva))return;
+  if(!writeJSON(QUEUE_KEY,nueva)||JSON.stringify(queueReadStrict())!==JSON.stringify(nueva))throw queueStorageError();
 }
 
 function queueAdd(op){
