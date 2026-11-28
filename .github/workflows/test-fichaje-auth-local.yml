@@ -6,6 +6,7 @@ on:
       - 'server/fichaje/**'
       - 'server/informes/identidad.mjs'
       - 'tests/informes/fichaje_auth*'
+      - 'tests/informes/auditoria_permisos.*'
       - '.github/workflows/test-fichaje-auth-local.yml'
 permissions:
   contents: read

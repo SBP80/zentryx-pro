@@ -10,6 +10,7 @@ import {conHttpLocal} from "./fichaje_http_local.mjs";
 import {crearApiContinuacionFichaje} from "../../server/fichaje/api_continuacion.mjs";
 import {crearTransporteContinuacionHttp} from "../../src/core/fichaje_continuacion_http.mjs";
 import {entorno} from "./fichaje_offline_fixture.mjs";
+import {verificarAuditoriaPermisos} from "./auditoria_permisos.mjs";
 import {crearControladorFichajeOffline} from "../../src/core/fichaje_offline_controlador.mjs";
 import {crearCierreContinuacionFichaje} from "../../server/fichaje/cerrar_continuacion.mjs";
 import {crearInsercionContinuacionFichaje} from "../../server/fichaje/insertar_continuacion.mjs";
@@ -51,6 +52,7 @@ try{
  // Reutilizar el candidato existente únicamente en Supabase desechable de CI.
  await propietario.query(await readFile(new URL("../../sql/pendientes/SQL_FICHAJE_ID_OPERACION_V1.sql",import.meta.url),"utf8"));
  await propietario.query(await readFile(new URL("../../sql/pruebas/SQL_FICHAJE_SESION_PRIVADA_V1.sql",import.meta.url),"utf8"));
+ await verificarAuditoriaPermisos(propietario);
  const altaPublica=await pedir("/auth/v1/signup",{method:"POST",body:{email:"alta-no-permitida@example.invalid",password}});assert.equal(altaPublica.ok,false,"Alta pública debe permanecer desactivada");
  await lector.query("set role zx_fichaje_prueba");
  assert.equal((await lector.query("select current_user as rol")).rows[0].rol,"zx_fichaje_prueba");
