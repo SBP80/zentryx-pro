@@ -1,7 +1,7 @@
 name: Pruebas aisladas de navegación de avisos
 on:
   push:
-    branches: [pruebas-conjunto-v3688-r6, pruebas-sesion-pestanas-v3159]
+    branches: [pruebas-conjunto-v3688-r6, pruebas-sesion-pestanas-v3159, pruebas-cola-directa-v3133]
 permissions:
   contents: read
 jobs:

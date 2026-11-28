@@ -1,9 +1,9 @@
-// V1002. Prueba aislada del código REAL del backend V3132.
+// V1003. Prueba aislada del código REAL del backend V3133.
 // No utiliza fetch, Supabase, cookies ni credenciales. Nunca borra colas previas.
 (function(){
 "use strict";
-const $=id=>document.getElementById(id),tabla="zx_prueba_identidad_v3132",marca="zx-cola-identidad-v1002";
-const Q="zentryx_backend_queue",R="zx_prueba_identidad_resultado_v1002";
+const $=id=>document.getElementById(id),tabla="zx_prueba_identidad_v3133",marca="zx-cola-identidad-v1003";
+const Q="zentryx_backend_queue",R="zx_prueba_identidad_resultado_v1003";
 const b=window.ZENTRYX_BACKEND;
 const estado={id:"trabajador-a",empresa_id:"empresa-ficticia",session_id:"sesion-a",valida:true};
 const llamadas=[],respuestas=[],pasos=[];
@@ -32,12 +32,12 @@ try{
 $("probar").addEventListener("click",async()=>{
  const boton=$("probar");boton.disabled=true;mostrar("","Comprobando…","Usando solo registros ficticios.");
  try{
-  exigir(b.version==="3132","Versión correcta del backend");
+  exigir(b.version==="3133","Versión correcta del backend");
   if(lista().length)throw Error("Ya existen registros locales");
   if(!navigator.onLine)throw Error("Activa la conexión del teléfono para simular los envíos");
   agregar("a1");agregar("a2");
   cambiar("trabajador-b","sesion-b");agregar("b1");
-  const historico={...propia("a1"),id:"historico-v1002",user_id:"",user:"",data:{id:"historico",prueba:marca}};
+  const historico={...propia("a1"),id:"historico-v1003",user_id:"",user:"",data:{id:"historico",prueba:marca}};
   localStorage.setItem(Q,JSON.stringify([...lista(),historico]));
   contadores(lista());
   const envioB=b.sync();exigir(llamadas.length===1&&llamadas[0].id==="b1","B solo envía su propio registro");respuestas.shift()({error:null});

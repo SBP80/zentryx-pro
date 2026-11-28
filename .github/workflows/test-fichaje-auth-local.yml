@@ -1,8 +1,10 @@
 name: Fichaje - Auth y permisos Supabase local
 on:
   push:
-    branches: [pruebas-apertura-offline-v3680]
+    branches: [pruebas-apertura-offline-v3680, pruebas-cola-directa-v3133]
     paths:
+      - 'src/core/backend.js'
+      - 'tests/informes/fichaje_offline_fixture.mjs'
       - 'server/fichaje/**'
       - 'server/informes/identidad.mjs'
       - 'tests/informes/fichaje_auth*'

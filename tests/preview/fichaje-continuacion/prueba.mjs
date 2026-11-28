@@ -1,3 +1,4 @@
+// V1002 - sesión ficticia explícita para el nuevo gestor.
 // V1001 - pantalla de prueba de una jornada mixta. Sin Supabase, sin credenciales reales.
 import {crearControladorFichajeOffline} from "./src/core/fichaje_offline_controlador.mjs";
 import {consultarContinuacionLocal} from "./src/core/fichaje_continuacion_cola.mjs";
@@ -41,5 +42,5 @@ function pintar(){
 }
 $("enviar").onclick=async()=>{ocupado=true;pintar();try{const r=await c.sincronizar();$("mensaje").textContent=r.ok?"Confirmados "+r.confirmados+" movimientos de prueba.":"Jornada aún abierta.";}catch(e){$("mensaje").textContent=e.message;}finally{ocupado=false;pintar();}};
 for(const e of ["online","offline","pageshow"])window.addEventListener(e,pintar);
-(async()=>{try{if(navigator.onLine)await navigator.serviceWorker.register("sw-prueba.js");const reg=await navigator.serviceWorker.ready;preparada=!!reg.active&&(await (await caches.open("zx-prueba-continuacion-v1")).keys()).length===18;pintar();}catch(e){$("mensaje").textContent="No se pudo preparar la prueba: "+e.message;}})();
+(async()=>{try{if(navigator.onLine)await navigator.serviceWorker.register("sw-prueba.js");const reg=await navigator.serviceWorker.ready;preparada=!!reg.active&&(await (await caches.open("zx-prueba-continuacion-v2")).keys()).length===18;pintar();}catch(e){$("mensaje").textContent="No se pudo preparar la prueba: "+e.message;}})();
 pintar();

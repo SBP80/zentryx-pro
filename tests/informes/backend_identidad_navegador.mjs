@@ -28,5 +28,5 @@ try{
  await q.reload();assert.equal(await q.locator("#estado").textContent(),"Datos previos conservados");assert.equal(await q.locator("#probar").isDisabled(),true);
  assert.equal(await q.evaluate(()=>JSON.parse(localStorage.getItem("zentryx_backend_queue"))[0].id),"previo");
  await otro.close();await ctx.close();
- console.log("OK: V3132 en navegador real, cambio de trabajador, sesión inválida, recuperación, histórico intacto, recarga y protección de datos previos.");
+ console.log("OK: V3133 en navegador real, cambio de trabajador, sesión inválida, recuperación, histórico intacto, recarga y protección de datos previos.");
 }finally{await browser.close();await new Promise(r=>server.close(r));}
