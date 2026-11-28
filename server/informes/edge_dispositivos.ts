@@ -1,5 +1,5 @@
-// Zentryx PRO - Entrada de servidor para dispositivos V4.
-// Publicación inicial: comprobación de conexión real, sin altas ni envíos.
+// Zentryx PRO - Entrada de servidor para dispositivos V5.
+// Claves preparadas en Vault. Comprobación de conexión real, sin altas ni envíos.
 // Para autorizar un piloto habrá que revisar y publicar una versión posterior.
 import postgres from "npm:postgres@3.4.7";
 import {crearIdentidadInformes,crearLecturasIdentidad} from "./identidad.mjs";
@@ -7,15 +7,14 @@ import {crearServicioDispositivos,crearAlmacenDispositivos} from "./dispositivos
 import {crearApiDispositivos} from "./api_dispositivos.mjs";
 import {crearAlmacenClaves} from "./claves_vapid.mjs";
 
-const version="4";
+const version="5";
 const registroHabilitado=false;
 const nombre="zx-avisos-dispositivos";
 const proyecto="https://idtaamivqbiuxtjywuux.supabase.co";
 const raiz="/functions/v1/"+nombre;
-const rutaPermitida=new RegExp("^"+raiz+"/(configuracion|registrar|revocar|estado|preparar-claves)$");
+const rutaPermitida=new RegExp("^"+raiz+"/(configuracion|registrar|revocar|estado)$");
 const origenConfigurado=Deno.env.get("ZX_AVISOS_ORIGEN")||"https://sbp80.github.io";
 const piloto=Deno.env.get("ZX_AVISOS_PILOTO_AUTH_ID")||"";
-const prepararClaves=true; // Solo durante la instalación inicial.
 function origenValido(v:string){
  try{return new URL(v).origin===v&&new URL(v).protocol==="https:";}catch(_){return false;}
 }
@@ -69,17 +68,6 @@ Deno.serve(async(req:Request)=>{
  const origin=req.headers.get("origin");
  const origen=origenValido(origenConfigurado)&&origin===origenConfigurado?origenConfigurado:undefined;
  if(origin&&!origen)return json(403,{ok:false});
- if(accion==="preparar-claves"){
-  // Operación de instalación idempotente, sin aceptar datos ni devolver claves.
-  if(!prepararClaves||origin||req.method!=="POST"||!clavesPublicas().includes(req.headers.get("apikey")||""))return json(403,{ok:false});
-  if(req.headers.get("content-length")&&!/^0+$/.test(req.headers.get("content-length")!))return json(403,{ok:false});
-  if(req.body){
-   const lector=req.body.getReader();
-   try{const x=await lector.read();if(!x.done){await lector.cancel();return json(403,{ok:false});}}
-   finally{lector.releaseLock();}
-  }
-  try{const r=await claves?.preparar();return json(r?.lista?200:503,{ok:r?.lista===true,version});}catch(_){return json(503,{ok:false,version});}
- }
  if(req.method==="OPTIONS"){
   if(!origen)return json(403,{ok:false});
   const metodo=accion==="estado"||accion==="configuracion"?"GET":"POST";
