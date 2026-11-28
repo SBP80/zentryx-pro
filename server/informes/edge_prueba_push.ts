@@ -1,4 +1,4 @@
-// Prueba única de Web Push V1. Exclusivamente una orden GitHub OIDC autorizada.
+// Prueba única de Web Push V2: diagnóstico de respuesta Apple. Exclusivamente una orden GitHub OIDC autorizada.
 // Sin endpoint, destinatario, texto ni claves aportados por el cliente.
 import postgres from "npm:postgres@3.4.7";
 import webpush from "npm:web-push@3.6.7";
@@ -10,7 +10,7 @@ const audiencia="zentryx-pro-prueba-push-v1";
 const ref="refs/heads/pruebas-registro-semanal-v3155";
 const workflow="SBP80/zentryx-pro/.github/workflows/prueba-push-real.yml@"+ref;
 const jwks=createRemoteJWKSet(new URL(issuer+"/.well-known/jwks"),{timeoutDuration:7000});
-const nombre="zx_avisos_prueba_envio_v1";
+const nombre="zx_avisos_prueba_envio_v2";
 const dbUrl=Deno.env.get("SUPABASE_DB_URL");
 const db=dbUrl?postgres(dbUrl,{prepare:false,max:1,connect_timeout:5,idle_timeout:10,connection:{statement_timeout:5000}}):null;
 function salida(status:number,body:object){return new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});}
@@ -60,14 +60,31 @@ Deno.serve(async(req:Request)=>{
   });
   if(!reserva)return salida(409,{ok:false,estado:"orden_no_autorizada_o_consumida"});
   reservado=true;etapa="envio";
-  let http=0;
+  let http=0,motivo="sin_respuesta";
   try{
    const r=await fetch(envio.endpoint,{method:"POST",headers:envio.headers,body:envio.body,redirect:"error",signal:AbortSignal.timeout(15000)});
-   http=r.status;await r.body?.cancel();
+   http=r.status;
+   // Registrar solamente códigos documentados, nunca el cuerpo completo ni sus datos.
+   motivo="sin_detalle";
+   if(http===201||http===202){motivo="aceptada";await r.body?.cancel();}
+   else {
+    const permitidos=new Set(["BadTtl","BadUrgency","BadWebPushRequest","BadWebPushTopic","VapidPkHashMismatch","IdleTimeout","BadAuthorizationHeader","BadJwtToken","BadVapidPublicKey","BadPath","MethodNotAllowed","PayloadTooLarge","TooManyRequests","InternalServerError","ServiceUnavailable","Shutdown"]);
+    try{
+     const lector=r.body?.getReader();
+     if(lector){
+      const partes=[];let total=0;
+      try{
+       for(;;){const x=await lector.read();if(x.done)break;total+=x.value.length;if(total>4096){await lector.cancel();throw Error("limite");}partes.push(x.value);}
+       const b=new Uint8Array(total);let n=0;for(const x of partes){b.set(x,n);n+=x.length;}
+       const j=JSON.parse(new TextDecoder().decode(b));if(permitidos.has(j?.reason))motivo=j.reason;
+      }finally{lector.releaseLock();}
+     }
+    }catch(_){}
+   }
   }catch(_){}
   const estado=[201,202].includes(http)?"aceptada":http?"rechazada":"incierta";
   etapa="resultado";
-  await db.unsafe("select vault.update_secret($1::uuid,null,null,$2)",[reserva,estado+":"+http]);
-  return salida(estado==="aceptada"?200:502,{ok:estado==="aceptada",estado,http});
+  await db.unsafe("select vault.update_secret($1::uuid,null,null,$2)",[reserva,estado+":"+http+":"+motivo]);
+  return salida(estado==="aceptada"?200:502,{ok:estado==="aceptada",estado,http,motivo});
  }catch(_){console.warn("ZX prueba push: "+etapa);return salida(503,{ok:false,estado:reservado?"incierta":"sin_envio",etapa});}
 });
