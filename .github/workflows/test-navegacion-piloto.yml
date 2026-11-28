@@ -41,6 +41,7 @@ jobs:
       - run: node tests/informes/backend_identidad_navegador.mjs
       - run: node tests/informes/sesion_pestanas_navegador.mjs
       - run: node tests/informes/lectura_cacheada_navegador.mjs
+      - run: node tests/informes/lectura_protegida_navegador.mjs
   postgres_operaciones:
     runs-on: ubuntu-24.04
     timeout-minutes: 5

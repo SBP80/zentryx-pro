@@ -1,16 +1,18 @@
+// V1002 - Cierre explícito irreversible: no recuperar datos al restaurar la pantalla.
 // V1001 - Lectura confidencial con copia exclusivamente en memoria del documento.
 // No lee ni escribe localStorage, IndexedDB, Cache Storage ni colas.
 // Después de recargar, cerrar o cambiar la autorización, exige lectura remota nueva.
 // No sustituye a la autorización del servidor. Una revocación remota desconocida
 // durante la desconexión solo puede limitarse con el plazo de autorización.
 import {crearLecturaCacheada} from "./lectura_cacheada.mjs";
-export const ZX_VERSION="1001";
+export const ZX_VERSION="1002";
 export function crearLecturaProtegida({tabla,consulta,tablasPermitidas,obtenerAutorizacion,consultarRemoto,hayConexion,ahora=()=>Date.now(),ttlMs}={}){
  if(typeof obtenerAutorizacion!=="function"||typeof ahora!=="function")throw Error("Autorización no configurada");
  const memoria=new Map();
- let anterior=null;
+ let anterior=null,cerrada=false;
  const cadena=x=>typeof x==="string"&&x.length>0&&x.length<=256&&x.trim()===x;
  function autorizacion(){
+  if(cerrada)return null;
   let a=null,clave=null;
   try{
    const r=obtenerAutorizacion(),t=ahora();
@@ -30,5 +32,8 @@ export function crearLecturaProtegida({tabla,consulta,tablasPermitidas,obtenerAu
   removeItem:k=>memoria.delete(k)
  };
  const lectura=crearLecturaCacheada({tabla,consulta,tablasPermitidas,storage,obtenerAutorizacion:autorizacion,consultarRemoto,hayConexion,ahora,ttlMs});
- return Object.freeze({leer:lectura.leer});
+ // La pantalla debe llamar a cerrar() al salir, cerrar sesión o recibir pagehide.
+ // Una restauración desde BFCache debe crear otra instancia y consultar online.
+ function cerrar(){cerrada=true;anterior=null;memoria.clear();}
+ return Object.freeze({leer:lectura.leer,cerrar});
 }

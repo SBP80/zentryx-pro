@@ -9,8 +9,8 @@ function entorno(){
  storage:{getItem(){e.almacenamientos++;throw Error("bloqueado");},setItem(){e.almacenamientos++;throw Error("bloqueado");},removeItem(){e.almacenamientos++;throw Error("bloqueado");}}};
  e.crear=()=>crearLecturaProtegida(e.config);e.c=e.crear();return e;
 }
-test("lectura protegida V1001: online y offline en el mismo documento sin tocar almacenamiento persistente",async()=>{
- const e=entorno();assert.equal(ZX_VERSION,"1001");assert.equal((await e.c.leer()).source,"backend");e.red=false;
+test("lectura protegida V1002: online y offline en el mismo documento sin tocar almacenamiento persistente",async()=>{
+ const e=entorno();assert.equal(ZX_VERSION,"1002");assert.equal((await e.c.leer()).source,"backend");e.red=false;
  assert.deepEqual((await e.c.leer()).data,[fila]);assert.equal(e.almacenamientos,0);
 });
 test("reiniciar sin red nunca recupera una copia anterior aunque el almacenamiento esté bloqueado",async()=>{
@@ -41,4 +41,19 @@ test("una respuesta vacía remota sustituye la memoria anterior",async()=>{
 });
 test("otra instancia no puede leer la copia de la primera incluso con la misma autorización",async()=>{
  const e=entorno();await e.c.leer();e.red=false;assert.equal((await e.crear().leer()).estado,"sin_copia");assert.equal((await e.c.leer()).source,"cache");
+});
+
+test("cerrar es irreversible aun si la autorización continúa siendo válida",async()=>{
+ const e=entorno();await e.c.leer();e.c.cerrar();e.c.cerrar();
+ assert.equal((await e.c.leer()).estado,"sin_autorizacion");assert.equal(e.llamadas,1);
+ e.red=false;assert.equal((await e.crear().leer()).estado,"sin_copia");
+});
+test("cerrar durante una lectura impide entregar o recuperar su respuesta tardía",async()=>{
+ const e=entorno();let resolver;e.config.consultarRemoto=()=>new Promise(r=>resolver=r);
+ const c=e.crear(),p=c.leer();await Promise.resolve();c.cerrar();resolver({estado:"ok",data:[fila]});
+ assert.equal((await p).estado,"sin_autorizacion");assert.equal((await c.leer()).estado,"sin_autorizacion");
+ e.red=false;assert.equal((await e.crear().leer()).estado,"sin_copia");
+});
+test("cerrar antes de iniciar la petición no llega a llamar al transporte",async()=>{
+ const e=entorno(),p=e.c.leer();e.c.cerrar();assert.equal((await p).estado,"sin_autorizacion");assert.equal(e.llamadas,0);
 });
