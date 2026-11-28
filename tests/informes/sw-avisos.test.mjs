@@ -52,3 +52,21 @@ test("09 no intercepta red, no toca caché ni sesión",()=>{
 test("10 el aviso de prueba se distingue de los reales",async()=>{
  const e=entorno();await e.push({tipo:"prueba",id:"prueba-1"});assert.match(e.notificaciones[0].options.body,/prueba/);
 });
+
+test("11 cada fichaje muestra su texto exacto y los dos avisos tienen tags distintos",async()=>{
+ const e=entorno();
+ for(const [tipo,texto] of [["entrada","Recuerda fichar la entrada."],["inicio_comida","Recuerda fichar el inicio de comida."],["fin_comida","Recuerda fichar el fin de comida."],["salida","Recuerda fichar la salida."]]){
+  await e.push({tipo,id:tipo+"-1"});
+  await e.push({tipo,id:tipo+"-2"});
+  const [a,b]=e.notificaciones.slice(-2);
+  assert.equal(a.options.body,texto);assert.equal(b.options.body,texto);
+  assert.equal(a.title,"Zentryx PRO");assert.equal(b.title,"Zentryx PRO");
+  assert.notEqual(a.options.tag,b.options.tag);assert.equal(a.options.data.tipo,tipo);assert.equal(b.options.data.tipo,tipo);
+ }
+ assert.equal(new Set(e.notificaciones.map(n=>n.options.tag)).size,8);
+});
+test("12 al tocar cada recordatorio con la aplicación cerrada se usa el acceso normal",async()=>{
+ const e=entorno();
+ for(const tipo of ["entrada","inicio_comida","fin_comida","salida"])await e.click({tipo,url:"https://otro.invalid"});
+ assert.deepEqual(e.abiertas,Array(4).fill(scope+"index.html"));
+});

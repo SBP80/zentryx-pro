@@ -63,3 +63,10 @@ No activar avisos ni vincular cuentas reales sin comprobar la autorización y lo
 - Horario personal verificado: 08:00–17:00, comida 14:00–15:00, 480 min de lunes a viernes, 0 sábado y domingo. No modificado.
 - Envío Vault sigue en modo desactivado; no existe tarea cron de envío. Diez ejecuciones de simulación correctas, ninguna fallida, a las 09:23 Madrid. Cero reservas. Pendiente comprobar la parada automática del simulador antes de activar piloto.
 - Producción V3677, Fichaje V3168, sin cambios.
+
+## Cierre de la simulación y revisión del receptor — 28/11/2026
+
+- Simulador: 11 ejecuciones correctas (10 llamadas de simulación y un ciclo final de parada), 0 fallos; tarea jobid 1 inactiva a las 09:24 Madrid.
+- Activación del piloto no realizada: operación bloqueada por controles de seguridad de la herramienta. Consulta posterior confirmó cero tareas activas, cero empresas habilitadas y cero reservas. No intentar eludir el bloqueo.
+- Producción app/index V3677, Fichaje V3168, receptor `sw-avisos.js` V1. Receptor idéntico en main y Desarrollo. Se revisan cuatro textos de fichaje, tags independientes y acceso normal al tocar la notificación.
+- Limitación: si la aplicación está abierta en otro módulo, el receptor V1 enfoca la ventana existente sin garantizar la navegación a Fichaje. Pendiente tratar en un cambio separado y probar en iPhone. No se ha modificado el receptor ni la aplicación de Producción.
