@@ -2,6 +2,9 @@
 -- No ejecutar contra el proyecto remoto; no es una migración de Producción.
 BEGIN;
 CREATE ROLE zx_fichaje_prueba NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT;
+-- PostgreSQL 17: el creador puede administrar el rol, pero necesita SET explícito.
+-- Solo el administrador de la base desechable puede asumir el rol lector de prueba.
+GRANT zx_fichaje_prueba TO postgres WITH SET TRUE;
 CREATE TABLE public.usuarios(id uuid PRIMARY KEY,empresa_id text NOT NULL,activo boolean NOT NULL,estado text NOT NULL,rol text NOT NULL,permisos jsonb);
 CREATE TABLE public.config_empresa(empresa_id text PRIMARY KEY,modulos jsonb NOT NULL);
 CREATE TABLE public.jornadas(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,usuario_id text NOT NULL,estado text NOT NULL);
