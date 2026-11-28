@@ -1,5 +1,4 @@
-// V1001 - Auditoría de instantes y cálculo laboral, sin datos reales.
-// TODO = defecto reproducido pendiente; no se cuenta como prueba superada.
+// V1002 - Pruebas obligatorias de instantes y cálculo laboral, sin datos reales.
 import test from "node:test";
 import assert from "node:assert/strict";
 import {prepararMovimiento,reconstruirEstado} from "../../src/core/fichaje_offline_estado.mjs";
@@ -30,22 +29,33 @@ test("un reintento con la misma hora expresada en otra zona conserva el movimien
  const a=evento("entrada",2,"2026-11-28T08:00:00.000123+01:00");
  const r=preparar([a],{...a,created_at:"2026-11-28T07:00:00.000123Z"});assert.equal(r.repetido,true);assert.equal(r.evento,a);
 });
-test("pendiente: fecha de calendario inexistente no se normaliza automáticamente",{todo:"Estado V1002 acepta 30 de febrero mediante Date.parse"},()=>{
+test("regresión: fecha de calendario inexistente no se normaliza automáticamente",()=>{
  const a=evento("entrada",2,"2026-02-30T08:00:00Z");
  assert.throws(()=>preparar([],a),{codigo:"ZX_FECHA_INVALIDA"});
 });
-test("pendiente: fecha sin zona horaria no depende del navegador",{todo:"Estado V1002 acepta fecha local sin desplazamiento"},()=>{
+test("regresión: fecha sin zona horaria no depende del navegador",()=>{
  assert.throws(()=>preparar([],evento("entrada",2,"2026-11-28T08:00:00")),{codigo:"ZX_FECHA_INVALIDA"});
 });
-test("pendiente: reintento que difiere en un microsegundo no es idéntico",{todo:"Estado V1002 compara milisegundos"},()=>{
+test("regresión: reintento que difiere en un microsegundo no es idéntico",()=>{
  const a=evento("entrada",2,"2026-11-28T07:00:00.000123Z");
  assert.throws(()=>preparar([a],{...a,created_at:"2026-11-28T07:00:00.000124Z"}),{codigo:"ZX_CONFLICTO_OPERACION"});
 });
-test("pendiente: retroceso dentro del mismo milisegundo no se guarda",{todo:"Estado V1002 compara milisegundos"},()=>{
+test("regresión: retroceso dentro del mismo milisegundo no se guarda",()=>{
  const a=evento("entrada",2,"2026-11-28T07:00:00.000999Z"),b=evento("salida",3,"2026-11-28T07:00:00.000001Z");
  assert.throws(()=>preparar([a],b),{codigo:"ZX_RELOJ_INVALIDO"});
 });
-test("pendiente: historial con retroceso inferior al milisegundo se rechaza al reconstruir",{todo:"Estado V1002 compara milisegundos"},()=>{
+test("regresión: historial con retroceso inferior al milisegundo se rechaza al reconstruir",()=>{
  const a=evento("entrada",2,"2026-11-28T07:00:00.000999Z"),b=evento("salida",3,"2026-11-28T07:00:00.000001Z");
  assert.throws(()=>reconstruirEstado([a,b],U,J),{codigo:"ZX_HISTORIAL_INVALIDO"});
+});
+
+test("calendario gregoriano: año bisiesto válido y fechas imposibles rechazadas",()=>{
+ assert.equal(preparar([],evento("entrada",2,"2024-02-29T08:00:00Z")).estado,"dentro");
+ for(const fecha of ["2026-02-29T08:00:00Z","1900-02-29T08:00:00Z","2026-04-31T08:00:00Z","2026-11-28T24:00:00Z","2026-11-28T08:00:60Z","2026-11-28T08:00:00+25:00","2026-11-28T08:00:00.1234567Z"])
+  assert.throws(()=>preparar([],evento("entrada",2,fecha)),{codigo:"ZX_FECHA_INVALIDA"});
+ assert.equal(preparar([],evento("entrada",2,"2000-02-29T08:00:00Z")).estado,"dentro");
+});
+test("el resultado público conserva los milisegundos y el instante original de cada movimiento",()=>{
+ const a=evento("entrada",2,"2026-11-28T07:00:00.000123Z"),b=evento("salida",3,"2026-11-28T07:00:00.000124Z");
+ assert.deepEqual(preparar([a],b).evento,b);assert.equal(reconstruirEstado([a,b],U,J).ultimo,Date.parse(b.created_at));
 });

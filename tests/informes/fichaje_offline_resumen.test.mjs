@@ -59,5 +59,6 @@ test("la entrada debe coincidir incluso por debajo del milisegundo",()=>{
 test("un movimiento anterior en el mismo milisegundo no produce un cálculo válido",()=>{
  const g=grupo(0);g.eventos=[evento("entrada",2,"07:00:00.000999"),evento("salida",3,"07:00:00.000000")];
  g.jornada.entrada=g.eventos[0].created_at;
- assert.throws(()=>resumenJornadaLocal(g),{codigo:"ZX_RELOJ_INVALIDO"});
+ // V1003 rechaza antes, al reconstruir el historial, sin llegar al cálculo.
+ assert.throws(()=>resumenJornadaLocal(g),{codigo:"ZX_HISTORIAL_INVALIDO"});
 });
