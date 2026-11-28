@@ -30,3 +30,27 @@ jobs:
       - run: npm install --no-save --no-package-lock --ignore-scripts playwright@1.57.0
       - run: npx playwright install --with-deps ${{ matrix.motor }}
       - run: node tests/informes/offline_navegador.mjs
+  postgres_operaciones:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: zx_prueba
+          POSTGRES_PASSWORD: zx_prueba_local
+          POSTGRES_DB: zx_prueba
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U zx_prueba -d zx_prueba"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: psql -h 127.0.0.1 -U zx_prueba -d zx_prueba -v ON_ERROR_STOP=1 -f tests/informes/fichaje_id_operacion.sql
+        env:
+          PGPASSWORD: zx_prueba_local
