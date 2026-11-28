@@ -26,7 +26,8 @@ jwt_issuer = "https://zx-fichaje-prueba.invalid/auth/v1"
 enable_signup = false
 enable_anonymous_sign_ins = false
 [auth.email]
-enable_signup = false
+# CLI v3.4: enabled controla el proveedor, auth.enable_signup el alta pública.
+enabled = true
 enable_confirmations = false
 [edge_runtime]
 enabled = false

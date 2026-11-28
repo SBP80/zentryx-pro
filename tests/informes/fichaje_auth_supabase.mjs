@@ -26,7 +26,7 @@ async function pedir(path,{method="GET",key=anon,jwt=null,body}={}){
  let data=null;try{data=await r.json();}catch(_){}
  return {ok:r.ok,status:r.status,data};
 }
-function bien(r,etapa){assert.ok(r.ok,etapa+" HTTP "+r.status);return r.data;}
+function bien(r,etapa){const c=r.data?.error_code||r.data?.code||"";assert.ok(r.ok,etapa+" HTTP "+r.status+(/^[a-z0-9_]+$/i.test(String(c))?" ["+c+"]":""));return r.data;}
 async function alta(email,m){
  return bien(await pedir("/auth/v1/admin/users",{method:"POST",key:admin,body:{email,password,email_confirm:true,app_metadata:m}}),"alta local");
 }
@@ -40,6 +40,7 @@ try{
  await propietario.connect();await lector.connect();
  assert.equal((await propietario.query("select current_database() as db")).rows[0].db,"postgres");
  await propietario.query(await readFile(new URL("./fichaje_auth_fixture.sql",import.meta.url),"utf8"));
+ const altaPublica=await pedir("/auth/v1/signup",{method:"POST",body:{email:"alta-no-permitida@example.invalid",password}});assert.equal(altaPublica.ok,false,"Alta pública debe permanecer desactivada");
  await lector.query("set role zx_fichaje_prueba");
  const lecturas=crearLecturasIdentidad(lector),autorizarFichaje=crearAutorizacionFichaje(lector);
  const auth={async getUser(jwt){const r=await pedir("/auth/v1/user",{jwt});return {data:{user:r.ok?r.data:null},error:r.ok?null:new Error("Auth rechazó token")};}};
