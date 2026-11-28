@@ -44,17 +44,17 @@ test("pendiente: consulta arbitraria no evaluable no debe devolver filas ajenas"
 test("pendiente: caché escrita por A no puede leerse desde B",{todo:"Backend V3131 usa clave por tabla"},()=>{
  const e=entorno();e.b.cache.set("clientes",[{id:"privado-a"}]);e.cambiar();assert.equal(e.b.cache.get("clientes").length,0);
 });
-test("pendiente: permiso remoto denegado no debe entregar datos de caché",{todo:"Backend V3131 devuelve caché aun con error de autorización"},async()=>{
+test("permiso remoto denegado no debe entregar datos de caché",async()=>{
  const remoto={from(){return {select(){return Promise.resolve({error:{code:"42501",message:"permission denied"}});}}}};
  const e=entorno({online:true,remoto});const r=await e.b.get("clientes");assert.equal(r.error?.code,"42501");assert.equal(ids(r).length,0);
 });
-test("pendiente: respuesta de lectura iniciada por A no se entrega a B",{todo:"Backend V3131 no comprueba identidad después de esperar"},async()=>{
+test("respuesta de lectura iniciada por A no se entrega a B",async()=>{
  const remoto=diferido("select"),e=entorno({online:true,remoto});
  const p=e.b.get("clientes");assert.equal(remoto.peticiones.length,1);e.cambiar();
  remoto.respuestas[0].ok({data:[{id:"privado-a"}],error:null});const r=await p;
  assert.ok(r.error||!ids(r).includes("privado-a"));assert.ok(!e.b.cache.get("clientes").some(x=>x.id==="privado-a"));
 });
-test("pendiente: error de red de escritura de A no puede crear una operación atribuida a B",{todo:"Backend V3131 consulta la identidad al guardar tras el error"},async()=>{
+test("error de red de escritura de A no puede crear una operación atribuida a B",async()=>{
  const remoto=diferido("insert"),e=entorno({online:true,remoto});
  const p=e.b.insert("clientes",{id:"operacion-a"});assert.equal(remoto.peticiones.length,1);e.cambiar();
  remoto.respuestas[0].no(Error("network failed"));await p;
