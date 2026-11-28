@@ -1,4 +1,4 @@
-// ZENTRYX PRO - Registro de dispositivos Web Push V1001.
+// ZENTRYX PRO - Registro de dispositivos Web Push V1002.
 // Sin transporte autenticado no se solicita permiso ni se registra el service worker.
 // preparar() se llama antes de mostrar el botón. activar() debe llamarse directamente
 // desde el toque del trabajador, sin esperar otras operaciones asíncronas.
@@ -15,6 +15,44 @@ function clave(v){
 }
 function compatible(){
  return window.isSecureContext===true&&!!navigator.serviceWorker&&typeof window.PushManager!=="undefined"&&typeof window.Notification!=="undefined";
+}
+// Constancia local no autoritativa: no contiene tokens, URL ni claves del dispositivo.
+// Su única finalidad es no volver a pedir identificación al consultar la pantalla.
+const constanciaKey="zx_avisos_registro_local_v1";
+function leerConstancia(){try{return JSON.parse(localStorage.getItem(constanciaKey)||"null");}catch(_){return null;}}
+function quitarConstancia(m){try{if(leerConstancia()?.cuenta===m)localStorage.removeItem(constanciaKey);}catch(_){}}
+function sesionVigente(){const s=sesion();return !!s.id&&!!s.empresa_id&&(typeof window.ZENTRYX_sessionValid!=="function"||window.ZENTRYX_sessionValid());}
+async function huella(sub){
+ if(!sub||typeof window.crypto?.subtle?.digest!=="function")return null;
+ const j=sub.toJSON();
+ if(typeof j?.endpoint!=="string"||typeof j.keys?.p256dh!=="string"||typeof j.keys?.auth!=="string")return null;
+ const bytes=new TextEncoder().encode(JSON.stringify([j.endpoint,j.keys.p256dh,j.keys.auth]));
+ const hash=await window.crypto.subtle.digest("SHA-256",bytes);
+ return Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,"0")).join("");
+}
+async function guardarConstancia(sub,m){
+ try{
+  const h=await huella(sub),ahora=Date.now();
+  const exp=sub.expirationTime;
+  const vence=Math.min(ahora+30*86400000,exp==null?Infinity:exp);
+  if(!h||!Number.isFinite(vence)||vence<=ahora||marca()!==m||!sesionVigente())return;
+  localStorage.setItem(constanciaKey,JSON.stringify({cuenta:m,huella:h,confirmada:ahora,vence}));
+ }catch(_){}
+}
+async function estadoRegistroLocal(){
+ try{
+  if(!compatible()||window.Notification.permission!=="granted"||!sesionVigente())return null;
+  const m=marca(),c=leerConstancia(),ahora=Date.now();
+  if(!c||c.cuenta!==m||!Number.isFinite(c.confirmada)||!Number.isFinite(c.vence)||c.confirmada>ahora||c.vence<=ahora||c.vence>c.confirmada+30*86400000||!(/^[a-f0-9]{64}$/).test(c.huella))return null;
+  const url=new URL("./sw-avisos.js",location.href),scope=new URL("./",location.href).href;
+  const reg=await navigator.serviceWorker.getRegistration(scope);
+  if(reg?.scope!==scope||reg.active?.scriptURL!==url.href||!reg.pushManager)return null;
+  const sub=await reg.pushManager.getSubscription();
+  if(!sub||(sub.expirationTime!=null&&sub.expirationTime<=Date.now()))return null;
+  const h=await huella(sub);
+  if(!h||h!==c.huella||marca()!==m||!sesionVigente()||window.Notification.permission!=="granted"||leerConstancia()?.huella!==h)return null;
+  return {confirmada:c.confirmada,vence:c.vence};
+ }catch(_){return null;}
 }
 async function preparar(){
  const t=transporte(),s=sesion(),m=marca();
@@ -47,6 +85,7 @@ async function preparar(){
    const json=sub.toJSON();
    const r=await t.registrar({suscripcion:json});
    if(!vigente()||r?.ok!==true||String(r.usuario_id)!==String(s.id)||String(r.empresa_id)!==String(s.empresa_id))throw Error("El servidor no ha confirmado el dispositivo.");
+   if(t.simulacion!==true)await guardarConstancia(sub,m);
    return {ok:true,simulacion:t.simulacion===true};
   }finally{ocupado=false;}
  }
@@ -55,15 +94,16 @@ async function preparar(){
   ocupado=true;
   try{
    const sub=await reg.pushManager.getSubscription();
-   if(!sub)return {ok:true,sinSuscripcion:true};
+   if(!sub){quitarConstancia(m);return {ok:true,sinSuscripcion:true};}
    // Primero detener el envío en servidor. No declarar baja si falla.
    const r=await t.revocar({endpoint:sub.endpoint});
    if(r?.ok!==true||!vigente())throw Error("No se ha confirmado la baja del dispositivo.");
+   quitarConstancia(m);
    if(!await sub.unsubscribe())throw Error("La baja del servidor está guardada. Revisa el permiso del dispositivo.");
    return {ok:true};
   }finally{ocupado=false;}
  }
  return Object.freeze({activar,desactivar,get permiso(){return window.Notification.permission;},get ocupado(){return ocupado;}});
 }
-window.ZX_AVISOS_DISPOSITIVOS=Object.freeze({compatible,preparar,disponible:()=>!!transporte()});
+window.ZX_AVISOS_DISPOSITIVOS=Object.freeze({compatible,preparar,estadoRegistroLocal,disponible:()=>!!transporte()});
 })();

@@ -8,10 +8,10 @@ assert.ok(inicio>=0&&fin>inicio);
 const code=src.slice(inicio,fin);
 function entorno(){
  let abierta=true;
- const elementos={},estado={local:{id:"u",empresa_id:"e",created_at:1},valida:true,segura:false,transporte:true,compatible:true,otpError:false},llamadas=[];
+ const elementos={},estado={local:{id:"u",empresa_id:"e",created_at:1},valida:true,segura:false,transporte:true,compatible:true,otpError:false,constancia:false},llamadas=[];
  const modal={get isConnected(){return abierta;},querySelector(id){return elementos[id]??={style:{},hidden:true,disabled:false,textContent:"",value:"",checkValidity(){return this.value.includes("@");}};}};
  const auth={async getSession(){return {data:{session:estado.segura?{user:{id:"u"}}:null}};},async solicitarCodigo(c){llamadas.push(["solicitar",c]);if(estado.otpError)throw Error("Fallo de correo");return {ok:true};},async verificarCodigo(c,k){llamadas.push(["verificar",c,k]);if(k!=="123456")throw Error("Código incorrecto");estado.segura=true;return {ok:true};}};
- const api={disponible:()=>estado.transporte,compatible:()=>estado.compatible,async preparar(){llamadas.push(["preparar"]);return {permiso:"default",async activar(){llamadas.push(["activar"]);return {ok:true,simulacion:true};},async desactivar(){return {ok:true};}};}};
+ const api={async estadoRegistroLocal(){return estado.constancia?{confirmada:1,vence:2}:null;},disponible:()=>estado.transporte,compatible:()=>estado.compatible,async preparar(){llamadas.push(["preparar"]);return {permiso:"default",async activar(){llamadas.push(["activar"]);return {ok:true,simulacion:true};},async desactivar(){return {ok:true};}};}};
  const window={ZX_AVISOS_DISPOSITIVOS:api,ZX_SESION_SEGURA_INFORMES:auth,ZENTRYX_sessionValid:()=>estado.valida};
  const ctx={window,document:{body:{insertAdjacentHTML(){abierta=true;}},getElementById:()=>modal},sesion:()=>estado.local,cerrarModal(){abierta=false;}};
  runInNewContext(code,ctx);
@@ -31,3 +31,9 @@ test("08 sesión habitual cambiada no permite verificar",async()=>{const e=entor
 test("09 error de correo no muestra código",async()=>{const e=entorno();e.estado.otpError=true;await e.abrir();await solicitar(e);assert.equal(e.el("codigo_panel").hidden,true);assert.equal(e.el("estado").textContent,"Fallo de correo");});
 test("10 cuenta ya verificada conserva acceso previo a registro",async()=>{const e=entorno();e.estado.segura=true;await e.abrir();assert.equal(e.el("identidad").hidden,true);assert.equal(e.el("activar").hidden,false);assert.deepEqual(e.llamadas,[["preparar"]]);});
 test("11 cierre elimina correo y código de la pantalla",async()=>{const e=entorno();await e.abrir();await solicitar(e);e.el("codigo").value="123456";e.el("cerrar").onclick();assert.equal(e.el("correo").value,"");assert.equal(e.el("codigo").value,"");});
+
+test("12 registro local confirmado no pide código al consultar",async()=>{
+ const e=entorno();e.estado.constancia=true;await e.abrir();
+ assert.equal(e.el("identidad").hidden,true);assert.equal(e.el("activar").hidden,true);assert.equal(e.el("revisar").textContent,"Gestionar notificaciones");assert.match(e.el("estado").textContent,/no se ha consultado/);assert.equal(e.llamadas.length,0);
+ await e.el("revisar").onclick();assert.equal(e.el("identidad").hidden,false);assert.equal(e.llamadas.length,0);
+});

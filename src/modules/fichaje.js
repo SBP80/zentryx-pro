@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - FICHAJE PRO
+// V3167 - MOSTRAR ÚLTIMO REGISTRO DEL DISPOSITIVO SIN PEDIR CÓDIGO AL CONSULTAR.
 // V3166 - VERIFICACIÓN POR CORREO PARA ACTIVAR AVISOS, SIN CAMBIAR EL ACCESO HABITUAL.
 // V3165 - CONTROL PERSONAL DE NOTIFICACIONES SIN ACTIVAR EL SERVIDOR.
 // V3164 - CONECTA EL PARTE AL CLIENTE COMÚN DE ENVÍOS.
@@ -3426,10 +3427,10 @@ function zxAbrirAvisosPersonales(){
     finally{codigo.value="";ocupado=false;bloquearIdentidad(false);cerrar.disabled=false;}
     if(confirmado&&vigente())await preparar();
   };
-  async function preparar(){
+  async function preparar(gestionar=false){
     if(ocupado||!vigente())return;
     ocupado=true;acceso=null;bloquear();mostrar(activar,false,false);mostrar(baja,false,false);mostrar(revisar,false,false);
-    ocultarIdentidad();texto("Comprobando disponibilidad...");
+    revisar.textContent="Volver a comprobar";ocultarIdentidad();texto("Comprobando disponibilidad...");
     try{
       const api=window.ZX_AVISOS_DISPOSITIVOS;
       if(!api?.disponible()){error("Los avisos automáticos aún no están disponibles. No se ha solicitado ningún permiso.");return;}
@@ -3439,6 +3440,13 @@ function zxAbrirAvisosPersonales(){
         const r=await auth.getSession();
         if(!vigente()||auth!==segura())return;
         if(!r?.data?.session){
+          const local=!gestionar&&typeof api.estadoRegistroLocal==="function"?await api.estadoRegistroLocal():null;
+          if(!vigente()||auth!==segura())return;
+          if(local){
+            texto("Este dispositivo tiene un registro confirmado anteriormente y conserva su permiso. No necesitas verificarte para recibir avisos. El estado actual del servidor no se ha consultado.");
+            revisar.textContent="Gestionar notificaciones";mostrar(revisar,true,true);
+            return;
+          }
           mostrarPanel(identidad,true);bloquearIdentidad(false);
           texto("Verifica tu cuenta para activar las notificaciones. Tu acceso habitual no cambia.");
           return;
@@ -3477,7 +3485,7 @@ function zxAbrirAvisosPersonales(){
     }catch(e){if(vigente())error(e.message||"No se pudo desactivar el dispositivo.");}
     finally{ocupado=false;cerrar.disabled=false;}
   };
-  revisar.onclick=preparar;
+  revisar.onclick=()=>preparar(true);
   return preparar();
 }
 
