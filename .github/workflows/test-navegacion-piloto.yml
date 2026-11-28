@@ -1,7 +1,7 @@
 name: Pruebas aisladas de navegación de avisos
 on:
   push:
-    branches: [pruebas-apertura-offline-v3680]
+    branches: [pruebas-apertura-offline-v3680, pruebas-sesion-v3158]
 permissions:
   contents: read
 jobs:
