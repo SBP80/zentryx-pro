@@ -1,10 +1,11 @@
+// V1002 - Captura inmutable de identidad para detectar cambios in situ.
 // V1001 - Envío de una continuación sin volver a crear la jornada.
 // Transporte inyectado y no desplegado. No confirma la cola ni cierra la jornada.
 // insertarSiCoincide debe comparar el historial completo y escribir en una sola
 // transacción en servidor, bajo autorización real; no sustituir por un INSERT directo.
 import {consultarContinuacionLocal} from "./fichaje_continuacion_cola.mjs";
 import {verificarBaseAntesDeEnvio} from "./fichaje_offline_continuacion.mjs";
-export const ZX_VERSION="1001";
+export const ZX_VERSION="1002";
 const activos=new WeakSet();
 const campos=["usuario","nombre","lat","lng","direccion","dispositivo","vehiculo_id","vehiculo_matricula","km_vehiculo"];
 function fallo(codigo,mensaje){const e=new Error(mensaje);e.codigo=codigo;return e;}
@@ -45,7 +46,7 @@ export async function enviarContinuacionLocal(backend,{transporte,obtenerIdentid
  if(activos.has(backend))throw fallo("ZX_ENVIO_EN_CURSO","Ya hay un envío en curso");
  activos.add(backend);
  try{
-  const s=obtenerIdentidad();
+  const s={...obtenerIdentidad()};
   const comprobar=()=>{
    const a=obtenerIdentidad();
    if(!s?.usuario_id||!s?.empresa_id||a?.usuario_id!==s.usuario_id||a?.empresa_id!==s.empresa_id)throw fallo("ZX_SESION_CAMBIADA","Sesión no válida para sincronizar");

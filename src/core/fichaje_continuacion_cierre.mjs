@@ -1,3 +1,4 @@
+// V1002 - Verificar datos de Agenda en recuperaciones y capturar identidad por valor.
 // V1001 - Cierre verificado de jornadas iniciadas con conexión.
 // No crea jornada ni entrada. No se carga todavía en la aplicación.
 // El transporte debe aplicar comparación y cierre atómicos en servidor autorizado.
@@ -5,7 +6,7 @@ import {consultarContinuacionLocal} from "./fichaje_continuacion_cola.mjs";
 import {enviarContinuacionLocal,reconciliarContinuacion} from "./fichaje_continuacion_envio.mjs";
 import {resumenContinuacionLocal,planHorasExtraContinuacion} from "./fichaje_offline_resumen.mjs";
 import {fechasAgenda,agendaReal,resumenVehiculo,verificarResumen,verificarVinculosCierre} from "./fichaje_offline_cierre.mjs";
-export const ZX_VERSION="1001";
+export const ZX_VERSION="1002";
 const activos=new WeakSet();
 function fallo(codigo,mensaje){const e=new Error(mensaje);e.codigo=codigo;return e;}
 function exigir(ok,msg){if(!ok)throw fallo("ZX_CIERRE_NO_CONFIRMADO",msg);}
@@ -37,7 +38,7 @@ export async function sincronizarCierreContinuacion(backend,{transporte,obtenerI
  if(activos.has(backend))throw fallo("ZX_ENVIO_EN_CURSO","Ya hay un cierre en curso");
  activos.add(backend);
  try{
-  const s=obtenerIdentidad(),comprobar=()=>{
+  const s={...obtenerIdentidad()},comprobar=()=>{
    const a=obtenerIdentidad();
    exigir(s?.usuario_id&&s?.empresa_id&&a?.usuario_id===s.usuario_id&&a?.empresa_id===s.empresa_id,"Cambió la sesión");
    exigir(hayConexion()===true,"Sin conexión");
@@ -57,6 +58,12 @@ export async function sincronizarCierreContinuacion(backend,{transporte,obtenerI
    recibos=comprobarHistorial(g,s,antes,res,true);
    const {plan,agenda}=prepararPlan(g,s,res,fechas,antes);
    verificarResumen(antes,res,plan,antes,agenda);
+   // No aceptar una Agenda alterada solo porque coincide consigo misma.
+   // Ante registros históricos distintos se conserva la cola para revisión.
+   if(res.minutos_extra>0){
+    const esperado=agendaReal(g,res,{jornada_id:g.jornada.id},fechas),actual=antes.agenda[0];
+    exigir(actual&&Object.entries(esperado).every(([k,v])=>actual[k]===v),"Agenda recuperada distinta del cierre esperado");
+   }
    recuperado=true;
   }else{
    const envio=await enviarContinuacionLocal(backend,{transporte,obtenerIdentidad,hayConexion});

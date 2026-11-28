@@ -164,3 +164,19 @@ test("continuación cerrada con importe ya pagado no lo altera",async()=>{
  const pagada={id:"extra-1",jornada_id:J,usuario_id:identidad.usuario_id,estado:"pagada",importe:123,precio_hora:25};r.extras.push(pagada);
  assert.equal((await r.cerrar(e)).confirmados,4);assert.deepEqual(r.extras,[pagada]);
 });
+
+test("cierre recuperado con hora de Agenda alterada no confirma",async()=>{
+ const e=entorno(),b=casoCierre(),r=remotoCierre(b);preparar(e,b);r.estado.perderCierre=true;await assert.rejects(r.cerrar(e));
+ r.estado.online=true;r.agenda[0].hora_inicio="07:00:00";
+ await assert.rejects(r.cerrar(e),{codigo:"ZX_CIERRE_NO_CONFIRMADO"});assert.equal(e.b.queue.pending().length,4);assert.equal(r.cierres(),1);
+});
+test("mutación del mismo objeto de identidad detiene envío",async()=>{
+ const e=entorno();preparar(e);const r=remoto(),original=r.transporte.insertarSiCoincide;
+ r.transporte.insertarSiCoincide=async p=>{await original(p);r.estado.ident.empresa_id="otra";};
+ await assert.rejects(r.enviar(e),{codigo:"ZX_SESION_CAMBIADA"});assert.equal(r.envios.length,1);assert.equal(e.b.queue.pending().length,4);
+});
+test("mutación de la sesión tras cierre no confirma pendientes",async()=>{
+ const e=entorno(),b=casoCierre(),r=remotoCierre(b);preparar(e,b);const aplicar=r.transporte.aplicarCierreContinuacion;
+ r.transporte.aplicarCierreContinuacion=async p=>{await aplicar(p);r.estado.ident.empresa_id="otra";};
+ await assert.rejects(r.cerrar(e),{codigo:"ZX_CIERRE_NO_CONFIRMADO"});assert.equal(e.b.queue.pending().length,4);
+});
