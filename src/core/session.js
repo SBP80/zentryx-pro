@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - SESSION
+// V3159 - Una página abierta conserva su identidad; no adopta otra sesión ni la elimina.
 // V3158 - No renovar sesiones incompletas ni ampliar la caducidad; comprobar identidad antes de reanudar.
 // V3157 - REANUDACIÓN SEGURA EN IPHONE/PWA: EL TIEMPO EN SEGUNDO PLANO NO CUENTA COMO INACTIVIDAD; CAPTURA DE ACTIVIDAD EN FASE CAPTURE; DIAGNÓSTICO DE CIERRES AUTOMÁTICOS
 // V3156 - CIERRE DE SESIÓN PERSISTENTE HASTA NUEVO LOGIN
@@ -7,7 +8,7 @@
 (function(){
 "use strict";
 
-const ZX_VERSION="3158";
+const ZX_VERSION="3159";
 const ZX_APP_VERSION=String(window.ZX_VERSION || window.ZX_APP_VERSION || "3634");
 
 const SESSION_KEY="zentryx_session";
@@ -32,6 +33,8 @@ const VALIDATION_INTERVAL_MS=30*1000;
 let lastActivityWrite=0;
 let redirecting=false;
 let activityControlStarted=false;
+let identidadPagina=null;
+let paginaReemplazada=false;
 
 function now(){
   return Date.now();
@@ -188,8 +191,27 @@ function readSession(){
   return normalizeSession(readRaw(SESSION_KEY));
 }
 
+// Se fija al cargar app.html, no al recibir una sesión de otra pestaña.
+function firmaPagina(s){
+  return s?JSON.stringify([String(s.id),String(s.empresa_id),String(s.session_id)]):null;
+}
+function paginaSustituida(s=readSession()){
+  if(!identidadPagina)return false;
+  if(firmaPagina(s)!==identidadPagina)paginaReemplazada=true;
+  return paginaReemplazada;
+}
+function salirPaginaSustituida(){
+  redirect(readSession()?APP_URL:LOGIN_URL);
+}
+function leerSesionPagina(){
+  const s=readSession();
+  return paginaSustituida(s)?null:s;
+}
+
 function saveSession(session){
+  if(paginaSustituida())return false;
   const normalized=normalizeSession(session);
+  if(identidadPagina&&firmaPagina(normalized)!==identidadPagina)return false;
   return normalized ? saveRaw(SESSION_KEY,normalized) : false;
 }
 
@@ -204,6 +226,8 @@ function broadcastSessionEvent(type){
 }
 
 function clearSession(options){
+  // Una pestaña anterior no tiene derecho a cerrar la sesión que la sustituyó.
+  if(paginaSustituida())return false;
   const opts=options || {};
   removeRaw(SESSION_KEY);
   removeRaw(USER_KEY);
@@ -275,6 +299,7 @@ function resumeFromBackground(){
 function sessionStatus(){
   const session=readSession();
 
+  if(paginaSustituida(session))return {valid:false,reason:"session_replaced",session:null};
   if(!session){
     return {valid:false,reason:"missing",session:null};
   }
@@ -350,6 +375,7 @@ function clearLogoutGuard(){
 }
 
 function createSession(usuario){
+  if(paginaSustituida())return false;
   clearLogoutGuard();
   if(!usuario || usuario.id===null || usuario.id===undefined || !usuario.usuario){
     return false;
@@ -401,6 +427,7 @@ function redirect(url){
 }
 
 function logout(){
+  if(paginaSustituida()){salirPaginaSustituida();return;}
   markLoggedOut();
   clearSession();
   redirect("index.html?logout=1&v="+ZX_APP_VERSION+"&t="+Date.now());
@@ -408,6 +435,7 @@ function logout(){
 
 function endInvalidSession(reason){
   const status=sessionStatus();
+  if(status.reason==="session_replaced"){salirPaginaSustituida();return;}
   saveSessionDiagnostic(reason || status.reason || "invalid",{
     status_reason:status.reason || "unknown",
     has_session:!!status.session,
@@ -514,9 +542,9 @@ function startActivityControl(){
   });
 
   window.addEventListener("storage",function(event){
-    if(event.key===SESSION_KEY && !event.newValue && isAppPage()){
-      redirect(LOGIN_URL);
-      return;
+    if(event.key===SESSION_KEY && isAppPage()){
+      if(paginaSustituida()){salirPaginaSustituida();return;}
+      if(!event.newValue){redirect(LOGIN_URL);return;}
     }
 
     if(event.key===SESSION_EVENT_KEY && event.newValue){
@@ -544,7 +572,7 @@ window.ZENTRYX_endInvalidSession=endInvalidSession;
 window.ZENTRYX_resumeSession=resumeFromBackground;
 window.ZENTRYX_sessionValid=sessionValid;
 window.ZENTRYX_sessionStatus=sessionStatus;
-window.ZENTRYX_readSession=readSession;
+window.ZENTRYX_readSession=leerSesionPagina;
 window.ZENTRYX_saveSession=saveSession;
 window.ZENTRYX_clearSession=clearSession;
 window.ZENTRYX_updateActivity=updateActivity;
@@ -553,6 +581,7 @@ window.ZENTRYX_sanitizeLocalUser=sanitizeLocalUser;
 window.ZENTRYX_logoutGuardActive=logoutGuardActive;
 
 sanitizeStoredUser();
+if(isAppPage())identidadPagina=firmaPagina(readSession());
 // Si iOS mató el proceso mientras estaba en segundo plano, al reconstruir la
 // PWA esta marca permite reanudar sin contar el tiempo suspendido como inactividad.
 if(!document.hidden) resumeFromBackground();

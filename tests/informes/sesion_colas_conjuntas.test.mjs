@@ -1,3 +1,4 @@
+// V1002 - Comprueba la página real montada antes de sustituir la sesión.
 // V1001 - Ejecuta los cuatro archivos reales, en el mismo orden de app.html.
 // Sin red real, con datos ficticios y reloj controlado.
 import test from "node:test";
@@ -9,11 +10,11 @@ const sources=archivos.map(p=>readFileSync(new URL("../../"+p,import.meta.url),"
 const S="zentryx_session",Q="zentryx_backend_queue",QA="zentryx_offline_queue";
 const A={id:"u-a",usuario:"ficticio-a",empresa_id:"e-a",rol:"Usuario"};
 const B={id:"u-b",usuario:"ficticio-b",empresa_id:"e-b",rol:"Usuario"};
-function entorno({store=new Map(),clock={t:1795880000000}}={}){
+function entorno({store=new Map(),clock={t:1795880000000},ruta="/prueba.html"}={}){
  class Reloj extends Date{constructor(...a){super(...(a.length?a:[clock.t]));}static now(){return clock.t;}}
  const localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,String(v)),removeItem:k=>store.delete(k)};
  const navigator={onLine:false},eventos={},docEventos={},redirecciones=[],llamadas=[],respuestas=[];
- const location={pathname:"/prueba.html",search:"",replace:u=>redirecciones.push(u)};
+ const location={pathname:ruta,search:"",replace:u=>redirecciones.push(u)};
  const document={hidden:false,readyState:"loading",body:null,addEventListener:(k,fn)=>(docEventos[k]??=[]).push(fn)};
  const window={ZX_VERSION:"3688",addEventListener:(k,fn)=>(eventos[k]??=[]).push(fn),dispatchEvent(){},setInterval:()=>1};
  window.sb={__zx_wrapped_client:true,from(tabla){return {insert(data){llamadas.push({tabla,datos:JSON.parse(JSON.stringify(data)),actor:window.ZENTRYX_readSession()?.id});return new Promise((ok,no)=>respuestas.push({ok,no}));}}}};
@@ -65,9 +66,48 @@ test("dos escrituras en vuelo y cambio real de sesión conservan dueño original
  assert.equal((await e.b.sync()).blocked_identity,1);assert.equal((await e.a.syncOfflineQueue()).blocked_identity,1);
  assert.equal(e.llamadas.length,2);
 });
-test("pendiente: otra pestaña con sesión sustituida debe abandonar la pantalla anterior",{todo:"V3158 redirige por logout pero no por cambio de identidad en almacenamiento"},()=>{
- const primera=entorno();primera.login(A);primera.location.pathname="/app.html";
- const segunda=entorno({store:primera.store,clock:primera.clock});const anterior=primera.store.get(S);segunda.login(B);
+function dosPestanas(){
+ const login=entorno();assert.equal(login.login(A),true);
+ const primera=entorno({store:login.store,clock:login.clock,ruta:"/app.html"});
+ const segunda=entorno({store:login.store,clock:login.clock});
+ assert.equal(primera.window.ZENTRYX_sessionValid(),true);
+ return {primera,segunda};
+}
+test("otra pestaña con sesión sustituida abandona la pantalla anterior y no elimina la nueva",()=>{
+ const {primera,segunda}=dosPestanas(),anterior=primera.store.get(S);segunda.login(B);
+ const actual=primera.store.get(S);
+ primera.evento("storage",{key:S,oldValue:anterior,newValue:actual});
+ assert.equal(primera.redirecciones.length,1);assert.equal(primera.window.ZENTRYX_sessionStatus().reason,"session_replaced");
+ assert.equal(primera.window.ZENTRYX_readSession(),null);
+ primera.window.ZENTRYX_endInvalidSession("periodic");primera.logout();primera.window.ZENTRYX_clearSession();
+ assert.equal(primera.store.get(S),actual);assert.equal(segunda.window.ZENTRYX_sessionValid(),true);
+});
+test("antes de recibir evento de storage la pantalla anterior no puede escribir ni sincronizar",async()=>{
+ const {primera,segunda}=dosPestanas();
+ await primera.b.insert("clientes",{id:"a-backend"});await primera.a.insert("clientes",{id:"a-app"});
+ const antes=[primera.store.get(Q),primera.store.get(QA)];
+ segunda.login(B);primera.navigator.onLine=true;
+ assert.equal(primera.window.ZENTRYX_sessionStatus().reason,"session_replaced");
+ assert.equal((await primera.b.insert("clientes",{id:"no-enviar"})).error?.codigo,"ZX_QUEUE_IDENTITY");
+ assert.equal((await primera.a.insert("clientes",{id:"no-enviar"})).error?.codigo,"ZX_QUEUE_IDENTITY");
+ assert.equal((await primera.b.sync()).session_required,true);assert.equal((await primera.a.syncOfflineQueue()).session_required,true);
+ assert.equal(primera.llamadas.length,0);assert.deepEqual([primera.store.get(Q),primera.store.get(QA)],antes);
+});
+test("actividad del mismo usuario en otra pestaña no cambia la identidad montada",()=>{
+ const {primera,segunda}=dosPestanas(),anterior=primera.store.get(S);primera.clock.t+=60000;
+ assert.equal(segunda.window.ZENTRYX_updateActivity(true),true);
  primera.evento("storage",{key:S,oldValue:anterior,newValue:primera.store.get(S)});
- assert.equal(primera.redirecciones.length,1);
+ assert.equal(primera.window.ZENTRYX_sessionValid(),true);assert.equal(primera.redirecciones.length,0);
+});
+test("un nuevo login del mismo trabajador obliga a recargar la página antigua",()=>{
+ const {primera,segunda}=dosPestanas();segunda.login(A);
+ assert.equal(primera.window.ZENTRYX_sessionStatus().reason,"session_replaced");
+ const nueva=primera.store.get(S);primera.evento("pageshow",{});assert.equal(primera.redirecciones.length,1);assert.equal(primera.store.get(S),nueva);
+});
+test("una sesión eliminada y restaurada no reactiva una página sustituida",()=>{
+ const {primera,segunda}=dosPestanas(),prev=primera.store.get(S);segunda.logout();
+ primera.evento("storage",{key:S,oldValue:prev,newValue:null});
+ assert.equal(primera.window.ZENTRYX_sessionValid(),false);segunda.login(A);
+ assert.equal(primera.window.ZENTRYX_sessionValid(),false);assert.equal(segunda.window.ZENTRYX_sessionValid(),true);
+ const nueva=primera.store.get(S);primera.logout();assert.equal(primera.store.get(S),nueva);
 });
