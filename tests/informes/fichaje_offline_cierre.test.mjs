@@ -23,14 +23,14 @@ function entorno(){
    if(estado.fallo)throw Error("fallo antes de cierre");
    if(estado.omitir)return;
    Object.assign(jornadas.get(J),p.resumen);
-   if(p.horasExtra.accion==="crear")extras.push({id:"20",jornada_id:"10",usuario_id:U,estado:"pendiente_trabajador",...p.horasExtra.datos});
+   if(p.horasExtra.accion==="crear")extras.push({id:"20",jornada_id:"10",usuario_id:U,estado:"pendiente",...p.horasExtra.datos});
    if(p.horasExtra.accion==="actualizar")Object.assign(extras[0],p.horasExtra.datos);
    if(p.horasExtra.accion==="eliminar")extras.splice(0);
    if(p.agenda)agenda.push({id:"30",...p.agenda});
    if(estado.perder){estado.online=false;throw Error("respuesta perdida");}
   }
  };
- const cerrar=()=>sincronizarCierreLocal(b,{transporte,obtenerIdentidad:()=>estado.ident,hayConexion:()=>estado.online});
+ const cerrar=(zonaHoraria="Europe/Madrid")=>sincronizarCierreLocal(b,{transporte,obtenerIdentidad:()=>estado.ident,hayConexion:()=>estado.online,zonaHoraria});
  const registrar=(tipo,n,h)=>{
   const created_at="2026-11-28T"+h+":00Z",accion={operacion_id:uuid(n),jornada_operacion_id:J,usuario_id:U,tipo,created_at};
   const args={identidad:s,accion};if(tipo==="entrada"){args.jornada={operacion_id:J,usuario_id:U,fecha:"2026-11-28",entrada:created_at,estado:"abierta",segundos_objetivo:27000,config_precio_extra:18};args.entradaAutorizada=true;args.sinJornadaRemotaVerificada=true;}
@@ -44,7 +44,7 @@ test("cierre verificado confirma los seis movimientos juntos y conserva otros m�
  const r=await e.cerrar();assert.equal(r.confirmados,6);assert.equal(e.b.queue.pending().length,1);assert.equal(e.b.queue.pending()[0].id,otro.id);
  assert.equal(e.b.queue.getStrict().filter(x=>x.status==="synced").length,6);
  assert.equal(consultarJornadasLocales(e.b,s).length,0);
- assert.equal(e.jornadas.get(J).segundos_trabajados,28800);assert.equal(e.extras[0].importe,9);assert.equal(e.agenda.length,1);
+ assert.equal(e.jornadas.get(J).segundos_trabajados,28800);assert.equal(e.extras[0].importe,9);assert.equal(e.agenda.length,1);assert.equal(e.extras[0].estado,"pendiente");assert.equal(e.extras[0].fecha,"2026-11-28");assert.equal(e.agenda[0].fecha_inicio,"2026-11-28");assert.equal(e.agenda[0].hora_inicio,"08:00:00");assert.equal(e.agenda[0].hora_fin,"17:15:00");assert.ok(e.agenda[0].titulo);
 });
 test("fallo del cierre conserva los seis registros aunque se hayan enviado",async()=>{
  const e=entorno();e.completa();e.estado.fallo=true;const antes=e.almacen.get(Q);await assert.rejects(e.cerrar(),/fallo antes/);assert.equal(e.fichajes.size,6);assert.equal(e.almacen.get(Q),antes);
@@ -82,4 +82,26 @@ test("cambio de sesión durante cierre mantiene pendientes",async()=>{
 test("no confirma si el servidor altera un movimiento",async()=>{
  const e=entorno();e.completa();const leer=e.transporte.leerCierre;e.transporte.leerCierre=async()=>{const r=await leer();r.fichajes[0].created_at="2026-11-28T08:00:00Z";return r;};
  await assert.rejects(e.cerrar(),{codigo:"ZX_CIERRE_NO_CONFIRMADO"});assert.equal(e.b.queue.pending().length,6);
+});
+
+test("zona horaria ausente o inválida no envía datos",async()=>{
+ const e=entorno();e.completa();for(const z of [null,"Zona/Incorrecta"])await assert.rejects(e.cerrar(z),{codigo:"ZX_CIERRE_NO_CONFIRMADO"});
+ assert.equal(e.jornadas.size,0);assert.equal(e.b.queue.pending().length,6);
+});
+test("hora de agenda incorrecta impide confirmar el lote",async()=>{
+ const e=entorno();e.completa();const aplicar=e.transporte.aplicarCierre;e.transporte.aplicarCierre=async p=>{await aplicar(p);e.agenda[0].hora_inicio="07:00:00";};
+ await assert.rejects(e.cerrar(),{codigo:"ZX_CIERRE_NO_CONFIRMADO"});assert.equal(e.b.queue.pending().length,6);
+});
+test("estado antiguo incompatible de horas extra no confirma",async()=>{
+ const e=entorno();e.completa();const aplicar=e.transporte.aplicarCierre;e.transporte.aplicarCierre=async p=>{await aplicar(p);e.extras[0].estado="pendiente_trabajador";};
+ await assert.rejects(e.cerrar(),{codigo:"ZX_CIERRE_NO_CONFIRMADO"});assert.equal(e.b.queue.pending().length,6);
+});
+test("agenda contempla jornada que finaliza al día siguiente en hora local",async()=>{
+ const e=entorno();e.registrar("entrada",2,"07:00");e.registrar("salida",3,"23:30");
+ assert.equal((await e.cerrar()).confirmados,2);
+ assert.equal(e.agenda[0].fecha_inicio,"2026-11-28");assert.equal(e.agenda[0].fecha_fin,"2026-11-29");assert.equal(e.agenda[0].hora_fin,"00:30:00");
+ assert.equal(Object.hasOwn(e.agenda[0],"fecha"),false);assert.equal(Object.hasOwn(e.agenda[0],"inicio"),false);
+});
+test("fecha laboral incompatible con zona horaria detiene envío",async()=>{
+ const e=entorno();e.completa();await assert.rejects(e.cerrar("Pacific/Honolulu"),{codigo:"ZX_CIERRE_NO_CONFIRMADO"});assert.equal(e.jornadas.size,0);
 });

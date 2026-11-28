@@ -1,3 +1,4 @@
+// V1002 - Campos reales de Agenda y estado pendiente de Horas extra; zona horaria explícita.
 // V1001 - Verificación del cierre antes de confirmar el lote local.
 // Candidato aislado. El transporte debe aplicar el cierre con comparación de estado
 // y transacción en servidor, respetar autorización y devolver lecturas reales.
@@ -5,7 +6,7 @@
 import {consultarJornadasLocales} from "./fichaje_offline_cola.mjs";
 import {enviarFichajesLocales} from "./fichaje_offline_envio.mjs";
 import {resumenJornadaLocal,planHorasExtraLocal} from "./fichaje_offline_resumen.mjs";
-export const ZX_VERSION="1001";
+export const ZX_VERSION="1002";
 const activos=new WeakSet();
 function fallo(codigo,mensaje){const e=new Error(mensaje);e.codigo=codigo;return e;}
 function exigir(ok,msg){if(!ok)throw fallo("ZX_CIERRE_NO_CONFIRMADO",msg);}
@@ -13,6 +14,22 @@ function mismo(a,b){return JSON.stringify(a)===JSON.stringify(b);}
 function instante(a,b){return typeof a==="string"&&typeof b==="string"&&Number.isFinite(Date.parse(a))&&Date.parse(a)===Date.parse(b);}
 function id(a,b){return a!==null&&a!==undefined&&b!==null&&b!==undefined&&String(a)===String(b);}
 function dato(a,b){return b===null?a===null:(typeof b==="number"?typeof a==="number"&&a===b:a===b);}
+function fechasAgenda(g,res,zona){
+ exigir(typeof zona==="string"&&zona.trim()!=="","Falta zona horaria verificada");
+ let formato;
+ try{formato=new Intl.DateTimeFormat("en-GB",{timeZone:zona,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});}
+ catch(e){throw fallo("ZX_CIERRE_NO_CONFIRMADO","Zona horaria no válida");}
+ const convertir=iso=>{
+  const p=Object.fromEntries(formato.formatToParts(new Date(iso)).map(x=>[x.type,x.value]));
+  return {fecha:p.year+"-"+p.month+"-"+p.day,hora:p.hour+":"+p.minute+":"+p.second};
+ };
+ const ini=convertir(g.jornada.entrada),fin=convertir(res.salida);
+ exigir(ini.fecha===g.jornada.fecha,"La fecha laboral no coincide con la zona horaria");
+ return {fecha_inicio:ini.fecha,fecha_fin:fin.fecha,hora_inicio:ini.hora,hora_fin:fin.hora};
+}
+function agendaReal(g,res,r,fechas){
+ return {tipo:"horas_extra",titulo:"Trabajo extraordinario - "+(g.jornada.nombre||g.jornada.usuario||g.jornada.usuario_id),descripcion:"Jornada cerrada con "+res.minutos_extra+" minutos de horas extra.",...fechas,origen:"fichaje_extra",origen_id:r.jornada_id,usuario_id:g.jornada.usuario_id,usuario:g.jornada.usuario||"",estado:"activo"};
+}
 function verificarMovimientos(lectura,g,r){
  const j=lectura?.jornada;
  exigir(j&&id(j.id,r.jornada_id)&&j.operacion_id===g.jornada.operacion_id&&j.usuario_id===g.jornada.usuario_id&&j.fecha===g.jornada.fecha&&instante(j.entrada,g.jornada.entrada),"Jornada remota distinta");
@@ -34,7 +51,7 @@ function verificarMovimientos(lectura,g,r){
  for(const h of lectura.horasExtra)exigir(id(h.jornada_id,r.jornada_id)&&h.usuario_id===j.usuario_id,"Horas extra de otra jornada");
  for(const a of lectura.agenda)exigir(a.origen==="fichaje_extra"&&id(a.origen_id,r.jornada_id)&&a.usuario_id===j.usuario_id,"Agenda de otra jornada");
 }
-function verificarResumen(lectura,res,plan,antes,g,r){
+function verificarResumen(lectura,res,plan,antes,agendaEsperada){
  for(const [k,v] of Object.entries(res))exigir(k==="salida"?instante(lectura.jornada[k],v):dato(lectura.jornada[k],v),"Resumen sin confirmar: "+k);
  const extra=lectura.horasExtra[0],anterior=antes.horasExtra[0];
  if(plan.accion==="conservar")exigir(mismo(extra,anterior),"Registro pagado modificado");
@@ -43,15 +60,16 @@ function verificarResumen(lectura,res,plan,antes,g,r){
   exigir(extra,"Horas extra no confirmadas");
   for(const [k,v] of Object.entries(plan.datos))exigir(dato(extra[k],v),"Horas extra sin confirmar: "+k);
   if(plan.accion==="actualizar")exigir(id(extra.id,anterior.id)&&extra.estado===anterior.estado,"Registro de horas extra sustituido");
-  if(plan.accion==="crear")exigir(extra.estado==="pendiente_trabajador","Estado inicial de horas extra incorrecto");
+  if(plan.accion==="crear")exigir(extra.estado==="pendiente","Estado inicial de horas extra incorrecto");
  }
  if(antes.agenda.length)exigir(mismo(lectura.agenda,antes.agenda),"Evento anterior modificado");
  else if(res.minutos_extra>0){
   const a=lectura.agenda[0];
-  exigir(a&&a.tipo==="horas_extra"&&a.fecha===g.jornada.fecha&&instante(a.inicio,g.jornada.entrada)&&instante(a.fin,res.salida),"Evento de agenda sin confirmar");
+  exigir(a&&agendaEsperada,"Evento de agenda sin confirmar");
+  for(const [k,v] of Object.entries(agendaEsperada))exigir(dato(a[k],v),"Dato de Agenda sin confirmar: "+k);
  }else exigir(!lectura.agenda.length,"Evento de agenda no previsto");
 }
-export async function sincronizarCierreLocal(backend,{transporte,obtenerIdentidad,hayConexion}){
+export async function sincronizarCierreLocal(backend,{transporte,obtenerIdentidad,hayConexion,zonaHoraria}){
  if(activos.has(backend))throw fallo("ZX_ENVIO_EN_CURSO","Ya hay un cierre en curso");
  activos.add(backend);
  try{
@@ -65,7 +83,7 @@ export async function sincronizarCierreLocal(backend,{transporte,obtenerIdentida
   const g=consultarJornadasLocales(backend,s)[0];
   if(!g)return {ok:true,confirmados:0};
   if(!g.estado.cerrada)return {ok:false,confirmados:0,motivo:"jornada_abierta"};
-  const res=resumenJornadaLocal(g);
+  const res=resumenJornadaLocal(g),fechas=fechasAgenda(g,res,zonaHoraria);
   exigir(typeof backend.queue.confirmarFichajeGrupo==="function"&&typeof transporte?.leerCierre==="function"&&typeof transporte?.aplicarCierre==="function","Transporte de cierre incompleto");
   const envio=await enviarFichajesLocales(backend,{transporte,obtenerIdentidad,hayConexion});
   const r=envio.recibos[0];exigir(r?.completo&&r.cerrada&&r.operacion_id===g.jornada.operacion_id,"Envío incompleto");
@@ -74,12 +92,14 @@ export async function sincronizarCierreLocal(backend,{transporte,obtenerIdentida
   const antes=await transporte.leerCierre(r.jornada_id,s.usuario_id);sinCambios();
   verificarMovimientos(antes,g,r);
   const plan=planHorasExtraLocal(g,antes.horasExtra[0]||null);
+  if(plan.accion==="crear")Object.assign(plan.datos,{usuario_id:s.usuario_id,usuario:g.jornada.usuario||"",nombre:g.jornada.nombre||"",jornada_id:r.jornada_id,fecha:g.jornada.fecha,estado:"pendiente"});
+  const agenda=res.minutos_extra>0&&!antes.agenda.length?agendaReal(g,res,r,fechas):null;
   // El servidor debe comprobar el estado esperado dentro de la transacción.
   // Una respuesta perdida se recupera mediante un nuevo envío y lecturas verificadas.
-  await transporte.aplicarCierre({identidad:{...s},jornada_id:r.jornada_id,operacion_id:r.operacion_id,esperado:antes,resumen:res,horasExtra:plan,agenda:res.minutos_extra>0&&!antes.agenda.length?{tipo:"horas_extra",fecha:g.jornada.fecha,inicio:g.jornada.entrada,fin:res.salida,origen:"fichaje_extra",origen_id:r.jornada_id,usuario_id:s.usuario_id}:null});
+  await transporte.aplicarCierre({identidad:{...s},jornada_id:r.jornada_id,operacion_id:r.operacion_id,esperado:antes,resumen:res,horasExtra:plan,agenda});
   sinCambios();
   const despues=await transporte.leerCierre(r.jornada_id,s.usuario_id);sinCambios();
-  verificarMovimientos(despues,g,r);verificarResumen(despues,res,plan,antes,g,r);
+  verificarMovimientos(despues,g,r);verificarResumen(despues,res,plan,antes,agenda);
   const confirmados=backend.queue.confirmarFichajeGrupo({...s,jornada_operacion_id:r.operacion_id,datos:g.datos,recibos:r.registros});
   return {ok:true,confirmados,jornada_id:r.jornada_id};
  }finally{activos.delete(backend);}
