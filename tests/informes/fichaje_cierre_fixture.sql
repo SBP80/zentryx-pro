@@ -40,24 +40,24 @@ CREATE TEMP TABLE zx_agenda (
 );
 -- Motor temporal del experimento: calcula desde los fichajes persistidos.
 -- El parámetro usuario es exclusivamente una identidad ficticia de prueba.
-CREATE FUNCTION pg_temp.zx_cierre_prueba(p_jornada uuid,p_usuario text,p_ops uuid[],p_zona text)
+CREATE FUNCTION pg_temp.zx_cierre_por_id_prueba(p_jornada bigint,p_usuario text,p_ids bigint[],p_zona text)
 RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $f$
 DECLARE
  j pg_temp.zx_jornadas%ROWTYPE; e pg_temp.zx_fichajes%ROWTYPE; h pg_temp.zx_horas_extra%ROWTYPE;
  v_entrada pg_temp.zx_fichajes%ROWTYPE; v_salida pg_temp.zx_fichajes%ROWTYPE;
  v_id uuid; v_matricula text; v_km_entrada numeric; v_km_salida numeric;
- ops uuid[]; estado text:='fuera'; anterior timestamptz; t integer;
+ ids bigint[]; estado text:='fuera'; anterior timestamptz; t integer;
  trabajo integer:=0; descanso integer:=0; comida integer:=0;
  extra integer; faltante integer; m integer; precio numeric; existe_extra boolean;
  inicio_local timestamp; fin_local timestamp; n_agenda integer;
 BEGIN
- SELECT * INTO j FROM pg_temp.zx_jornadas WHERE operacion_id=p_jornada AND usuario_id=p_usuario FOR UPDATE;
+ SELECT * INTO j FROM pg_temp.zx_jornadas WHERE id=p_jornada AND usuario_id=p_usuario FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'ZX_IDENTIDAD'; END IF;
  IF j.estado NOT IN ('abierta','cerrada') OR j.segundos_objetivo IS NULL OR j.segundos_objetivo<0 OR
     ((j.es_festivo OR j.tipo_festivo IS NOT NULL) AND j.segundos_objetivo<>0) THEN RAISE EXCEPTION 'ZX_OBJETIVO'; END IF;
  IF p_zona IS NULL OR NOT EXISTS(SELECT 1 FROM pg_timezone_names WHERE name=p_zona) THEN RAISE EXCEPTION 'ZX_ZONA'; END IF;
- SELECT array_agg(operacion_id ORDER BY created_at,id) INTO ops FROM pg_temp.zx_fichajes WHERE jornada_id=j.id;
- IF ops IS NULL OR ops IS DISTINCT FROM p_ops OR cardinality(ops)<2 OR array_position(ops,NULL) IS NOT NULL THEN RAISE EXCEPTION 'ZX_MOVIMIENTOS'; END IF;
+ SELECT array_agg(id ORDER BY created_at,id) INTO ids FROM pg_temp.zx_fichajes WHERE jornada_id=j.id;
+ IF ids IS NULL OR ids IS DISTINCT FROM p_ids OR cardinality(ids)<2 OR array_position(ids,NULL) IS NOT NULL THEN RAISE EXCEPTION 'ZX_MOVIMIENTOS'; END IF;
  FOR e IN SELECT * FROM pg_temp.zx_fichajes WHERE jornada_id=j.id ORDER BY created_at,id LOOP
   IF e.usuario_id IS DISTINCT FROM p_usuario OR e.created_at IS NULL THEN RAISE EXCEPTION 'ZX_IDENTIDAD_MOVIMIENTO'; END IF;
   IF anterior IS NOT NULL THEN
@@ -116,4 +116,18 @@ BEGIN
   INSERT INTO pg_temp.zx_agenda(titulo,tipo,descripcion,fecha_inicio,fecha_fin,hora_inicio,hora_fin,usuario_id,usuario,origen,origen_id,estado)
   VALUES('Trabajo extraordinario - '||coalesce(nullif(j.nombre,''),nullif(j.usuario,''),p_usuario),'horas_extra','Jornada cerrada con '||m||' minutos de horas extra.',inicio_local::date,fin_local::date,inicio_local::time,fin_local::time,p_usuario,j.usuario,'fichaje_extra',j.id::text,'activo');
  END IF;
+END $f$;
+
+-- El caso iniciado offline mantiene la validación original por UUID.
+-- El caso iniciado online usa los identificadores bigint ya existentes.
+CREATE FUNCTION pg_temp.zx_cierre_prueba(p_jornada uuid,p_usuario text,p_ops uuid[],p_zona text)
+RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $f$
+DECLARE jid bigint; ops uuid[]; ids bigint[];
+BEGIN
+ SELECT id INTO jid FROM pg_temp.zx_jornadas WHERE operacion_id=p_jornada AND usuario_id=p_usuario FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'ZX_IDENTIDAD'; END IF;
+ SELECT array_agg(operacion_id ORDER BY created_at,id),array_agg(id ORDER BY created_at,id)
+ INTO ops,ids FROM pg_temp.zx_fichajes WHERE jornada_id=jid;
+ IF ops IS NULL OR ops IS DISTINCT FROM p_ops OR cardinality(ops)<2 OR array_position(ops,NULL) IS NOT NULL THEN RAISE EXCEPTION 'ZX_MOVIMIENTOS'; END IF;
+ PERFORM pg_temp.zx_cierre_por_id_prueba(jid,p_usuario,ids,p_zona);
 END $f$;

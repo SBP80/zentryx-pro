@@ -6,6 +6,8 @@ import pg from "pg";
 import {identidad,entorno,jornadaCompleta} from "./fichaje_offline_fixture.mjs";
 import {consultarJornadasLocales} from "../../src/core/fichaje_offline_cola.mjs";
 import {sincronizarCierreLocal} from "../../src/core/fichaje_offline_cierre.mjs";
+import {guardarContinuacionLocal,consultarContinuacionLocal} from "../../src/core/fichaje_continuacion_cola.mjs";
+import {sincronizarCierreContinuacion} from "../../src/core/fichaje_continuacion_cierre.mjs";
 const {Client}=pg;
 const client=new Client({host:"127.0.0.1",port:5432,database:"zx_prueba",user:"zx_prueba",password:"zx_prueba_local",ssl:false,connectionTimeoutMillis:5000});
 const vehiculo="00000000-0000-4000-8000-000000000099",Q="zentryx_backend_queue";
@@ -95,4 +97,74 @@ try{
  assert.equal(resultado.fichajes.length,6);assert.equal(resultado.fichajes[0].id,id);
  for(const ev of original.eventos){const f=resultado.fichajes.find(x=>x.operacion_id===ev.operacion_id);assert.ok(f);assert.equal(Date.parse(f.created_at),Date.parse(ev.created_at));}
  console.log("OK: motor real, cola, SQL real, identificadores bigint exactos, reintentos, vehículo y cierre completo sin duplicados.");
+ // Caso adicional: jornada y dos fichajes anteriores de una versión sin UUID.
+ // No reutilizar los datos del caso previo ni modificar tablas de producción.
+ await client.query("truncate pg_temp.zx_agenda,pg_temp.zx_horas_extra,pg_temp.zx_fichajes,pg_temp.zx_jornadas");
+ const hora=t=>"2026-11-28T"+t+"Z";
+ const anterior=await insertar("jornada",{usuario_id:identidad.usuario_id,usuario:"ficticio",nombre:"Prueba",fecha:"2026-11-28",entrada:hora("07:00:00"),estado:"abierta",segundos_objetivo:25200,config_precio_extra:18,vehiculo_id:vehiculo,vehiculo_matricula:"TEST",km_entrada:100});
+ await insertar("fichaje",{jornada_id:anterior.id,usuario_id:identidad.usuario_id,tipo:"entrada",created_at:hora("07:00:00"),vehiculo_id:vehiculo,vehiculo_matricula:"TEST",km_vehiculo:100});
+ await insertar("fichaje",{jornada_id:anterior.id,usuario_id:identidad.usuario_id,tipo:"inicio_descanso",created_at:hora("09:00:00")});
+ const alcance={...identidad,completo:true,moduloActivo:true,permisoFichaje:true,comprobado_en:hora("09:10:00"),valido_hasta:hora("10:00:00")};
+ const leerMixta=async(id,u)=>({...alcance,...await leerCierre(id,u)});
+ const base=await leerMixta(anterior.id,identidad.usuario_id);
+ delete base.horasExtra;delete base.agenda;
+ assert.equal(base.jornada.operacion_id,null);assert.ok(base.fichajes.every(f=>f.operacion_id===null));
+ const uuid=n=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
+ let em=entorno();
+ for(const [tipo,n,h] of [["fin_descanso",20,"09:15:00"],["inicio_comida",21,"13:00:00"],["fin_comida",22,"14:00:00"],["salida",23,"16:15:00"]]){
+  const accion={...identidad,jornada_id:anterior.id,tipo,operacion_id:uuid(n),created_at:hora(h),...(tipo==="salida"?{vehiculo_id:vehiculo,vehiculo_matricula:"TEST",km_vehiculo:142}:{})};
+  guardarContinuacionLocal(em.b,{identidad,accion,base:n===20?base:null});
+  em=entorno(em.almacen,em.contador);
+ }
+ assert.equal(consultarContinuacionLocal(em.b,identidad).pendientes,4);
+ const colaMixta=em.almacen.get(Q);
+ let mutar=false,cierres=0;
+ const mixto={
+  async leerContinuacion(id,u){comprobarRed();return leerMixta(id,u);},
+  async leerCierreContinuacion(id,u){comprobarRed();return leerMixta(id,u);},
+  async insertarSiCoincide(p){
+   comprobarRed();
+   if(mutar){mutar=false;await client.query("update pg_temp.zx_fichajes set created_at=created_at+interval '1 second' where id=$1::bigint",[base.fichajes[1].id]);}
+   await client.query("begin");
+   try{
+    await client.query("select id from pg_temp.zx_jornadas where id=$1::bigint and usuario_id=$2 for update",[p.jornada_id,p.identidad.usuario_id]);
+    assert.deepEqual(await leerMixta(p.jornada_id,p.identidad.usuario_id),p.esperado);
+    await insertar("fichaje",p.fichaje);await client.query("commit");
+   }catch(error){await client.query("rollback");throw error;}
+   if(red.perderMovimiento===p.fichaje.tipo){red.perderMovimiento=null;red.online=false;throw Error("Respuesta de movimiento perdida");}
+  },
+  async aplicarCierreContinuacion(p){
+   comprobarRed();await client.query("begin");
+   try{
+    await client.query("select id from pg_temp.zx_jornadas where id=$1::bigint and usuario_id=$2 for update",[p.jornada_id,p.identidad.usuario_id]);
+    assert.deepEqual(await leerMixta(p.jornada_id,p.identidad.usuario_id),p.esperado);
+    await client.query("select pg_temp.zx_cierre_por_id_prueba($1::bigint,$2,$3::bigint[],$4)",[p.jornada_id,p.identidad.usuario_id,p.esperado.fichajes.map(x=>x.id),"Europe/Madrid"]);
+    await client.query("commit");cierres++;
+   }catch(error){await client.query("rollback");throw error;}
+   if(red.perderCierre){red.perderCierre=false;red.online=false;throw Error("Respuesta de cierre perdida");}
+  }
+ };
+ const cerrarMixta=()=>sincronizarCierreContinuacion(em.b,{transporte:mixto,obtenerIdentidad:()=>({...identidad}),hayConexion:()=>red.online,zonaHoraria:"Europe/Madrid"});
+ mutar=true;
+ await assert.rejects(cerrarMixta());assert.equal(em.almacen.get(Q),colaMixta);assert.equal((await leerMixta(anterior.id,identidad.usuario_id)).fichajes.length,2);
+ await client.query("update pg_temp.zx_fichajes set created_at=$1::timestamptz where id=$2::bigint",[base.fichajes[1].created_at,base.fichajes[1].id]);
+ console.log("OK: continuación rechaza modificación real del historial entre lectura e inserción.");
+ red.perderMovimiento="inicio_comida";
+ await assert.rejects(cerrarMixta(),/Respuesta de movimiento perdida/);assert.equal(em.almacen.get(Q),colaMixta);assert.equal((await leerMixta(anterior.id,identidad.usuario_id)).fichajes.length,4);
+ em=entorno(em.almacen,em.contador);red.online=true;
+ await client.query("alter table pg_temp.zx_agenda add constraint zx_error_agenda_mixta check(usuario_id<>'u-ficticio')");
+ await assert.rejects(cerrarMixta());assert.equal(em.almacen.get(Q),colaMixta);
+ const falloMixto=await leerMixta(anterior.id,identidad.usuario_id);assert.equal(falloMixto.jornada.estado,"abierta");assert.equal(falloMixto.horasExtra.length,0);assert.equal(falloMixto.fichajes.length,6);
+ await client.query("alter table pg_temp.zx_agenda drop constraint zx_error_agenda_mixta");
+ red.perderCierre=true;
+ await assert.rejects(cerrarMixta(),/Respuesta de cierre perdida/);assert.equal(em.almacen.get(Q),colaMixta);
+ em=entorno(em.almacen,em.contador);red.online=true;
+ const finMixto=await cerrarMixta();assert.equal(finMixto.confirmados,4);assert.equal(finMixto.recuperado,true);assert.equal(cierres,1);
+ const finalMixto=await leerMixta(anterior.id,identidad.usuario_id);
+ assert.equal(finalMixto.jornada.operacion_id,null);assert.equal(finalMixto.jornada.segundos_trabajados,28800);assert.equal(finalMixto.jornada.minutos_extra,60);
+ assert.equal(finalMixto.jornada.km_entrada,100);assert.equal(finalMixto.jornada.km_salida,142);assert.equal(finalMixto.horasExtra[0].importe,18);assert.equal(finalMixto.agenda.length,1);
+ assert.deepEqual(finalMixto.fichajes.slice(0,2),base.fichajes);assert.equal(finalMixto.fichajes.length,6);assert.equal(em.b.queue.pending().length,0);
+ assert.equal((await consulta("select count(*)::int as n from pg_temp.zx_jornadas"))[0].n,1);
+ console.log("OK: jornada antigua sin UUID, cuatro movimientos nuevos, cierre SQL, rollback, recuperación sin duplicados y confirmación de cola.");
+
 }finally{await client.end();}
