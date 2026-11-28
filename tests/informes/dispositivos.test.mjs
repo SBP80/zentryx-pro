@@ -60,3 +60,9 @@ test("13 consultas parametrizadas y filtradas por propietario",async()=>{
  assert.equal(await a.revocar(A,endpoint),true);assert.ok(calls[1].sql.includes("usuario_id=$3"));assert.deepEqual(calls[1].p,[endpoint,A.propietario,A.usuario_id,A.empresa_id]);
  assert.deepEqual(await a.listarActivas(A),[s].map(x=>({endpoint:x.endpoint,keys:x.keys})));assert.ok(calls[2].sql.includes("vence_en>clock_timestamp()"));
 });
+
+test("14 puntos P-256 válidos de Node y coordenadas fuera del campo",()=>{
+ for(let i=0;i<32;i++){const c=createECDH("prime256v1");c.generateKeys();const p=c.getPublicKey().toString("base64url");assert.equal(validarSuscripcion({...s,keys:{p256dh:p,auth}},now).p256dh,p);}
+ const fuera=Buffer.concat([Buffer.from([4]),Buffer.alloc(32,255),Buffer.alloc(32,1)]).toString("base64url");
+ assert.throws(()=>validarSuscripcion({...s,keys:{p256dh:fuera,auth}},now));
+});
