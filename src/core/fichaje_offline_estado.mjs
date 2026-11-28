@@ -1,6 +1,7 @@
+// V1002 - Compartir transiciones con jornadas iniciadas en servidor.
 // V1001 - Validación pura de movimientos locales. No guarda ni envía registros.
 // Conserva las transiciones de ejecutarMotorJornada y opcionesPermitidas (Fichaje V3168).
-export const ZX_VERSION="1001";
+export const ZX_VERSION="1002";
 const transiciones=Object.freeze({
  fuera:Object.freeze({entrada:"dentro"}),
  dentro:Object.freeze({inicio_descanso:"descanso",inicio_comida:"comida",salida:"fuera"}),
@@ -12,7 +13,7 @@ function error(codigo,mensaje){const e=new Error(mensaje);e.codigo=codigo;return
 function id(x){if(typeof x!=="string"||!uuid.test(x))throw error("ZX_OPERACION_INVALIDA","Identificador no válido");return x.toLowerCase();}
 function hora(x){const t=typeof x==="string"?Date.parse(x):NaN;if(!Number.isFinite(t))throw error("ZX_FECHA_INVALIDA","Fecha no válida");return t;}
 function usuario(x){if(typeof x!=="string"||!x.trim())throw error("ZX_USUARIO_INVALIDO","Usuario no válido");return x;}
-function siguiente(estado,tipo){
+export function siguiente(estado,tipo){
  if(!Object.hasOwn(transiciones,estado)||!Object.hasOwn(transiciones[estado],tipo))throw error("ZX_TRANSICION_INVALIDA","Movimiento no permitido en el estado actual");
  return transiciones[estado][tipo];
 }
