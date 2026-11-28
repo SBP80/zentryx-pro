@@ -46,3 +46,12 @@ No activar avisos ni vincular cuentas reales sin comprobar la autorización y lo
 - `20261128081354 / zx_avisos_cron_simulacion_v1`
 - `20261128081427 / zx_avisos_retirar_pg_net_no_usado_v1`
 - Producción V3677 y servicio de registro V10 intactos; cero reservas, cero empresas habilitadas. El programador solo llama al simulador; todavía no hay envío automático.
+
+## Función de envío piloto — 28/11/2026
+
+- Edge `zx-avisos-cron` V1 instalada, los diez archivos coinciden con el commit `73352f62a5222857976c9e7a8d2cb459fafd7f5d`. GitHub Actions 46125121934: 289/289 correctas.
+- Vault `zx_avisos_cron_envio_v1`: una configuración privada independiente de la de simulación, mismo destino habitual confirmado, `modo=desactivado`. No mostrar token ni huella.
+- Comprobación HTTP real: credencial correcta HTTP 200, estado desactivado, preparado=true; sin token 401; token incorrecto 401; origen navegador 405.
+- Requiere autorización piloto con caducidad máxima de siete días, preferencias de empresa expresas solo Fichaje, ninguna otra empresa habilitada y simulador detenido. Revalida autorización antes de cada envío.
+- A las 09:18 Madrid: 5 ejecuciones cron de simulación correctas, 0 fallidas, parada automática aún pendiente de verificar. No hay cron de envío real, no hay preferencias de empresa configuradas, cero reservas y cero empresas habilitadas. Producción V3677 intacta.
+- Pendiente validar fin de simulación y configurar preferencias piloto antes de autorizar envíos reales. No ejecutar SQL ya aplicado ni activar informes semanales.
