@@ -1,9 +1,10 @@
+// V1003 - No iniciar otra jornada con una continuación remota pendiente.
 // V1002 - Excluir jornadas confirmadas sin ocultar confirmaciones parciales.
 // V1001 - Registro local compuesto en la cola común. Candidato sin conexión al módulo UI.
 // Una entrada contiene la jornada y el primer fichaje en una sola escritura.
 // Los registros quedan pendientes, no se entregan al sincronizador antiguo.
 import {prepararMovimiento,reconstruirEstado} from "./fichaje_offline_estado.mjs";
-export const ZX_VERSION="1002";
+export const ZX_VERSION="1003";
 const ACTION="fichaje_local_v1";
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function fallo(codigo,mensaje){const e=new Error(mensaje);e.codigo=codigo;return e;}
@@ -55,6 +56,7 @@ function detalles(accion){const d={};for(const k of campos)if(Object.hasOwn(acci
 export function guardarMovimientoLocal(backend,{identidad:ident,accion,jornada=null,entradaAutorizada=false,sinJornadaRemotaVerificada=false}){
  const s=identidad(ident),j=id(accion?.jornada_operacion_id),op=id(accion?.operacion_id);
  if(accion.usuario_id!==s.usuario_id)throw fallo("ZX_CONFLICTO_IDENTIDAD","Movimiento de otro usuario");
+ if(backend.queue.getStrict().some(r=>r?.action==="fichaje_continuacion_v1"&&r.user_id===s.usuario_id&&r.empresa_id===s.empresa_id&&r.status!=="synced"))throw fallo("ZX_CONTINUACION_PENDIENTE","Existe una continuación de jornada remota sin confirmar");
  const registros=leer(backend,s),mapa=agrupar(registros,s);
  const grupo=mapa.get(j);
  if(backend.queue.getStrict().some(r=>r&&r.action===ACTION&&r.user_id===s.usuario_id&&r.empresa_id===s.empresa_id&&r.status==='synced'&&(r.id===op||r.data?.evento?.jornada_operacion_id===j)))throw fallo('ZX_JORNADA_CONFIRMADA','La jornada ya está confirmada');

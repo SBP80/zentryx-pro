@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - BACKEND MANAGER
+// V3129 - PROTEGER CONTINUACIONES DE JORNADAS REMOTAS EN LA MISMA COLA
 // V3128 - PROTEGER COLA COMPUESTA Y NO DESCARTAR OPERACIONES NO CONFIRMADAS
 // V3127 - CONFIRMACION CONJUNTA DE UNA JORNADA LOCAL VERIFICADA
 // V3126 - RESERVA LOCAL DE FICHAJES EN COLA EXISTENTE SIN ENVIO LEGACY
@@ -10,7 +11,7 @@
 (function(){
 "use strict";
 
-const ZX_BACKEND_VERSION="3128";
+const ZX_BACKEND_VERSION="3129";
 const RUNTIME_KEY="__zentryx_backend_runtime";
 const MAX_SYNCED_QUEUE_ITEMS=100;
 const MAX_QUEUE_ATTEMPTS=8;
@@ -247,11 +248,13 @@ function queueGet(){
   return Array.isArray(q) ? q : [];
 }
 
+function fichajeProtegido(item){return ["fichaje_local_v1","fichaje_continuacion_v1"].includes(item?.action);}
+
 function compactQueue(list){
   const source=Array.isArray(list) ? list : [];
   // Solo limitar el historial confirmado antiguo; nunca quitar errores ni fichajes compuestos.
-  const protegidos=source.filter(item=>item&&(item.status!=="synced"||item.action==="fichaje_local_v1"));
-  const historial=source.filter(item=>item&&item.status==="synced"&&item.action!=="fichaje_local_v1").slice(-MAX_SYNCED_QUEUE_ITEMS);
+  const protegidos=source.filter(item=>item&&(item.status!=="synced"||fichajeProtegido(item)));
+  const historial=source.filter(item=>item&&item.status==="synced"&&!fichajeProtegido(item)).slice(-MAX_SYNCED_QUEUE_ITEMS);
   return protegidos.concat(historial);
 }
 
@@ -296,7 +299,7 @@ function queuePrune(){
   let duplicates=0, removedSynced=0;
   list.forEach(function(item){
     if(!item) return;
-    if(item.action==="fichaje_local_v1"){cleaned.push(item);return;}
+    if(fichajeProtegido(item)){cleaned.push(item);return;}
     if(item.status==="synced"){
       const t=Date.parse(item.synced_at||item.created_at||"");
       if(Number.isFinite(t) && Date.now()-t>7*86400000){ removedSynced++; return; }
@@ -315,7 +318,7 @@ function queueRetryErrors(){
   const list=JSON.parse(JSON.stringify(original));
   let changed=0;
   list.forEach(function(item){
-    if(item && item.status==="error" && item.action!=="fichaje_local_v1"){
+    if(item && item.status==="error" && !fichajeProtegido(item)){
       item.status="pending"; item.attempts=0; item.error=""; delete item.failed_at; changed++;
     }
   });
@@ -646,7 +649,7 @@ async function syncInternal(){
   for(const item of list){
     if(!item || item.status!=="pending") continue;
     // El motor antiguo no puede enviar ni marcar como error estos registros compuestos.
-    if(item.action==="fichaje_local_v1") continue;
+    if(fichajeProtegido(item)) continue;
     // Guardar solamente el resultado de esta operación, sobre la cola más reciente.
     // Una operación nueva añadida mientras se esperaba la respuesta no se sobrescribe.
     const saveItem=()=>{

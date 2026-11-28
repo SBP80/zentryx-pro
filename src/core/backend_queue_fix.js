@@ -1,10 +1,11 @@
 // ZENTRYX PRO - backend_queue_fix.js
+// V1006 - CONSERVAR TAMBIEN CONTINUACIONES DE JORNADAS REMOTAS
 // V1005 - LECTURA ESTRICTA Y CONSERVACION DE FICHAJES COMPUESTOS
 // V1004 - NO REACTIVA OPERACIONES YA SINCRONIZADAS
 (function(){
 "use strict";
 
-const FIX_VERSION="1005";
+const FIX_VERSION="1006";
 const QUEUE_KEY="zentryx_backend_queue";
 let sincronizacionAutomaticaLanzada=false;
 
@@ -102,7 +103,7 @@ function esErrorReparable(item){
 }
 
 function corregirOperacion(item,opciones){
-  if(!item || typeof item!=="object" || item.action==="fichaje_local_v1") return item;
+  if(!item || typeof item!=="object" || ["fichaje_local_v1","fichaje_continuacion_v1"].includes(item.action)) return item;
 
   const copia={...item};
   copia.data=corregirDato(copia.table,copia.data);
@@ -165,7 +166,7 @@ function deduplicarCola(){
 
   lista.forEach(function(item){
     if(!item) return;
-    if(item.action==="fichaje_local_v1"){limpia.push(item);return;}
+    if(["fichaje_local_v1","fichaje_continuacion_v1"].includes(item.action)){limpia.push(item);return;}
 
     if(item.status==="synced"){
       const fecha=Date.parse(item.synced_at||item.created_at||"");
