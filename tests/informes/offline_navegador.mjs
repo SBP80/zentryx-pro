@@ -29,13 +29,10 @@ const browser=await ({chromium,webkit}[motor]).launch();
 console.log("Motor de prueba:",motor);
 try{
  const ctx=await browser.newContext({serviceWorkers:"allow",viewport:{width:390,height:844},isMobile:true,hasTouch:true});
- let offline=false;
- await ctx.route("**/*",route=>{
-  const u=new URL(route.request().url());
-  // El navegador no puede acceder a Supabase ni a otros servicios externos.
-  if(offline||route.request().method()!=="GET"||!(u.origin===origin||u.origin==="https://cdn.jsdelivr.net"))return route.abort();
-  return route.continue();
- });
+ // No interceptar con Web Inspector los recursos que debe resolver el receptor.
+ // El servidor local solo sirve GET de archivos estáticos y su CSP bloquea el backend.
+ // Se bloquean los otros orígenes, no los archivos locales ni la biblioteca CDN.
+ await ctx.route(u=>u.origin!==origin&&u.origin!==new URL(cdn).origin,route=>route.abort());
  const page=await ctx.newPage();
  page.on("pageerror",e=>console.log("Error de página:",e.name,String(e.message).slice(0,200)));
  page.on("console",m=>{if(m.type()==="warning"||m.type()==="error")console.log("Navegador:",m.text().slice(0,200));});
@@ -70,14 +67,13 @@ try{
  // No hay sesión de prueba ni se introducen credenciales.
  assert.equal(await page.evaluate(()=>window.ZENTRYX_sessionValid()),false);
  await page.close();
- offline=true;
  // WebKit Linux: el modo offline del automatizador puede abortar la navegación antes del receptor.
  // El servidor se cierra realmente en ambos motores; Chromium conserva también la emulación offline.
  if(motor==="chromium")await ctx.setOffline(true);
  await new Promise(r=>server.close(r));
  assert.equal(server.listening,false);
  await assert.rejects(fetch(origin+"/index.html?v=3680&t=42"));
- console.log("Servidor detenido y acceso directo imposible; modo de red:",motor==="chromium"?"offline emulado adicional":"servidor detenido y rutas externas bloqueadas");
+ console.log("Servidor detenido y acceso directo imposible; modo de red:",motor==="chromium"?"offline emulado adicional":"servidor detenido; CDN permitido para aislar la navegación local");
  const local=await ctx.newPage();
  const respuesta=await local.goto(origin+"/index.html?v=3680&t=42",{waitUntil:"load",timeout:30000});
  assert.equal(respuesta.status(),200);
@@ -89,7 +85,7 @@ try{
  assert.equal(await local.evaluate(()=>typeof window.supabase?.createClient),"function");
  assert.equal(await local.evaluate(()=>window.ZENTRYX_sessionValid()),false);
  assert.match(await local.locator("body").innerText(),/V3680/);
- console.log("OK: apertura desde una página nueva con servidor detenido y solicitudes de red bloqueadas.");
+ console.log("OK: apertura desde una página nueva con servidor detenido.");
  await local.goto(origin+"/app.html?v=3680&t=43",{waitUntil:"load",timeout:30000}).catch(e=>{if(!/interrupted|ERR_ABORTED/.test(String(e)))throw e;});
  await local.waitForURL(/index\.html/, {timeout:30000});
  assert.equal(await local.evaluate(()=>window.ZENTRYX_sessionValid()),false);
