@@ -1,0 +1,65 @@
+// Prueba de navegador real: archivos del repositorio, sin sesión ni backend de producción.
+import assert from "node:assert/strict";
+import {createServer} from "node:http";
+import {readFile} from "node:fs/promises";
+import {chromium} from "playwright";
+const raiz=new URL("../../",import.meta.url);
+const cdn="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2";
+const html=await Promise.all(["app.html","index.html"].map(p=>readFile(new URL(p,raiz),"utf8")));
+const rutas=[...new Set(html.flatMap(h=>[...h.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g),...h.matchAll(/<link\b[^>]*rel="manifest"[^>]*href="([^"]+)"/g)].map(m=>m[1])))];
+const locales=new Set(["index.html","app.html","sw-avisos.js",...rutas.filter(r=>!r.startsWith("https:")).map(r=>r.split("?")[0])]);
+const server=createServer(async(req,res)=>{
+ const url=new URL(req.url,"http://127.0.0.1");
+ const path=url.pathname.slice(1)||"index.html";
+ if(req.method!=="GET"||!locales.has(path)){res.writeHead(404);res.end();return;}
+ try{
+  const data=await readFile(new URL(path,raiz));
+  const tipo=path.endsWith(".js")?"text/javascript":path.endsWith(".json")?"application/json":"text/html";
+  res.writeHead(200,{"Content-Type":tipo+"; charset=utf-8","Cache-Control":"no-store","Content-Security-Policy":"connect-src 'self' https://cdn.jsdelivr.net; worker-src 'self'; object-src 'none'"});
+  res.end(data);
+ }catch(_){res.writeHead(404);res.end();}
+});
+await new Promise(r=>server.listen(0,"127.0.0.1",r));
+const origin="http://127.0.0.1:"+server.address().port;
+const browser=await chromium.launch();
+try{
+ const ctx=await browser.newContext({serviceWorkers:"allow",viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+ let offline=false;
+ await ctx.route("**/*",route=>{
+  const u=new URL(route.request().url());
+  // El navegador no puede acceder a Supabase ni a otros servicios externos.
+  if(offline||route.request().method()!=="GET"||!(u.origin===origin||u.origin==="https://cdn.jsdelivr.net"))return route.abort();
+  return route.continue();
+ });
+ const page=await ctx.newPage();
+ await page.goto(origin+"/index.html",{waitUntil:"load",timeout:60000});
+ await page.waitForFunction(async()=>{
+  const reg=await navigator.serviceWorker.getRegistration();
+  return reg?.active?.state==="activated";
+ },null,{timeout:90000});
+ const esperado=["app.html","index.html",...rutas].map(p=>new URL(p,origin+"/").href).sort();
+ const guardados=await page.evaluate(async()=>{const c=await caches.open("zx-shell:"+location.origin+"/:3680");return (await c.keys()).map(x=>x.url).sort();});
+ assert.deepEqual(guardados,esperado);
+ assert.equal(guardados.length,38);
+ console.log("OK: 38 recursos reales guardados por el receptor activo.");
+ // No hay sesión de prueba ni se introducen credenciales.
+ assert.equal(await page.evaluate(()=>window.ZENTRYX_sessionValid()),false);
+ await page.close();
+ offline=true;
+ await ctx.setOffline(true);
+ await new Promise(r=>server.close(r));
+ const local=await ctx.newPage();
+ const respuesta=await local.goto(origin+"/index.html?v=3680&t=42",{waitUntil:"load",timeout:30000});
+ assert.equal(respuesta.status(),200);
+ assert.equal(respuesta.fromServiceWorker(),true);
+ assert.equal(await local.evaluate(()=>String(window.ZX_VERSION)),"3680");
+ assert.equal(await local.evaluate(()=>typeof window.supabase?.createClient),"function");
+ assert.equal(await local.evaluate(()=>window.ZENTRYX_sessionValid()),false);
+ assert.match(await local.locator("body").innerText(),/V3680/);
+ console.log("OK: apertura sin servidor local ni conexión, desde una página nueva.");
+ await local.goto(origin+"/app.html?v=3680&t=43",{waitUntil:"load",timeout:30000}).catch(e=>{if(!/interrupted|ERR_ABORTED/.test(String(e)))throw e;});
+ await local.waitForURL(/index\.html/, {timeout:30000});
+ assert.equal(await local.evaluate(()=>window.ZENTRYX_sessionValid()),false);
+ console.log("OK: acceso a app sin sesión redirige al acceso normal incluso sin Internet.");
+ await ctx.close();
+}finally{await browser.close();if(server.listening)await new Promise(r=>server.close(r));}

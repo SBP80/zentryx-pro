@@ -14,3 +14,13 @@ jobs:
           persist-credentials: false
       - run: node --test tests/informes/sw-avisos.test.mjs tests/informes/avisos_navegacion.test.mjs tests/informes/offline_inicio.test.mjs
       - run: node --check src/ui/layout.js
+  navegador:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: npm install --no-save --no-package-lock --ignore-scripts playwright@1.57.0
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/informes/offline_navegador.mjs
