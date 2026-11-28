@@ -95,3 +95,9 @@ test("27 un resultado no booleano no equivale a autorización",async()=>{
  const autenticar=crearIdentidadFichaje({issuer,reloj:()=>now,auth:{async getUser(){return {data:{user:{id:propietario,role:"authenticated",is_anonymous:false,app_metadata:metaF}},error:null};}},sesionVigente:async()=>true,leerTrabajador:async()=>({id:usuario_id,empresa_id,activo:true,estado:"Activo"}),autorizarFichaje:async()=>({ok:true})});
  assert.equal(await autenticar(tokenF()),null);
 });
+
+test("lector Cloud usa exclusivamente comprobación privada con identidad parametrizada",async()=>{
+ const consultas=[];const a=crearLecturasIdentidad({async query(sql,p){consultas.push([sql,p]);return {rows:[{vigente:true}]};}},{sesionesPrivadas:true});
+ assert.equal(await a.sesionVigente({id:sesion,propietario}),true);
+ assert.equal(consultas.length,1);assert.ok(consultas[0][0].includes("zx_fichaje_privado.sesion_vigente"));assert.ok(consultas[0][0].includes("set_config"));assert.ok(!consultas[0][0].includes("from auth.sessions"));assert.deepEqual(consultas[0][1],[sesion,propietario]);
+});

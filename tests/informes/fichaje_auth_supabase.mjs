@@ -50,11 +50,14 @@ try{
  await propietario.query(await readFile(new URL("./fichaje_auth_fixture.sql",import.meta.url),"utf8"));
  // Reutilizar el candidato existente únicamente en Supabase desechable de CI.
  await propietario.query(await readFile(new URL("../../sql/pendientes/SQL_FICHAJE_ID_OPERACION_V1.sql",import.meta.url),"utf8"));
+ await propietario.query(await readFile(new URL("../../sql/pruebas/SQL_FICHAJE_SESION_PRIVADA_V1.sql",import.meta.url),"utf8"));
  const altaPublica=await pedir("/auth/v1/signup",{method:"POST",body:{email:"alta-no-permitida@example.invalid",password}});assert.equal(altaPublica.ok,false,"Alta pública debe permanecer desactivada");
  await lector.query("set role zx_fichaje_prueba");
- const alcance=await lector.query("select current_user as rol,has_schema_privilege(current_user,'auth','USAGE') as auth,has_column_privilege(current_user,'auth.sessions','id','SELECT') as sesiones");
- assert.deepEqual(alcance.rows[0],{rol:"zx_fichaje_prueba",auth:true,sesiones:true});
- const lecturas=crearLecturasIdentidad(lector),autorizarFichaje=crearAutorizacionFichaje(lector);
+ const alcance=await lector.query("select current_user as rol,has_column_privilege(current_user,'auth.sessions','id','SELECT') as sesiones,has_function_privilege(current_user,'zx_fichaje_privado.sesion_vigente(uuid,uuid)','EXECUTE') as funcion");
+ assert.deepEqual(alcance.rows[0],{rol:"zx_fichaje_prueba",sesiones:false,funcion:true});
+ const expuesto=await propietario.query("select bool_or(has_schema_privilege(r,'zx_fichaje_privado','USAGE') or has_function_privilege(r,'zx_fichaje_privado.sesion_vigente(uuid,uuid)','EXECUTE')) as expuesto from (values ('anon'),('authenticated'),('service_role'),('zx_fichaje_escritura_prueba'),('zx_fichaje_cierre_prueba')) t(r)");
+ assert.equal(expuesto.rows[0].expuesto,false);
+ const lecturas=crearLecturasIdentidad(lector,{sesionesPrivadas:true}),autorizarFichaje=crearAutorizacionFichaje(lector);
  const auth={async getUser(jwt){const r=await pedir("/auth/v1/user",{jwt});return {data:{user:r.ok?r.data:null},error:r.ok?null:new Error("Auth rechazó token")};}};
  const autenticar=crearIdentidadFichaje({issuer,auth,...lecturas,autorizarFichaje});
  const a=await alta("fichaje-a@example.invalid",metadata(u1,empresa)),b=await alta("fichaje-b@example.invalid",metadata(u2,empresa));
@@ -70,6 +73,11 @@ try{
  assert.deepEqual(ua.app_metadata?.zentryx_fichaje_offline_habilitado,true);
  assert.equal(ca.app_metadata?.zentryx_fichaje_offline_habilitado,true);
  assert.equal(await lecturas.sesionVigente({id:ca.session_id,propietario:a.id}),true,"El rol lector debe poder comprobar la sesión real");
+ assert.equal(await lecturas.sesionVigente({id:ca.session_id,propietario:b.id}),false);
+ assert.equal(await lecturas.sesionVigente({id:"00000000-0000-4000-8000-000000000098",propietario:a.id}),false);
+ const sinIdentidad=await lector.query("select zx_fichaje_privado.sesion_vigente($1::uuid,$2::uuid) as vigente",[ca.session_id,a.id]);assert.equal(sinIdentidad.rows[0].vigente,false);
+ await assert.rejects(lector.query("select id from auth.sessions"),{code:"42501"});
+ console.log("OK: comprobación privada de sesión, sin SELECT de Auth ni acceso desde navegador, propietario equivocado rechazado.");
  const trabajadorA=await lecturas.leerTrabajador({usuario_id:u1,empresa_id:empresa});
  assert.deepEqual(trabajadorA,{id:u1,empresa_id:empresa,activo:true,estado:"Activo"});
  assert.equal(await autorizarFichaje({identidad:{verificado:true,propietario:a.id,usuario_id:u1,empresa_id:empresa},trabajador:trabajadorA}),true,"Las tablas protegidas y el permiso explícito deben autorizar");

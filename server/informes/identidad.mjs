@@ -1,4 +1,5 @@
-// Zentryx PRO - Identidad de servidor V2: verificación común para informes y fichaje.
+// Zentryx PRO - Identidad de servidor V3: lectura privada de sesiones para Cloud.
+// V2: verificación común para informes y fichaje.
 // V1 conservada como comportamiento por defecto de informes. Candidato no desplegado.
 // Exclusivamente servidor. No confía en la sesión local de Zentryx ni en user_metadata.
 // El cliente Supabase debe estar configurado para el proyecto correcto, sin persistir
@@ -67,12 +68,18 @@ export function crearIdentidadFichaje(opciones){
 }
 // Conexión exclusivamente de servidor y con acceso de lectura limitado.
 // El rol de archivo no recibe automáticamente acceso a auth.sessions.
-export function crearLecturasIdentidad(pool){
+export function crearLecturasIdentidad(pool,{sesionesPrivadas=false}={}){
   if(typeof pool?.query!=="function")throw Error("Lecturas de identidad sin configurar.");
   return Object.freeze({
     async sesionVigente({id,propietario}){
       if(!esUUID(id)||!esUUID(propietario))return false;
-      const r=await pool.query("select exists(select 1 from auth.sessions where id=$1::uuid and user_id=$2::uuid and (not_after is null or not_after>clock_timestamp())) as vigente",[id,propietario]);
+      // El propietario procede exclusivamente del resultado verificado de Auth.
+      // El GUC se establece en esta sentencia y no persiste al terminar la transacción.
+      // En Cloud no dar al lector acceso a las tablas internas de Auth.
+      const consulta=sesionesPrivadas
+       ?"with identidad as materialized (select set_config('request.jwt.claim.sub',$2::text,true) as propietario) select zx_fichaje_privado.sesion_vigente($1::uuid,$2::uuid) as vigente from identidad where identidad.propietario=$2::text"
+       :"select exists(select 1 from auth.sessions where id=$1::uuid and user_id=$2::uuid and (not_after is null or not_after>clock_timestamp())) as vigente";
+      const r=await pool.query(consulta,[id,propietario]);
       return r.rows?.[0]?.vigente===true;
     },
     async leerTrabajador({usuario_id,empresa_id}){
