@@ -1,5 +1,6 @@
-// Zentryx PRO - Conexión del programador de avisos V2.
+// Zentryx PRO - Conexión del programador de avisos V3. Piloto limitado a un destino.
 // Solo servidor: usa las tablas ya previstas, sin crear otras ni escribir fichajes.
+import {createHash} from "node:crypto";
 import {crearProgramadorAvisos} from "./programador_avisos.mjs";
 import {crearAlmacenAvisos} from "./avisos_archivo.mjs";
 import {crearAlmacenDispositivos,validarEndpoint} from "./dispositivos.mjs";
@@ -31,18 +32,31 @@ const cuentas=[
 const suscripcionActiva="exists(select 1 from zx_avisos_privado.suscripciones s where s.propietario::text=c.propietario and s.usuario_id::text=c.usuario_id and s.empresa_id=c.empresa_id and s.activa and s.vence_en>clock_timestamp())";
 const empresaActiva="exists(select 1 from zx_avisos_privado.preferencias p where p.empresa_id=c.empresa_id and p.habilitado)";
 function principal(r){const p={verificado:true,propietario:r?.propietario,usuario_id:r?.usuario_id,empresa_id:r?.empresa_id};return valido(p)?Object.freeze(p):null;}
-export function crearAutorizacionesAvisos(pool){
+// Configuración del piloto exclusivamente del servidor, nunca del navegador.
+function configurarPiloto(p){
+ if(p==null)return null;
+ if(!validoId(p.propietario)||!validoId(p.usuario_id)||!empresa(p.empresa_id)||typeof p.huella!=="string"||!/^[a-f0-9]{64}$/.test(p.huella))throw Error("Destino piloto no válido.");
+ return Object.freeze({propietario:p.propietario,usuario_id:p.usuario_id,empresa_id:p.empresa_id,huella:p.huella});
+}
+const huellaEndpoint=endpoint=>createHash("sha256").update(endpoint,"utf8").digest("hex");
+export function crearAutorizacionesAvisos(pool,{piloto=null}={}){
+ const destino=configurarPiloto(piloto);
+ const coincide=p=>!destino||mismo(p,destino);
+ const consultaCuentas=cuentas+(destino?" and a.raw_app_meta_data->'zentryx_avisos_piloto'='true'::jsonb and a.email_confirmed_at is not null and lower(u.rol)='administrador'":"");
+ const suscripcionPiloto=destino?" and exists(select 1 from zx_avisos_privado.suscripciones sp where sp.propietario::text=c.propietario and sp.usuario_id::text=c.usuario_id and sp.empresa_id=c.empresa_id and sp.activa and sp.vence_en>clock_timestamp() and encode(sha256(convert_to(sp.endpoint,'UTF8')),'hex')=$4)":"";
+
  if(typeof pool?.query!=="function")throw Error("Autorización de avisos sin configurar.");
  async function cuentaActual(usuario_id,empresa_id){
-  if(!validoId(usuario_id)||!empresa(empresa_id))return null;
-  const r=await pool.query("select * from ("+cuentas+") c where c.usuario_id=$1 and c.empresa_id=$2 limit 2",[usuario_id,empresa_id]);
-  return r.rows?.length===1?principal(r.rows[0]):null;
+  if(!validoId(usuario_id)||!empresa(empresa_id)||(destino&&(usuario_id!==destino.usuario_id||empresa_id!==destino.empresa_id)))return null;
+  const r=await pool.query("select * from ("+consultaCuentas+") c where c.usuario_id=$1 and c.empresa_id=$2 limit 2",[usuario_id,empresa_id]);
+  const p=r.rows?.length===1?principal(r.rows[0]):null;
+  return p&&coincide(p)?p:null;
  }
  async function autorizarTrabajador(p){
-  if(!valido(p))return null;
+  if(!valido(p)||!coincide(p))return null;
   const actual=await cuentaActual(p.usuario_id,p.empresa_id);
   if(!actual||!mismo(p,actual))return null;
-  const r=await pool.query("select exists(select 1 from (select $1::text as propietario,$2::text as usuario_id,$3::text as empresa_id) c where "+suscripcionActiva+" and "+empresaActiva+") as permitido",[p.propietario,p.usuario_id,p.empresa_id]);
+  const r=await pool.query("select exists(select 1 from (select $1::text as propietario,$2::text as usuario_id,$3::text as empresa_id) c where "+suscripcionActiva+" and "+empresaActiva+suscripcionPiloto+") as permitido",destino?[p.propietario,p.usuario_id,p.empresa_id,destino.huella]:[p.propietario,p.usuario_id,p.empresa_id]);
   return r.rows?.[0]?.permitido===true?actual:null;
  }
  async function autorizarAviso(a){
@@ -55,14 +69,14 @@ export function crearAutorizacionesAvisos(pool){
  return Object.freeze({
   async listarTrabajadores({limite}){
    if(!Number.isInteger(limite)||limite<1||limite>501)throw Error("Límite de trabajadores no válido.");
-   const r=await pool.query("select c.* from ("+cuentas+") c where "+suscripcionActiva+" and "+empresaActiva+" order by c.empresa_id,c.usuario_id,c.propietario limit $1",[limite]);
+   const r=await pool.query("select c.* from ("+consultaCuentas+") c where "+suscripcionActiva+" and "+empresaActiva+(destino?" and c.propietario=$2 and c.usuario_id=$3 and c.empresa_id=$4":"")+" order by c.empresa_id,c.usuario_id,c.propietario limit $1",destino?[limite,destino.propietario,destino.usuario_id,destino.empresa_id]:[limite]);
    if(!Array.isArray(r.rows))throw Error("Lectura incompleta de trabajadores.");
-   return r.rows.map(principal);
+   return r.rows.map(principal).filter(p=>p&&coincide(p));
   },
   autorizarTrabajador,autorizarAviso,
   async autorizarDispositivo(p,a,s){
-   if(!valido(p)||!avisoValido(a)||p.usuario_id!==a.usuario_id||p.empresa_id!==a.empresa_id)return false;
-   try{validarEndpoint(s?.endpoint);}catch(_){return false;}
+   if(!valido(p)||!coincide(p)||!avisoValido(a)||p.usuario_id!==a.usuario_id||p.empresa_id!==a.empresa_id)return false;
+   try{const endpoint=validarEndpoint(s?.endpoint);if(destino&&huellaEndpoint(endpoint)!==destino.huella)return false;}catch(_){return false;}
    if(typeof s.keys?.p256dh!=="string"||typeof s.keys?.auth!=="string")return false;
    const actual=await autorizarAviso(a);
    if(!actual||!mismo(actual,p))return false;
@@ -71,8 +85,11 @@ export function crearAutorizacionesAvisos(pool){
   }
  });
 }
-export function crearRuntimeAvisos({pool,webpush,clavePublica,clavePrivada,contacto,habilitado=false,reloj=Date.now,fetcher,maxTrabajadores=100,maxDuracionMs=45000}){
- const auth=crearAutorizacionesAvisos(pool),almacen=crearAlmacenAvisos(pool),dispositivos=crearAlmacenDispositivos(pool),fuentes=crearFuentesLaboralesAvisos(pool,{reloj});
+export function crearRuntimeAvisos({pool,webpush,clavePublica,clavePrivada,contacto,habilitado=false,piloto=null,reloj=Date.now,fetcher,maxTrabajadores=100,maxDuracionMs=45000}){
+ const destino=configurarPiloto(piloto);
+ if(habilitado===true&&!destino)throw Error("Destino piloto obligatorio.");
+ const auth=crearAutorizacionesAvisos(pool,{piloto:destino}),almacen=crearAlmacenAvisos(pool),baseDispositivos=crearAlmacenDispositivos(pool),fuentes=crearFuentesLaboralesAvisos(pool,{reloj});
+ const dispositivos=destino?{...baseDispositivos,async listarActivas(p){if(!mismo(p,destino))return [];return (await baseDispositivos.listarActivas(p)).filter(s=>huellaEndpoint(s.endpoint)===destino.huella);}}:baseDispositivos;
  const emisor=crearEmisorWebPush({webpush,clavePublica,clavePrivada,contacto,habilitado:habilitado===true,fetcher,dispositivos,autorizarAviso:auth.autorizarAviso,
   async autorizarDispositivo(p,a,s){
    if(!await auth.autorizarDispositivo(p,a,s))return false;

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {createECDH} from "node:crypto";
+import {createECDH,createHash} from "node:crypto";
 import {crearAutorizacionesAvisos,crearRuntimeAvisos} from "../../server/informes/runtime_avisos.mjs";
 
 const now=Date.parse("2026-11-27T07:05:00Z");
@@ -10,22 +10,24 @@ const ec=createECDH("prime256v1");ec.generateKeys();
 const pub=ec.getPublicKey().toString("base64url"),priv=ec.getPrivateKey().toString("base64url");
 const cliente=createECDH("prime256v1");cliente.generateKeys();
 const sub={endpoint:"https://web.push.apple.com/prueba-ficticia",keys:{p256dh:cliente.getPublicKey().toString("base64url"),auth:Buffer.alloc(16,7).toString("base64url")}};
+const piloto={...p,huella:createHash("sha256").update(sub.endpoint).digest("hex")};
+const antiguo={...sub,endpoint:"https://web.push.apple.com/prueba-antigua"};
 const a={usuario_id:p.usuario_id,empresa_id:p.empresa_id,fecha:"2026-11-27",tipo:"entrada",clave:JSON.stringify([p.empresa_id,p.usuario_id,"2026-11-27","entrada"])};
 const pref={habilitado:true,avisar_comida:true,inicio_comida:"14:00",fin_comida:"15:00",avisar_normales:true,informe_normales:"17:05",avisar_extras:true,informe_extras:"17:05",margen_min:0};
 function entorno(){
- const st={ahora:now,cuentas:[p],permitido:true,vigente:true,reservas:new Map(),preferencias:{...pref},eventos:[],lecturas:0,antesLeer:null,envios:[],llamadas:[],status:201,bajas:0};
+ const st={ahora:now,cuentas:[p],permitido:true,vigente:true,habitual:true,lista:[sub],reservas:new Map(),preferencias:{...pref},eventos:[],lecturas:0,antesLeer:null,envios:[],llamadas:[],status:201,bajas:0};
  const claveDB=params=>JSON.stringify(params[4]===2?params.slice(0,5):params.slice(0,4));
  const filas=rows=>({rows,rowCount:rows.length});
  const pool={async query(sql,params){
   st.llamadas.push({sql,params});
   if(sql.includes("from auth.users"))return filas(st.cuentas);
-  if(sql.includes("as permitido"))return filas([{permitido:st.permitido&&st.preferencias.habilitado}]);
+  if(sql.includes("as permitido"))return filas([{permitido:st.permitido&&st.preferencias.habilitado&&(params.length!==4||st.habitual&&st.vigente&&params[3]===piloto.huella)}]);
   if(sql.includes("as reservado")&&sql.includes("select exists"))return filas([{reservado:st.reservas.get(claveDB(params))==="reservado"}]);
   if(sql.includes("as vigente"))return filas([{vigente:st.vigente}]);
   if(sql.includes("zx_avisos_privado.reservar(")){const k=claveDB(params),r=!st.reservas.has(k);if(r)st.reservas.set(k,"reservado");return filas([{reservado:r}]);}
   if(sql.includes("zx_avisos_privado.registrar(")){const k=claveDB(params);if(st.reservas.get(k)!=="reservado")return filas([{registrado:false}]);st.reservas.set(k,params[5]);return filas([{registrado:true}]);}
   if(sql.includes("select habilitado,avisar_comida"))return filas([st.preferencias]);
-  if(sql.startsWith("select endpoint,p256dh,auth_secret"))return filas(st.vigente?[{endpoint:sub.endpoint,p256dh:sub.keys.p256dh,auth_secret:sub.keys.auth}]:[]);
+  if(sql.startsWith("select endpoint,p256dh,auth_secret"))return filas(st.vigente?st.lista.map(s=>({endpoint:s.endpoint,p256dh:s.keys.p256dh,auth_secret:s.keys.auth})):[]);
   if(sql.startsWith("update zx_avisos_privado.suscripciones")){st.bajas++;st.vigente=false;return filas([{ok:1}]);}
   throw Error("Consulta inesperada");
  },async connect(){return {async query(sql,params){
@@ -40,7 +42,7 @@ function entorno(){
   if(sql.includes("from public.festivos")||sql.includes("from public.solicitudes_laborales")||sql.includes("from public.jornadas")||sql.includes("from public.informes_semanales_archivo"))return filas([]);
   throw Error("Consulta laboral inesperada");
  },release(){}};}};
- const opciones={pool,webpush:{generateRequestDetails(s,payload){return {endpoint:s.endpoint,method:"POST",headers:{"Content-Encoding":"aes128gcm",Authorization:"vapid prueba"},body:Buffer.from(payload)};}},clavePublica:pub,clavePrivada:priv,contacto:"mailto:prueba@example.invalid",habilitado:true,reloj:()=>st.ahora,fetcher:async(url,init)=>{st.envios.push({url,init});return {status:st.status};}};
+ const opciones={pool,webpush:{generateRequestDetails(s,payload){return {endpoint:s.endpoint,method:"POST",headers:{"Content-Encoding":"aes128gcm",Authorization:"vapid prueba"},body:Buffer.from(payload)};}},clavePublica:pub,clavePrivada:priv,contacto:"mailto:prueba@example.invalid",habilitado:true,piloto,reloj:()=>st.ahora,fetcher:async(url,init)=>{st.envios.push({url,init});return {status:st.status};}};
  return {st,pool,opciones,auth:crearAutorizacionesAvisos(pool)};
 }
 test("01 selecciona solamente cuentas habilitadas con suscripción activa",async()=>{
@@ -109,4 +111,31 @@ test("13 ciclo completo guarda y emite ambos avisos con ids distintos",async()=>
 test("14 fichaje después del primer aviso cancela el segundo en el runtime",async()=>{
  const e=entorno(),r=crearRuntimeAvisos(e.opciones);e.st.ahora=Date.parse("2026-11-27T07:00:00Z");
  await r.ejecutar();e.st.ahora+=300000;e.st.eventos=[{tipo:"entrada",created_at:"2026-11-27T07:03:00Z"}];await r.ejecutar();assert.equal(e.st.envios.length,1);
+});
+
+test("15 piloto requiere destino completo y no permite activación general accidental",()=>{
+ const e=entorno();assert.throws(()=>crearRuntimeAvisos({...e.opciones,piloto:null}),/obligatorio/);
+ assert.throws(()=>crearRuntimeAvisos({...e.opciones,piloto:{...piloto,huella:"falsa"}}),/no válido/);
+});
+test("16 piloto solo autoriza la cuenta exacta y exige metadatos de servidor",async()=>{
+ const e=entorno(),auth=crearAutorizacionesAvisos(e.pool,{piloto});
+ const ajeno={...p,usuario_id:"00000000-0000-4000-8000-000000000004"};
+ e.st.cuentas=[p,ajeno];assert.deepEqual(await auth.listarTrabajadores({limite:10}),[p]);
+ assert.match(e.st.llamadas[0].sql,/zentryx_avisos_piloto/);assert.match(e.st.llamadas[0].sql,/email_confirmed_at/);
+ assert.deepEqual(e.st.llamadas[0].params,[10,p.propietario,p.usuario_id,p.empresa_id]);
+ assert.equal(await auth.autorizarTrabajador(ajeno),null);
+});
+test("17 dos registros activos: solo el destino habitual recibe el aviso",async()=>{
+ const e=entorno();e.st.lista=[antiguo,sub];const r=await crearRuntimeAvisos(e.opciones).ejecutar();
+ assert.equal(r.aceptados,1);assert.deepEqual(e.st.envios.map(s=>s.url),[sub.endpoint]);
+});
+test("18 destino habitual ausente: no reserva ni usa el antiguo",async()=>{
+ const e=entorno();e.st.habitual=false;e.st.lista=[antiguo];const r=await crearRuntimeAvisos(e.opciones).ejecutar();
+ assert.equal(r.aceptados,0);assert.equal(e.st.reservas.size,0);assert.equal(e.st.envios.length,0);
+});
+test("19 autorización final rechaza el dispositivo antiguo aun con reserva",async()=>{
+ const e=entorno(),auth=crearAutorizacionesAvisos(e.pool,{piloto});e.st.reservas.set(a.clave,"reservado");
+ assert.equal(await auth.autorizarDispositivo(p,a,antiguo),false);
+ assert.equal(await auth.autorizarDispositivo(p,a,sub),true);
+ e.st.habitual=false;assert.equal(await auth.autorizarDispositivo(p,a,sub),false);
 });
