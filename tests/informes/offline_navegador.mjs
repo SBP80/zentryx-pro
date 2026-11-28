@@ -8,6 +8,7 @@ const cdn="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2";
 const html=await Promise.all(["app.html","index.html"].map(p=>readFile(new URL(p,raiz),"utf8")));
 const rutas=[...new Set(html.flatMap(h=>[...h.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g),...h.matchAll(/<link\b[^>]*rel="manifest"[^>]*href="([^"]+)"/g)].map(m=>m[1])))];
 const locales=new Set(["index.html","app.html","sw-avisos.js",...rutas.filter(r=>!r.startsWith("https:")).map(r=>r.split("?")[0])]);
+const servidos=new Map();
 const server=createServer(async(req,res)=>{
  const url=new URL(req.url,"http://127.0.0.1");
  const path=url.pathname.slice(1)||"index.html";
@@ -16,6 +17,7 @@ const server=createServer(async(req,res)=>{
   const data=await readFile(new URL(path,raiz));
   const tipo=path.endsWith(".js")?"text/javascript":path.endsWith(".json")?"application/json":"text/html";
   res.writeHead(200,{"Content-Type":tipo+"; charset=utf-8","Cache-Control":"no-store","Content-Security-Policy":"connect-src 'self' https://cdn.jsdelivr.net; worker-src 'self'; object-src 'none'"});
+  servidos.set(url.pathname+url.search,(servidos.get(url.pathname+url.search)||0)+1);
   res.end(data);
  }catch(_){res.writeHead(404);res.end();}
 });
@@ -32,13 +34,36 @@ try{
   return route.continue();
  });
  const page=await ctx.newPage();
+ page.on("pageerror",e=>console.log("Error de página:",e.name,String(e.message).slice(0,200)));
+ page.on("console",m=>{if(m.type()==="warning"||m.type()==="error")console.log("Navegador:",m.text().slice(0,200));});
+ ctx.on("serviceworker",w=>console.log("Receptor detectado:",w.url()));
  await page.goto(origin+"/index.html",{waitUntil:"load",timeout:60000});
  await page.waitForFunction(async()=>{
   const reg=await navigator.serviceWorker.getRegistration();
-  return reg?.active?.state==="activated";
+  return reg?.active?.state==="activated"&&reg.active.scriptURL===new URL("sw-avisos.js",location.href).href;
  },null,{timeout:90000});
  const esperado=["app.html","index.html",...rutas].map(p=>new URL(p,origin+"/").href).sort();
- const guardados=await page.evaluate(async()=>{const c=await caches.open("zx-shell:"+location.origin+"/:3680");return (await c.keys()).map(x=>x.url).sort();});
+ const leer=()=>page.evaluate(async()=>{
+  const reg=await navigator.serviceWorker.getRegistration();
+  const nombre="zx-shell:"+location.origin+"/:3680";
+  const nombres=await caches.keys();
+  const c=nombres.includes(nombre)?await caches.open(nombre):null;
+  return {activo:reg?.active?.state||null,script:reg?.active?.scriptURL||null,instalando:reg?.installing?.state||null,esperando:reg?.waiting?.state||null,nombres,guardados:c?(await c.keys()).map(x=>x.url).sort():[]};
+ });
+ const inicial=await leer();
+ console.log("Diagnóstico inicial:",JSON.stringify(inicial));
+ try{
+  await page.waitForFunction(async urls=>{
+   const n="zx-shell:"+location.origin+"/:3680";
+   if(!(await caches.keys()).includes(n))return false;
+   const c=await caches.open(n);
+   const ks=(await c.keys()).map(r=>r.url).sort();
+   return ks.length===urls.length&&ks.every((x,i)=>x===urls[i]);
+  },esperado,{timeout:30000,polling:250});
+ }catch(e){console.log("No se completó el almacenamiento en el plazo de prueba:",e.name);}
+ const final=await leer(),guardados=final.guardados;
+ console.log("Diagnóstico final:",JSON.stringify(final));
+ console.log("Archivos servidos por el servidor de pruebas:",JSON.stringify([...servidos]));
  assert.deepEqual(guardados,esperado);
  assert.equal(guardados.length,38);
  console.log("OK: 38 recursos reales guardados por el receptor activo.");
