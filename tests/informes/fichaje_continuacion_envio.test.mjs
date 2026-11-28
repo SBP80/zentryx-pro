@@ -1,0 +1,79 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {entorno,identidad} from "./fichaje_offline_fixture.mjs";
+import {guardarContinuacionLocal,consultarContinuacionLocal} from "../../src/core/fichaje_continuacion_cola.mjs";
+import {enviarContinuacionLocal} from "../../src/core/fichaje_continuacion_envio.mjs";
+const J="9007199254740993",Q="zentryx_backend_queue",h=t=>"2026-11-28T"+t+"Z";
+const uuid=n=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
+const copia=x=>JSON.parse(JSON.stringify(x));
+function base(){return {...identidad,completo:true,moduloActivo:true,permisoFichaje:true,comprobado_en:h("09:10:00"),valido_hasta:h("10:00:00"),jornada:{id:J,usuario_id:identidad.usuario_id,fecha:"2026-11-28",entrada:h("07:00:00"),estado:"abierta",segundos_objetivo:28800},fichajes:[{id:"1",jornada_id:J,usuario_id:identidad.usuario_id,tipo:"entrada",created_at:h("07:00:00")},{id:"2",jornada_id:J,usuario_id:identidad.usuario_id,tipo:"inicio_descanso",created_at:h("09:00:00")}]};}
+function preparar(e){
+ const b=base();
+ for(const [tipo,n,hora] of [["fin_descanso",20,"09:15:00"],["inicio_comida",21,"13:00:00"],["fin_comida",22,"14:00:00"],["salida",23,"16:15:00"]]){
+  const accion={...identidad,jornada_id:J,tipo,operacion_id:uuid(n),created_at:h(hora),...(tipo==="salida"?{km_vehiculo:142}:{})};
+  guardarContinuacionLocal(e.b,{identidad,accion,base:n===20?b:null});
+ }
+}
+function remoto(){
+ const datos=base(),estado={online:true,ident:{...identidad},perder:null,conflicto:false,omitir:false},envios=[];
+ const transporte={
+  async leerContinuacion(){return copia(datos);},
+  async insertarSiCoincide(p){
+   if(estado.conflicto)datos.fichajes[0].created_at=h("07:00:01");
+   if(JSON.stringify(datos)!==JSON.stringify(p.esperado))throw Error("conflicto transaccional");
+   if(estado.omitir)return;
+   assert.equal(Object.hasOwn(p.fichaje,"empresa_id"),false);
+   assert.equal(p.jornada_id,J);assert.notEqual(p.fichaje.tipo,"entrada");
+   const f={...copia(p.fichaje),id:String(datos.fichajes.length+1)};
+   datos.fichajes.push(f);envios.push(f.tipo);
+   if(estado.perder===f.tipo){estado.online=false;estado.perder=null;throw Error("respuesta perdida");}
+  }
+ };
+ const enviar=e=>enviarContinuacionLocal(e.b,{transporte,obtenerIdentidad:()=>estado.ident,hayConexion:()=>estado.online});
+ return {datos,estado,envios,transporte,enviar};
+}
+test("envía solo cuatro pendientes a la jornada existente",async()=>{
+ const e=entorno();preparar(e);const r=remoto(),antes=e.almacen.get(Q),v=await r.enviar(e);
+ assert.equal(v.recibos.length,4);assert.equal(v.pendienteCierre,true);assert.equal(r.datos.fichajes.length,6);assert.equal(r.datos.fichajes[0].id,"1");assert.equal(r.datos.fichajes.at(-1).km_vehiculo,142);assert.equal(e.almacen.get(Q),antes);
+});
+test("respuesta perdida y reinicio recuperan prefijo exacto sin duplicar",async()=>{
+ let e=entorno();preparar(e);const r=remoto(),antes=e.almacen.get(Q);r.estado.perder="inicio_comida";
+ await assert.rejects(r.enviar(e),/respuesta perdida/);assert.equal(r.datos.fichajes.length,4);assert.equal(e.almacen.get(Q),antes);
+ e=entorno(e.almacen,e.contador);r.estado.online=true;
+ assert.equal((await r.enviar(e)).recibos.length,4);assert.deepEqual(r.envios,["fin_descanso","inicio_comida","fin_comida","salida"]);
+});
+test("fichaje antiguo modificado impide todo envío",async()=>{
+ const e=entorno();preparar(e);const r=remoto();r.datos.fichajes[0].created_at=h("07:00:01");
+ await assert.rejects(r.enviar(e),{codigo:"ZX_CONFLICTO_REMOTO"});assert.equal(r.envios.length,0);assert.equal(e.b.queue.pending().length,4);
+});
+test("cierre remoto realizado en otro dispositivo detiene envío",async()=>{
+ const e=entorno();preparar(e);const r=remoto();r.datos.jornada.estado="cerrada";
+ await assert.rejects(r.enviar(e),{codigo:"ZX_CONFLICTO_REMOTO"});assert.equal(r.envios.length,0);
+});
+test("movimiento remoto nuevo no reconocido se rechaza",async()=>{
+ const e=entorno();preparar(e);const r=remoto();r.datos.fichajes.push({...r.datos.fichajes[1],id:"3",tipo:"fin_descanso",created_at:h("09:15:00")});
+ await assert.rejects(r.enviar(e),{codigo:"ZX_CONFLICTO_REMOTO"});assert.equal(r.envios.length,0);
+});
+test("cambio entre lectura e inserción requiere comparación transaccional",async()=>{
+ const e=entorno();preparar(e);const r=remoto();r.estado.conflicto=true;
+ await assert.rejects(r.enviar(e),/conflicto transaccional/);assert.equal(r.envios.length,0);assert.equal(e.b.queue.pending().length,4);
+});
+test("confirmación aparente sin escritura no retira pendientes",async()=>{
+ const e=entorno();preparar(e);const r=remoto();r.estado.omitir=true;
+ await assert.rejects(r.enviar(e),{codigo:"ZX_CONFLICTO_REMOTO"});assert.equal(e.b.queue.pending().length,4);
+});
+test("reintento con microsegundos remotos diferentes no acepta coincidencia",async()=>{
+ const e=entorno();preparar(e);const r=remoto();const original=r.transporte.insertarSiCoincide;
+ r.transporte.insertarSiCoincide=async p=>{await original(p);r.datos.fichajes.at(-1).created_at="2026-11-28T09:15:00.000001Z";};
+ await assert.rejects(r.enviar(e),{codigo:"ZX_CONFLICTO_REMOTO"});assert.equal(r.envios.length,1);
+});
+test("cambio de sesión tras insertar conserva cola y detiene siguiente envío",async()=>{
+ const e=entorno();preparar(e);const r=remoto(),original=r.transporte.insertarSiCoincide;
+ r.transporte.insertarSiCoincide=async p=>{await original(p);r.estado.ident={...identidad,empresa_id:"otra"};};
+ await assert.rejects(r.enviar(e),{codigo:"ZX_SESION_CAMBIADA"});assert.equal(r.envios.length,1);assert.equal(e.b.queue.pending().length,4);
+});
+test("envío simultáneo de la misma cola se bloquea",async()=>{
+ const e=entorno();preparar(e);const r=remoto();let liberar;const espera=new Promise(v=>liberar=v),original=r.transporte.leerContinuacion;
+ r.transporte.leerContinuacion=async()=>{await espera;return original();};
+ const p=r.enviar(e);await assert.rejects(r.enviar(e),{codigo:"ZX_ENVIO_EN_CURSO"});liberar();assert.equal((await p).recibos.length,4);
+});
