@@ -1,4 +1,4 @@
-// V1001 - Ejecuta el módulo real V3227 en un entorno ficticio, sin red ni GPS.
+// V1001 - Ejecuta el módulo real V3228 en un entorno ficticio, sin red ni GPS.
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
@@ -35,7 +35,7 @@ function entorno(){
  return {p:window.__prueba,avisos,escrituras,poner,campos,v,prompt:x=>respuestaPrompt=x};
 }
 test("Vehículos V3227: cero explícito y km enteros válidos",()=>{
- const e=entorno();assert.equal(e.p.version,"3227");
+ const e=entorno();assert.equal(e.p.version,"3228");
  for(const [x,n] of [["0",0],[0,0],["000123",123],[" 123 ",123],["123.0",123],["123,00",123],["2147483647",2147483647]])assert.equal(e.p.lecturaOdometro(x),n);
 });
 test("Vehículos: lectura ausente, no numérica, fraccionaria o fuera de rango no es cero",()=>{

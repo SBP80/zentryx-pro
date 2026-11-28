@@ -8,7 +8,7 @@ const init=readFileSync(new URL("src/core/offline_inicio.js",root),"utf8");
 const html=["app.html","index.html"].map(p=>readFileSync(new URL(p,root),"utf8"));
 const paths=[...new Set(html.flatMap(h=>[...h.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g),...h.matchAll(/<link\b[^>]*rel="manifest"[^>]*href="([^"]+)"/g)].map(m=>m[1])))];
 const assets=paths.map(p=>new URL(p,scope).href);
-const name="zx-shell:"+scope+":3688-r9-km";
+const name="zx-shell:"+scope+":3688-r10-transferencia";
 function entorno(){
  const handlers={},stores=new Map(),calls=[];
  const st={offline:false,fallo:null,version:"3688"};

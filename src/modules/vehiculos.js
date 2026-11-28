@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - VEHÍCULOS
+// V3228 - No completar transferencias recuperadas con datos distintos ni interpretar una consulta fallida como vacía.
 // V3227 - Validar lecturas de odómetro antes de guardar; no convertir vacíos o texto a cero.
 // V3226 - INTERFAZ PC/TABLET: CONTENIDO CENTRADO, CABECERA MÁS CLARA Y LISTADO MENOS DENSO EN ESCRITORIO. IPHONE NO CAMBIA.
 // V3225 - CORRECCIONES UI MÓVIL, KM, CONTADORES Y MAPAS
@@ -9,7 +10,7 @@
 (function(){
 "use strict";
 
-const ZX_VERSION="3227";
+const ZX_VERSION="3228";
 const TABLA="vehiculos";
 const CACHE_KEY="zentryx_cache_vehiculos_v3154";
 const ASISTENCIA_KEY="zentryx_vehiculos_asistencia_v3154";
@@ -3799,25 +3800,33 @@ async function devolverVehiculo(id){
       // en vez de duplicarlo. Esto permite completar la transferencia con seguridad.
       let nuevoUsoId=null;
       let usoNuevoExistente=null;
-      try{
+      // Si hay conexión, exigir una respuesta verificable. Un error no significa
+      // que no exista un intento anterior. El flujo offline no cambia en V3228.
+      if(navigator.onLine!==false){
         const cliente=sb();
-        if(cliente && navigator.onLine!==false){
-          const q=await cliente
-            .from("usos_vehiculos")
-            .select("*")
-            .eq("uso_anterior_id",usoAnteriorId)
-            .eq("usuario_id",nuevo.id)
-            .in("estado",["en_uso","pendiente_devolucion"])
-            .order("inicio_at",{ascending:false})
-            .limit(1);
-          if(q&&q.error) throw q.error;
-          if(Array.isArray(q?.data)&&q.data.length) usoNuevoExistente=q.data[0];
-        }
-      }catch(e){
-        // Si no puede comprobarse, seguimos con el flujo normal y las protecciones locales.
+        if(!cliente)throw new Error("No se pudo comprobar el uso anterior. Revisa la conexión.");
+        const q=await cliente
+          .from("usos_vehiculos")
+          .select("*")
+          .eq("uso_anterior_id",usoAnteriorId)
+          .eq("usuario_id",nuevo.id)
+          .in("estado",["en_uso","pendiente_devolucion"])
+          .order("inicio_at",{ascending:false})
+          .limit(2);
+        if(!q||q.error||!Array.isArray(q.data)||q.data.length>1)
+          throw new Error("No se pudo comprobar el uso anterior. Revisa la conexión y el historial.");
+        usoNuevoExistente=q.data[0]||null;
       }
 
-      if(usoNuevoExistente&&usoNuevoExistente.id){
+      if(usoNuevoExistente){
+        if(!usoNuevoExistente.id||
+          String(usoNuevoExistente.vehiculo_id||"")!==String(v.id)||
+          String(usoNuevoExistente.usuario_id||"")!==String(nuevo.id)||
+          String(usoNuevoExistente.uso_anterior_id||"")!==usoAnteriorId||
+          !["en_uso","pendiente_devolucion"].includes(usoNuevoExistente.estado)||
+          lecturaOdometro(usoNuevoExistente.km_inicio)!==km||
+          !Number.isFinite(Date.parse(usoNuevoExistente.inicio_at)))
+          throw new Error("El uso recuperado no coincide con esta transferencia. Revisa el vehículo, el responsable y los km registrados.");
         nuevoUsoId=String(usoNuevoExistente.id);
       }else{
         const rCerrar=await zxUpdate("usos_vehiculos",{
@@ -3863,20 +3872,29 @@ async function devolverVehiculo(id){
 
       // Evita duplicar el registro de transferencia si el intento anterior lo creó.
       let transferenciaExistente=false;
-      try{
+      if(navigator.onLine!==false){
         const cliente=sb();
-        if(cliente && navigator.onLine!==false){
-          const q=await cliente
-            .from("transferencias_vehiculos")
-            .select("id")
-            .eq("uso_anterior_id",usoAnteriorId)
-            .eq("uso_nuevo_id",nuevoUsoId)
-            .eq("usuario_nuevo_id",nuevo.id)
-            .limit(1);
-          if(q&&q.error) throw q.error;
-          transferenciaExistente=Array.isArray(q?.data)&&q.data.length>0;
+        if(!cliente)throw new Error("No se pudo comprobar el historial de transferencias.");
+        const q=await cliente
+          .from("transferencias_vehiculos")
+          .select("id,vehiculo_id,uso_anterior_id,uso_nuevo_id,usuario_nuevo_id,km_transferencia")
+          .eq("uso_anterior_id",usoAnteriorId)
+          .eq("uso_nuevo_id",nuevoUsoId)
+          .eq("usuario_nuevo_id",nuevo.id)
+          .limit(2);
+        if(!q||q.error||!Array.isArray(q.data)||q.data.length>1)
+          throw new Error("No se pudo comprobar el historial de transferencias. No se creará otro registro.");
+        if(q.data.length){
+          const tr=q.data[0];
+          if(!tr?.id||String(tr.vehiculo_id||"")!==String(v.id)||
+            String(tr.uso_anterior_id||"")!==usoAnteriorId||
+            String(tr.uso_nuevo_id||"")!==nuevoUsoId||
+            String(tr.usuario_nuevo_id||"")!==String(nuevo.id)||
+            lecturaOdometro(tr.km_transferencia)!==km)
+            throw new Error("La transferencia registrada no coincide con los datos del uso. Revisa el historial.");
+          transferenciaExistente=true;
         }
-      }catch(e){}
+      }
 
       if(!transferenciaExistente){
         const transferenciaId=uuid();
@@ -3917,7 +3935,7 @@ async function devolverVehiculo(id){
         uso_actual_id:nuevoUsoId,
         usuario_actual_id:nuevo.id,
         usuario_actual_nombre:nuevo.nombre,
-        uso_iniciado_at:now,
+        uso_iniciado_at:usoNuevoExistente?usoNuevoExistente.inicio_at:now,
         estado_flota:"en_uso",
         km_actual:km,
         en_uso:true

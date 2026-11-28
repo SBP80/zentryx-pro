@@ -1,7 +1,7 @@
 name: Pruebas aisladas de navegación de avisos
 on:
   push:
-    branches: [pruebas-conjunto-v3688-r6, pruebas-sesion-pestanas-v3159, pruebas-cola-directa-v3133, pruebas-lectura-cache-v1001, pruebas-documentos-privados-v1001, auditoria-laboral-v1001, pruebas-vehiculos-v3227, auditoria-transferencias-v1001]
+    branches: [pruebas-conjunto-v3688-r6, pruebas-sesion-pestanas-v3159, pruebas-cola-directa-v3133, pruebas-lectura-cache-v1001, pruebas-documentos-privados-v1001, auditoria-laboral-v1001, pruebas-vehiculos-v3227, auditoria-transferencias-v1001, pruebas-vehiculos-v3228]
 permissions:
   contents: read
 jobs:
