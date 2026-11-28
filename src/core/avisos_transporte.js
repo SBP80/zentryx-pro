@@ -1,15 +1,22 @@
-// ZENTRYX PRO - Transporte HTTP de avisos V1002.
+// ZENTRYX PRO - Transporte HTTP de avisos V1003.
 // Utiliza la sesión de Supabase Auth, nunca el PIN o la sesión local como credencial.
-// La API debe estar en el mismo origen HTTPS. No se envían tokens a otros dominios.
+// Admite el mismo origen (futuro NAS) o exclusivamente la Edge Function de Zentryx PRO.
 (function(){
 "use strict";
 const UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const esUUID=v=>typeof v==="string"&&UUID.test(v);
 const tokenValido=v=>typeof v==="string"&&v.length<=16384&&/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(v);
-function crearTransporte({auth,leerSesion,origen,fetcher,validarSesion=()=>true}){
+const EDGE_ZX="https://idtaamivqbiuxtjywuux.supabase.co";
+function crearTransporte({auth,leerSesion,origen,fetcher,validarSesion=()=>true,backend=null}){
  if(typeof auth?.getSession!=="function"||typeof leerSesion!=="function"||typeof fetcher!=="function"||typeof validarSesion!=="function")throw Error("Conexión de avisos sin configurar.");
  const u=new URL(origen);
  if(u.protocol!=="https:"||u.origin!==origen)throw Error("Conexión de avisos no segura.");
+ let base=origen+"/api/avisos/dispositivos/",clavePublica=null;
+ if(backend!==null){
+  if(backend?.url!==EDGE_ZX||typeof backend.publishableKey!=="string"||!/^sb_publishable_[A-Za-z0-9_-]+$/.test(backend.publishableKey))throw Error("Servidor de avisos no autorizado.");
+  base=EDGE_ZX+"/functions/v1/zx-avisos-dispositivos/";
+  clavePublica=backend.publishableKey;
+ }
  let cuenta=null;
  function local(){
   const s=leerSesion();
@@ -26,8 +33,9 @@ function crearTransporte({auth,leerSesion,origen,fetcher,validarSesion=()=>true}
  async function peticion(ruta,body,configurar=false){
   const esperada=local(),c=await credencial(esperada);
   if(!configurar&&(!cuenta||!misma(cuenta,c)||cuenta.propietario!==c.propietario))throw Error("Vuelve a comprobar el dispositivo.");
-  const url=origen+"/api/avisos/dispositivos/"+ruta;
-  const init={method:body===undefined?"GET":"POST",headers:{Accept:"application/json",Authorization:"Bearer "+c.token},credentials:"omit",cache:"no-store",redirect:"error",mode:"same-origin"};
+  const url=base+ruta;
+  const init={method:body===undefined?"GET":"POST",headers:{Accept:"application/json",Authorization:"Bearer "+c.token},credentials:"omit",cache:"no-store",redirect:"error",mode:clavePublica?"cors":"same-origin"};
+  if(clavePublica)init.headers.apikey=clavePublica;
   if(body!==undefined){init.headers["Content-Type"]="application/json";init.body=JSON.stringify(body);if(new TextEncoder().encode(init.body).length>4096)throw Error("Solicitud de dispositivo demasiado grande.");}
   // Comprobar de nuevo antes y después de la operación. El servidor valida el JWT.
   if(!misma(local(),esperada))throw Error("La sesión ha cambiado.");
@@ -60,7 +68,7 @@ window.ZX_crearTransporteAvisos=crearTransporte;
 if(window.ZX_AVISOS_API_HABILITADA===true&&!window.ZX_AVISOS_DISPOSITIVOS_TRANSPORTE&&window.isSecureContext===true){
  const auth=window.ZX_SESION_SEGURA_INFORMES;
  if(auth&&typeof window.ZENTRYX_readSession==="function"&&typeof window.ZENTRYX_sessionValid==="function"){
-  window.ZX_AVISOS_DISPOSITIVOS_TRANSPORTE=crearTransporte({auth,leerSesion:window.ZENTRYX_readSession,validarSesion:window.ZENTRYX_sessionValid,origen:location.origin,fetcher:window.fetch.bind(window)});
+  window.ZX_AVISOS_DISPOSITIVOS_TRANSPORTE=crearTransporte({auth,leerSesion:window.ZENTRYX_readSession,validarSesion:window.ZENTRYX_sessionValid,origen:location.origin,fetcher:window.fetch.bind(window),backend:window.ZENTRYX_BACKEND_CONFIG});
  }
 }
 })();
