@@ -1,11 +1,12 @@
 // ===============================
 // ZENTRYX PRO - BACKEND MANAGER
+// V3124 - CONFIRMACIÓN DE ESCRITURA LOCAL ANTES DE INFORMAR OPERACIÓN PENDIENTE
 // V3123 - BACKEND MANAGER RESTAURADO + COLA DIAGNOSTICADA Y REINTENTOS
 // ===============================
 (function(){
 "use strict";
 
-const ZX_BACKEND_VERSION="3123";
+const ZX_BACKEND_VERSION="3124";
 const RUNTIME_KEY="__zentryx_backend_runtime";
 const MAX_SYNCED_QUEUE_ITEMS=100;
 const MAX_QUEUE_ATTEMPTS=8;
@@ -320,9 +321,26 @@ function queueRetryErrors(){
   return changed;
 }
 
+function queueStorageError(){
+  const e=new Error("No se pudo guardar la operación pendiente en este dispositivo. No se ha confirmado el guardado.");
+  e.name="ZentryxLocalStorageError";
+  e.codigo="ZX_QUEUE_STORAGE";
+  return e;
+}
+
+function queueReadStrict(){
+  try{
+    const raw=localStorage.getItem(QUEUE_KEY);
+    if(raw===null) return [];
+    const list=JSON.parse(raw);
+    if(!Array.isArray(list)) throw queueStorageError();
+    return list;
+  }catch(e){throw queueStorageError();}
+}
+
 function queueAdd(op){
   const user=session();
-  const list=queueGet();
+  const list=queueReadStrict();
 
   const item=Object.assign({
     id:uuid(),
@@ -334,8 +352,10 @@ function queueAdd(op){
     empresa_id:user.empresa_id || "demo"
   },op || {});
 
-  const exists=list.some(function(x){
+  const exists=list.find(function(x){
     return x && x.status==="pending" &&
+      String(x.user_id||"")===String(item.user_id||"") &&
+      String(x.empresa_id||"")===String(item.empresa_id||"") &&
       String(x.table||"")===String(item.table||"") &&
       String(x.action||"")===String(item.action||"") &&
       String(x.field||"id")===String(item.field||"id") &&
@@ -343,10 +363,14 @@ function queueAdd(op){
       JSON.stringify(x.data||null)===JSON.stringify(item.data||null);
   });
 
-  if(!exists){
-    list.push(item);
-    queueSet(list);
+  if(exists){
+    notify();
+    return exists;
   }
+  list.push(item);
+  if(!queueSet(list)) throw queueStorageError();
+  const expected=JSON.stringify(item);
+  if(!queueReadStrict().some(x=>JSON.stringify(x)===expected)) throw queueStorageError();
 
   notify();
 
@@ -503,6 +527,17 @@ async function remove(table,options){
   return write("delete",table,null,options);
 }
 
+// Primero la cola persistente. La caché visual nunca confirma una operación por sí sola.
+function persistPending(table,action,data,field,value,reason,networkError){
+  try{
+    queueAdd({table,action,data,field,value,reason,...(networkError?{error:networkError.message||String(networkError)}:{})});
+  }catch(error){
+    return {data:null,error,offline:true,queued:false};
+  }
+  applyCacheWrite(table,action,data,field,value);
+  return {data,error:null,offline:true,queued:true,...(networkError?{degraded:true,message:"Guardado pendiente por conexión"}:{})};
+}
+
 async function write(action,table,data,options){
   options=options || {};
 
@@ -511,22 +546,7 @@ async function write(action,table,data,options){
   const client=getSupabase();
 
   if(!isOnline() || !client){
-    applyCacheWrite(table,action,data,field,value);
-    queueAdd({
-      table:table,
-      action:action,
-      data:data,
-      field:field,
-      value:value,
-      reason:"offline"
-    });
-
-    return {
-      data:data,
-      error:null,
-      offline:true,
-      queued:true
-    };
+    return persistPending(table,action,data,field,value,"offline");
   }
 
   try{
@@ -563,25 +583,7 @@ async function write(action,table,data,options){
 
   }catch(e){
     if(isNetworkError(e)){
-      applyCacheWrite(table,action,data,field,value);
-      queueAdd({
-        table:table,
-        action:action,
-        data:data,
-        field:field,
-        value:value,
-        reason:"network_error",
-        error:e.message || String(e)
-      });
-
-      return {
-        data:data,
-        error:null,
-        offline:true,
-        degraded:true,
-        queued:true,
-        message:"Guardado pendiente por conexión"
-      };
+      return persistPending(table,action,data,field,value,"network_error",e);
     }
 
     return {

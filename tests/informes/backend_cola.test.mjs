@@ -1,0 +1,49 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {runInNewContext} from "node:vm";
+const src=readFileSync(new URL("../../src/core/backend.js",import.meta.url),"utf8");
+const Q="zentryx_backend_queue",C="zentryx_backend_cache_fichajes";
+const dato={id:"ficticio-1",tipo:"entrada",created_at:"2026-11-28T08:00:00.000Z"};
+function entorno({online=false,remote=null,almacen=new Map()}={}){
+ const estado={fallo:null,usuario:"u1",empresa:"empresa-prueba"};
+ const localStorage={getItem(k){if(estado.fallo==="leer"&&k===Q)throw Error("Storage blocked");return almacen.has(k)?almacen.get(k):null;},setItem(k,v){if(k===Q&&estado.fallo==="cuota")throw Error("QuotaExceededError");if(k===Q&&estado.fallo==="ignorar")return;almacen.set(k,v);},removeItem(k){almacen.delete(k);}};
+ const window={ZENTRYX:{usuarioActual:()=>({id:estado.usuario,usuario:estado.usuario,empresa_id:estado.empresa})},sb:remote,addEventListener(){},dispatchEvent(){}};
+ runInNewContext(src,{window,localStorage,navigator:{onLine:online},console:{log(){},warn(){}},CustomEvent:class{},setTimeout(){return 1},clearTimeout(){},Date,Math});
+ return {b:window.ZENTRYX_BACKEND,estado,almacen};
+}
+test("01 guarda operación y conserva fecha original al reconstruir el backend",async()=>{
+ const e=entorno();const r=await e.b.insert("fichajes",dato);
+ assert.equal(r.queued,true);assert.equal(r.error,null);
+ const nuevo=entorno({almacen:e.almacen});assert.equal(nuevo.b.queue.pending().length,1);assert.equal(nuevo.b.queue.pending()[0].data.created_at,dato.created_at);
+ assert.equal(nuevo.b.cache.get("fichajes")[0].id,dato.id);
+});
+test("02 cuota agotada no confirma ni modifica la caché visual",async()=>{
+ const e=entorno();e.estado.fallo="cuota";const r=await e.b.insert("fichajes",dato);
+ assert.equal(r.queued,false);assert.equal(r.error.codigo,"ZX_QUEUE_STORAGE");assert.equal(e.almacen.has(C),false);assert.equal(e.b.queue.pending().length,0);
+});
+test("03 escritura ignorada se detecta al releer",async()=>{
+ const e=entorno();e.estado.fallo="ignorar";const r=await e.b.insert("fichajes",dato);assert.equal(r.queued,false);assert.equal(r.error.codigo,"ZX_QUEUE_STORAGE");assert.equal(e.almacen.has(C),false);
+});
+test("04 cola dañada o inaccesible no se sustituye por una vacía",async()=>{
+ for(const contenido of ["{mal","{}"]){const e=entorno({almacen:new Map([[Q,contenido]])});const r=await e.b.insert("fichajes",dato);assert.equal(r.queued,false);assert.equal(e.almacen.get(Q),contenido);}
+ const e=entorno();e.estado.fallo="leer";assert.equal((await e.b.insert("fichajes",dato)).queued,false);
+});
+test("05 operación repetida devuelve el identificador previamente guardado",()=>{
+ const e=entorno();const op={table:"fichajes",action:"insert",data:dato};
+ const a=e.b.queue.add(op),b=e.b.queue.add(op);assert.equal(a.id,b.id);assert.equal(e.b.queue.pending().length,1);
+});
+test("06 fallo de red y fallo local no confirman guardado",async()=>{
+ const e=entorno({online:true,remote:{from(){return {insert(){return Promise.reject(Error("network failed"))}}}}});e.estado.fallo="cuota";
+ const r=await e.b.insert("fichajes",dato);assert.equal(r.queued,false);assert.equal(r.error.codigo,"ZX_QUEUE_STORAGE");assert.equal(e.almacen.has(C),false);
+});
+test("07 fallo de red con almacenamiento correcto conserva operación",async()=>{
+ const e=entorno({online:true,remote:{from(){return {insert(){return Promise.reject(Error("network failed"))}}}}});
+ const r=await e.b.insert("fichajes",dato);assert.equal(r.queued,true);assert.equal(r.degraded,true);assert.equal(e.b.queue.pending()[0].data.created_at,dato.created_at);
+});
+test("08 una operación idéntica de otro usuario o empresa no se confunde al añadir",()=>{
+ const e=entorno();const op={table:"fichajes",action:"insert",data:dato};e.b.queue.add(op);e.estado.usuario="u2";e.b.queue.add(op);e.estado.empresa="otra";e.b.queue.add(op);assert.equal(e.b.queue.pending().length,3);
+});
+test("09 error local no elimina operaciones anteriores",async()=>{
+ const e=entorno();await e.b.insert("fichajes",dato);const anterior=e.almacen.get(Q);e.estado.fallo="cuota";const r=await e.b.insert("fichajes",{...dato,id:"ficticio-2"});assert.equal(r.queued,false);assert.equal(e.almacen.get(Q),anterior);assert.equal(e.b.cache.get("fichajes").length,1);
+});

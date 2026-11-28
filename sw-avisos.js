@@ -1,4 +1,4 @@
-// ZENTRYX PRO - Service worker de avisos y arranque local V4.
+// ZENTRYX PRO - Service worker de avisos y arranque local V5.
 // Solo conserva archivos estáticos de esta versión. No guarda sesiones ni datos de trabajo.
 // Los mensajes de pantalla bloqueada no incluyen nombres, horarios ni importes.
 "use strict";
@@ -48,8 +48,8 @@ self.addEventListener("notificationclick",event=>{
  })());
 });
 
-// Arranque sin conexión V3681. Se conserva el mismo registro y las suscripciones Push.
-const version="3681";
+// Arranque sin conexión V3682. Se conserva el mismo registro y las suscripciones Push.
+const version="3682";
 const prefijo="zx-shell:"+base.href+":";
 const cacheNombre=prefijo+version;
 const paginas=["index.html","app.html"].map(p=>new URL(p,base).href);
@@ -59,7 +59,7 @@ const recursos=[
  "src/app.js?v=3121&build=20260831a",
  "src/core/avisos_dispositivos.js?v=1002",
  "src/core/avisos_transporte.js?v=1003",
- "src/core/backend.js?v=3123&build=20260830b",
+ "src/core/backend.js?v=3124&build=20261128cola",
  "src/core/backend_config.js?v=1001",
  "src/core/backend_queue_fix.js?v=1004&build=20260829a",
  "src/core/informes_identidad.js?v=1001",
