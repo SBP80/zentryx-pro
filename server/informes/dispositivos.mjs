@@ -1,5 +1,5 @@
-// Zentryx PRO - Registro de suscripciones Web Push V1. Exclusivamente servidor.
-import {ECDH} from "node:crypto";
+// Zentryx PRO - Registro de suscripciones Web Push V2. Exclusivamente servidor.
+import {Buffer} from "node:buffer";
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const esUUID=v=>typeof v==="string"&&uuid.test(v);
 const id=v=>typeof v==="string"&&v.trim()===v&&v.length>0&&v.length<=200;
@@ -13,7 +13,14 @@ function decodificar(v,longitud){
 function curva(v){
  const b=decodificar(v,65);
  if(b[0]!==4)throw error("Clave pública no válida.");
- try{ECDH.convertKey(b,"prime256v1",undefined,undefined,"uncompressed");}catch(_){throw error("Clave pública no válida.");}
+ // P-256, punto público sin comprimir. Verificar los límites y la ecuación
+ // de la curva; evita depender de ECDH.convertKey en runtimes compatibles con Node.
+ const p=0xffffffff00000001000000000000000000000000ffffffffffffffffffffffffn;
+ const coef=0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604bn;
+ const x=BigInt("0x"+b.subarray(1,33).toString("hex"));
+ const y=BigInt("0x"+b.subarray(33,65).toString("hex"));
+ const mod=z=>((z%p)+p)%p;
+ if(x>=p||y>=p||mod(y*y)!==mod(x*x*x-3n*x+coef))throw error("Clave pública no válida.");
  return v;
 }
 export function validarEndpoint(v){
