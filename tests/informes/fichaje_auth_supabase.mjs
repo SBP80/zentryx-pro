@@ -1,0 +1,84 @@
+// Auth auténtico de Supabase local y permisos de PostgreSQL, sin datos reales.
+// La única URL permitida es loopback. Las claves provienen del estado local de CI.
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+import pg from "pg";
+import {crearIdentidadFichaje,crearLecturasIdentidad} from "../../server/informes/identidad.mjs";
+import {crearAutorizacionFichaje} from "../../server/fichaje/autorizar.mjs";
+const estado=JSON.parse(await readFile(process.env.ZX_LOCAL_STATUS,"utf8"));
+const API=estado.API_URL||estado.api?.url,DB=estado.DB_URL||estado.db?.url;
+const anon=estado.ANON_KEY||estado.PUBLISHABLE_KEY||estado.api?.anon_key||estado.api?.publishable_key;
+const admin=estado.SERVICE_ROLE_KEY||estado.SECRET_KEY||estado.api?.service_role_key||estado.api?.secret_key;
+assert.ok(typeof API==="string"&&typeof DB==="string"&&typeof anon==="string"&&typeof admin==="string","Estado local de CI incompleto");
+const api=new URL(API),db=new URL(DB);
+assert.equal(api.origin,"http://127.0.0.1:54321");assert.equal(db.hostname,"127.0.0.1");assert.equal(db.port,"54322");assert.equal(db.pathname,"/postgres");
+const {Client}=pg,propietario=new Client({connectionString:DB}),lector=new Client({connectionString:DB});
+const issuer="https://zx-fichaje-prueba.invalid/auth/v1";
+const u1="00000000-0000-4000-8000-000000000001",u2="00000000-0000-4000-8000-000000000002",u3="00000000-0000-4000-8000-000000000003";
+const empresa="empresa-ficticia",otra="otra-ficticia",password="Ficticio-CI-2026!NoReal";
+const metadata=(u,e,habilitado=true)=>({zentryx_usuario_id:u,zentryx_empresa_id:e,zentryx_fichaje_offline_habilitado:habilitado});
+async function pedir(path,{method="GET",key=anon,jwt=null,body}={}){
+ const headers={apikey:key};
+ if(jwt)headers.Authorization="Bearer "+jwt;
+ else if(key.split(".").length===3)headers.Authorization="Bearer "+key;
+ if(body!==undefined)headers["Content-Type"]="application/json";
+ const r=await fetch(api.origin+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body)});
+ let data=null;try{data=await r.json();}catch(_){}
+ return {ok:r.ok,status:r.status,data};
+}
+function bien(r,etapa){assert.ok(r.ok,etapa+" HTTP "+r.status);return r.data;}
+async function alta(email,m){
+ return bien(await pedir("/auth/v1/admin/users",{method:"POST",key:admin,body:{email,password,email_confirm:true,app_metadata:m}}),"alta local");
+}
+async function entrar(email){
+ const r=bien(await pedir("/auth/v1/token?grant_type=password",{method:"POST",body:{email,password}}),"sesión local");
+ assert.ok(typeof r.access_token==="string","Auth no emitió token");
+ return r.access_token;
+}
+const portador=t=>"Bearer "+t;
+try{
+ await propietario.connect();await lector.connect();
+ assert.equal((await propietario.query("select current_database() as db")).rows[0].db,"postgres");
+ await propietario.query(await readFile(new URL("./fichaje_auth_fixture.sql",import.meta.url),"utf8"));
+ await lector.query("set role zx_fichaje_prueba");
+ const lecturas=crearLecturasIdentidad(lector),autorizarFichaje=crearAutorizacionFichaje(lector);
+ const auth={async getUser(jwt){const r=await pedir("/auth/v1/user",{jwt});return {data:{user:r.ok?r.data:null},error:r.ok?null:new Error("Auth rechazó token")};}};
+ const autenticar=crearIdentidadFichaje({issuer,auth,...lecturas,autorizarFichaje});
+ const a=await alta("fichaje-a@example.invalid",metadata(u1,empresa)),b=await alta("fichaje-b@example.invalid",metadata(u2,empresa));
+ await alta("fichaje-c@example.invalid",metadata(u3,otra));await alta("fichaje-sin@example.invalid",{});
+ const ta=await entrar("fichaje-a@example.invalid"),tb=await entrar("fichaje-b@example.invalid"),tc=await entrar("fichaje-c@example.invalid"),ts=await entrar("fichaje-sin@example.invalid");
+ assert.deepEqual(await autenticar(portador(ta)),{verificado:true,propietario:a.id,usuario_id:u1,empresa_id:empresa});
+ assert.equal(await autenticar(portador(tb)),null);assert.equal((await autenticar(portador(tc))).empresa_id,otra);
+ assert.equal(await autenticar(portador(ts)),null);
+ assert.equal(await autenticar(JSON.stringify({usuario_id:u1,empresa_id:empresa})),null);
+ console.log("OK: Auth real, identidad vinculada, permiso explícito y separación por empresa.");
+ // Alterar user_metadata no concede el permiso reservado al administrador.
+ bien(await pedir("/auth/v1/user",{method:"PUT",jwt:ts,body:{data:metadata(u1,empresa)}}),"edición metadata local");
+ assert.equal(await autenticar(portador(await entrar("fichaje-sin@example.invalid"))),null);
+ // Las tablas protegidas no se pueden leer ni editar con las credenciales de navegador.
+ for(const jwt of [null,ta,tb,tc]){
+  for(const [path,method,body] of [["/rest/v1/usuarios?select=id","GET",undefined],["/rest/v1/usuarios?id=eq."+u1,"PATCH",{activo:true,rol:"Administrador"}],["/rest/v1/config_empresa?empresa_id=eq."+empresa,"PATCH",{modulos:{fichaje:true}}],["/rest/v1/jornadas","POST",{usuario_id:u1,estado:"abierta"}]]){
+   const r=await pedir(path,{method,jwt,body});assert.ok(!r.ok,"Acceso directo de navegador inesperado: "+method+" HTTP "+r.status);
+  }
+ }
+ console.log("OK: datos y permisos protegidos frente al acceso directo de navegador.");
+ await propietario.query("update public.config_empresa set modulos='{\"fichaje\":false}' where empresa_id=$1",[empresa]);
+ assert.equal(await autenticar(portador(ta)),null);assert.ok(await autenticar(portador(tc)));
+ await propietario.query("update public.config_empresa set modulos='{\"fichaje\":true}' where empresa_id=$1",[empresa]);
+ await propietario.query("update public.usuarios set activo=false where id=$1::uuid",[u1]);assert.equal(await autenticar(portador(ta)),null);
+ await propietario.query("update public.usuarios set activo=true where id=$1::uuid",[u1]);
+ await propietario.query("grant update (activo) on public.usuarios to anon");
+ assert.equal(await autenticar(portador(ta)),null);await propietario.query("revoke update (activo) on public.usuarios from anon");
+ assert.ok(await autenticar(portador(ta)));
+ console.log("OK: módulo desactivado, trabajador inactivo y permiso de columna inseguro detienen autorización.");
+ bien(await pedir("/auth/v1/admin/users/"+a.id,{method:"PUT",key:admin,body:{app_metadata:metadata(u1,empresa,false)}}),"retirar autorización local");
+ assert.equal(await autenticar(portador(ta)),null);
+ const claims=JSON.parse(Buffer.from(tc.split(".")[1],"base64url").toString("utf8"));
+ assert.equal(claims.iss,issuer);await propietario.query("delete from auth.sessions where id=$1::uuid and user_id=$2::uuid",[claims.session_id,claims.sub]);
+ assert.equal(await autenticar(portador(tc)),null);
+ console.log("OK: autorización administrativa retirada y sesión real revocada.");
+ // El rol lector no puede editar datos ni disponer de claves de Auth.
+ await assert.rejects(lector.query("update public.usuarios set activo=false"),{code:"42501"});
+ await assert.rejects(lector.query("select encrypted_password from auth.users"),{code:"42501"});
+ console.log("OK: rol de servidor limitado a lecturas imprescindibles.");
+}finally{await lector.end();await propietario.end();}

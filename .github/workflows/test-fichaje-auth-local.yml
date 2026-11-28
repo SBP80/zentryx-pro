@@ -1,0 +1,52 @@
+name: Fichaje - Auth y permisos Supabase local
+on:
+  push:
+    branches: [pruebas-apertura-offline-v3680]
+    paths:
+      - 'server/fichaje/**'
+      - 'server/informes/identidad.mjs'
+      - 'tests/informes/fichaje_auth*'
+      - '.github/workflows/test-fichaje-auth-local.yml'
+permissions:
+  contents: read
+jobs:
+  auth_local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: npm install --no-save --no-package-lock --ignore-scripts pg@8.16.3
+      - name: Instalar CLI verificada
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location https://github.com/supabase/cli/releases/download/v3.4.0/supabase_3.4.0_linux_amd64.tar.gz -o "$RUNNER_TEMP/supabase.tar.gz"
+          echo "d82f8fc8a1611c45b9422b10378f61df614325f7e25624acda3704544513d6ac  $RUNNER_TEMP/supabase.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/zx-bin"
+          tar -xzf "$RUNNER_TEMP/supabase.tar.gz" -C "$RUNNER_TEMP/zx-bin" supabase
+          echo "$RUNNER_TEMP/zx-bin" >> "$GITHUB_PATH"
+      - name: Supabase aislado y pruebas de Auth
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Proyecto nuevo exclusivamente en el directorio temporal del runner.
+          # No enlazar con Supabase Cloud ni usar claves de la organización.
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD SUPABASE_PROJECT_ID
+          work="$RUNNER_TEMP/zx-auth-local"
+          mkdir -p "$work"
+          cd "$work"
+          supabase --version
+          supabase init --help
+          supabase start --help
+          supabase status --help
+          supabase init
+          rm -f supabase/config.jsonc
+          cp "$GITHUB_WORKSPACE/tests/informes/fichaje_auth_config.toml" supabase/config.toml
+          docker network create -o com.docker.network.bridge.host_binding_ipv4=127.0.0.1 zx-auth-local
+          trap 'supabase stop --no-backup >/dev/null 2>&1 || true; docker network rm zx-auth-local >/dev/null 2>&1 || true' EXIT
+          supabase start --network-id zx-auth-local -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor >"$RUNNER_TEMP/zx-start.log" 2>&1 || { tail -n 25 "$RUNNER_TEMP/zx-start.log"; exit 1; }
+          umask 077
+          supabase status -o json >"$RUNNER_TEMP/zx-auth-status.json"
+          ZX_LOCAL_STATUS="$RUNNER_TEMP/zx-auth-status.json" node "$GITHUB_WORKSPACE/tests/informes/fichaje_auth_supabase.mjs"

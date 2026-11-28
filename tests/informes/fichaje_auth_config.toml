@@ -1,0 +1,34 @@
+# Supabase local desechable. Sin referencia ni credenciales de un proyecto remoto.
+project_id = "zx-fichaje-auth-ci"
+[api]
+enabled = true
+port = 54321
+schemas = ["public"]
+extra_search_path = ["public","extensions"]
+[db]
+port = 54322
+shadow_port = 54320
+major_version = 17
+[db.seed]
+enabled = false
+[realtime]
+enabled = false
+[studio]
+enabled = false
+[local_smtp]
+enabled = false
+[storage]
+enabled = false
+[auth]
+enabled = true
+site_url = "http://127.0.0.1:3000"
+jwt_issuer = "https://zx-fichaje-prueba.invalid/auth/v1"
+enable_signup = false
+enable_anonymous_sign_ins = false
+[auth.email]
+enable_signup = false
+enable_confirmations = false
+[edge_runtime]
+enabled = false
+[analytics]
+enabled = false
