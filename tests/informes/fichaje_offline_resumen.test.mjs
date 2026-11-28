@@ -41,5 +41,7 @@ test("tarifa no verificada no produce un importe falso",()=>{
 });
 test("redondea segundos por tramo igual que Fichaje V3168",()=>{
  const g=grupo(0);g.eventos=[evento("entrada",2,"07:00:00.900"),evento("inicio_descanso",3,"07:00:02.100"),evento("fin_descanso",4,"07:00:03.900"),evento("salida",5,"07:00:05.100")];
+ assert.throws(()=>resumenJornadaLocal(g),{codigo:"ZX_CONFLICTO_JORNADA"});
+ g.jornada.entrada=g.eventos[0].created_at;
  const r=resumenJornadaLocal(g);assert.equal(r.segundos_trabajados,2);assert.equal(r.segundos_descanso,1);assert.equal(r.minutos_extra,0);
 });
