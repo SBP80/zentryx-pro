@@ -6,9 +6,9 @@ const src=readFileSync(new URL("../../src/core/backend.js",import.meta.url),"utf
 const Q="zentryx_backend_queue",C="zentryx_backend_cache_fichajes";
 const dato={id:"ficticio-1",tipo:"entrada",created_at:"2026-11-28T08:00:00.000Z"};
 function entorno({online=false,remote=null,almacen=new Map()}={}){
- const estado={fallo:null,usuario:"u1",empresa:"empresa-prueba"};
+ const estado={fallo:null,usuario:"u1",empresa:"empresa-prueba",valida:true,sesion:"s1"};
  const localStorage={getItem(k){if(estado.fallo==="leer"&&k===Q)throw Error("Storage blocked");return almacen.has(k)?almacen.get(k):null;},setItem(k,v){if(k===Q&&estado.fallo==="cuota")throw Error("QuotaExceededError");if(k===Q&&estado.fallo==="ignorar")return;almacen.set(k,v);},removeItem(k){almacen.delete(k);}};
- const window={ZENTRYX:{usuarioActual:()=>({id:estado.usuario,usuario:estado.usuario,empresa_id:estado.empresa})},sb:remote,addEventListener(){},dispatchEvent(){}};
+ const window={ZENTRYX_sessionValid:()=>estado.valida,ZENTRYX_readSession:()=>({id:estado.usuario,empresa_id:estado.empresa,session_id:estado.sesion}),ZENTRYX:{usuarioActual:()=>({id:estado.usuario,usuario:estado.usuario,empresa_id:estado.empresa})},sb:remote,addEventListener(){},dispatchEvent(){}};
  runInNewContext(src,{window,localStorage,navigator:{onLine:online},console:{log(){},warn(){}},CustomEvent:class{},setTimeout(){return 1},clearTimeout(){},Date,Math});
  return {b:window.ZENTRYX_BACKEND,estado,almacen};
 }
@@ -74,4 +74,35 @@ test("15 el sincronizador antiguo conserva los fichajes locales compuestos sin e
  const item=e.b.queue.add({table:"fichajes",action:"fichaje_local_v1",data:{id:"local-ficticio"}});
  const r=await e.b.sync();assert.equal(r.ok,false);assert.equal(r.pending,1);assert.equal(r.synced,0);
  assert.equal(remote.llamadas.length,0);assert.equal(e.b.queue.getStrict()[0].id,item.id);assert.equal(e.b.queue.pending()[0].attempts,0);
+});
+
+test("16 sync no envía operaciones ajenas ni antiguas sin propietario verificable",async()=>{
+ const remote=remoto(),e=entorno({online:true,remote});
+ e.b.queue.add(op("propia"));e.estado.usuario="u2";e.b.queue.add(op("ajena"));e.estado.usuario="u1";e.estado.empresa="otra";e.b.queue.add(op("otra-empresa"));e.estado.empresa="empresa-prueba";
+ const lista=JSON.parse(e.almacen.get(Q));lista.push({...lista[0],id:"sin-dueno",user_id:"",data:{id:"historica"}});e.almacen.set(Q,JSON.stringify(lista));
+ const p=e.b.sync();assert.equal(remote.llamadas.length,1);remote.respuestas[0]({error:null});const r=await p;
+ assert.equal(r.synced,1);assert.equal(r.pending,3);assert.equal(r.blocked_identity,3);assert.equal(remote.llamadas.length,1);
+ assert.deepEqual(JSON.parse(e.almacen.get(Q)).slice(1),lista.slice(1));
+});
+test("17 sync sin sesión válida no envía ni cambia operaciones",async()=>{
+ const remote=remoto(),e=entorno({online:true,remote});e.b.queue.add(op("uno"));const antes=e.almacen.get(Q);e.estado.valida=false;
+ const r=await e.b.sync();assert.equal(r.session_required,true);assert.equal(remote.llamadas.length,0);assert.equal(e.almacen.get(Q),antes);
+});
+test("18 cambio de sesión durante respuesta detiene el resto sin perder confirmación",async()=>{
+ for(const cambio of [{usuario:"u2"},{empresa:"otra"},{sesion:"s2"},{valida:false}]){
+  const remote=remoto(),e=entorno({online:true,remote});e.b.queue.add(op("uno"));e.b.queue.add(op("dos"));
+  const p=e.b.sync();Object.assign(e.estado,cambio);remote.respuestas[0]({error:null});const r=await p;
+  assert.equal(r.session_changed,true);assert.equal(r.synced,1);assert.equal(r.pending,1);assert.equal(remote.llamadas.length,1);
+  assert.equal(JSON.parse(e.almacen.get(Q))[1].attempts,0);
+ }
+});
+test("19 el trabajador original puede recuperar su operación al iniciar una sesión nueva",async()=>{
+ const remote=remoto(),e=entorno({online:true,remote});e.b.queue.add(op("uno"));e.estado.usuario="u2";
+ assert.equal((await e.b.sync()).blocked_identity,1);assert.equal(remote.llamadas.length,0);
+ e.estado.usuario="u1";e.estado.sesion="otra-sesion";const p=e.b.sync();remote.respuestas[0]({error:null});assert.equal((await p).synced,1);
+});
+test("20 una operación modificada durante la respuesta no se confirma",async()=>{
+ const remote=remoto(),e=entorno({online:true,remote});e.b.queue.add(op("uno"));const p=e.b.sync();
+ const lista=JSON.parse(e.almacen.get(Q));lista[0].data.id="distinto";e.almacen.set(Q,JSON.stringify(lista));remote.respuestas[0]({error:null});
+ const r=await p;assert.equal(r.storage_error,true);assert.equal(r.synced,0);assert.deepEqual(JSON.parse(e.almacen.get(Q)),lista);
 });

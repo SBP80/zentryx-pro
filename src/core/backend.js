@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - BACKEND MANAGER
+// V3131 - Enviar operaciones antiguas solo desde una sesión local válida de su propietario.
 // V3130 - CONFIRMACION CONJUNTA DE CONTINUACION TRAS VERIFICAR CIERRE
 // V3129 - PROTEGER CONTINUACIONES DE JORNADAS REMOTAS EN LA MISMA COLA
 // V3128 - PROTEGER COLA COMPUESTA Y NO DESCARTAR OPERACIONES NO CONFIRMADAS
@@ -12,7 +13,7 @@
 (function(){
 "use strict";
 
-const ZX_BACKEND_VERSION="3130";
+const ZX_BACKEND_VERSION="3131";
 const RUNTIME_KEY="__zentryx_backend_runtime";
 const MAX_SYNCED_QUEUE_ITEMS=100;
 const MAX_QUEUE_ATTEMPTS=8;
@@ -642,6 +643,25 @@ async function write(action,table,data,options){
   }
 }
 
+// Esta protección local no sustituye a la autenticación y RLS del servidor.
+// No inferir el dueño de una operación antigua por el trabajador que entra después.
+function identidadSync(){
+  try{
+    if(typeof window.ZENTRYX_sessionValid!=="function"||window.ZENTRYX_sessionValid()!==true||
+       typeof window.ZENTRYX_readSession!=="function")return null;
+    const s=window.ZENTRYX_readSession();
+    if(!s||!text(s.id).trim()||!text(s.empresa_id).trim()||!text(s.session_id).trim())return null;
+    return {id:text(s.id),empresa:text(s.empresa_id),sesion:text(s.session_id)};
+  }catch(e){return null;}
+}
+function mismoDueño(item,i){
+  return !!i&&!!item&&text(item.user_id)===i.id&&text(item.empresa_id)===i.empresa;
+}
+function mismaSesion(i){
+  const a=identidadSync();
+  return !!a&&a.id===i.id&&a.empresa===i.empresa&&a.sesion===i.sesion;
+}
+
 async function syncInternal(){
   if(!isOnline()){
     notify();
@@ -657,17 +677,37 @@ async function syncInternal(){
   let list;
   try{list=queueReadStrict();}catch(e){return {ok:false,error:e,storage_error:true,synced:0};}
   let done=0;
+  const pendientesIniciales=list.filter(x=>x&&x.status==="pending");
+  if(!pendientesIniciales.length)return {ok:true,synced:0,pending:0};
+  const identidad=identidadSync();
+  if(!identidad)return {ok:false,session_required:true,synced:0,pending:pendientesIniciales.length};
+  let bloqueados=0,cambioSesion=false;
+  const ids=new Set();
+  for(const x of list){
+    if(!x||typeof x.id!=="string"||!x.id||ids.has(x.id))return {ok:false,error:queueStorageError(),storage_error:true,synced:0};
+    ids.add(x.id);
+  }
 
   for(const item of list){
     if(!item || item.status!=="pending") continue;
     // El motor antiguo no puede enviar ni marcar como error estos registros compuestos.
     if(fichajeProtegido(item)) continue;
+    if(!mismoDueño(item,identidad)){bloqueados++;continue;}
+    if(!mismaSesion(identidad)){cambioSesion=true;break;}
+    try{
+      const latest=queueReadStrict().filter(x=>x&&x.id===item.id);
+      if(latest.length!==1)throw queueStorageError();
+      if(latest[0].status!=="pending")continue;
+      if(JSON.stringify(latest[0])!==JSON.stringify(item))throw queueStorageError();
+    }catch(error){return {ok:false,error,storage_error:true,synced:done};}
     // Guardar solamente el resultado de esta operación, sobre la cola más reciente.
     // Una operación nueva añadida mientras se esperaba la respuesta no se sobrescribe.
     const saveItem=()=>{
       const latest=queueReadStrict();
       const pos=latest.findIndex(x=>x&&x.id===item.id);
-      if(pos<0 || latest[pos].status!=="pending") throw queueStorageError();
+      if(pos<0 || latest.filter(x=>x&&x.id===item.id).length!==1 ||
+         latest[pos].status!=="pending" || !mismoDueño(latest[pos],identidad) ||
+         ["table","action","field","value","data"].some(k=>JSON.stringify(latest[pos][k])!==JSON.stringify(item[k]))) throw queueStorageError();
       latest[pos]={...latest[pos],...item};
       if(!queueSet(latest)) throw queueStorageError();
       const saved=queueReadStrict().find(x=>x&&x.id===item.id);
@@ -732,7 +772,9 @@ async function syncInternal(){
   return {
     ok:queuePending().length===0,
     synced:done,
-    pending:queuePending().length
+    pending:queuePending().length,
+    ...(bloqueados?{blocked_identity:bloqueados}:{}),
+    ...(cambioSesion?{session_changed:true}:{})
   };
 }
 

@@ -9,7 +9,7 @@ const compuesto=(id,status="pending")=>item(id,{status,action:"fichaje_local_v1"
 function entorno(lista,fallo=null,instalar=true){
  const estado={fallo,envios:0,escrituras:0},almacen=new Map([[Q,typeof lista==="string"?lista:JSON.stringify(lista)]]);
  const localStorage={getItem(k){if(k===Q&&estado.fallo==="leer")throw Error("bloqueado");return almacen.has(k)?almacen.get(k):null;},setItem(k,v){if(k===Q){if(estado.fallo==="cuota")throw Error("cuota");estado.escrituras++;if(estado.fallo==="ignorar")return;}almacen.set(k,v);},removeItem:k=>almacen.delete(k)};
- const window={ZENTRYX:{usuarioActual:()=>({id:"u1",empresa_id:"e1"})},sb:{from(){estado.envios++;return {insert(){return Promise.resolve({error:null});}}}},addEventListener(){},dispatchEvent(){}};
+ const window={ZENTRYX_sessionValid:()=>true,ZENTRYX_readSession:()=>({id:"u1",empresa_id:"e1",session_id:"s1"}),ZENTRYX:{usuarioActual:()=>({id:"u1",empresa_id:"e1"})},sb:{from(){estado.envios++;return {insert(){return Promise.resolve({error:null});}}}},addEventListener(){},dispatchEvent(){}};
  const ctx={window,localStorage,navigator:{onLine:true},console:{log(){},warn(){}},CustomEvent:class{},setTimeout(){return 1},clearTimeout(){},Date,Math,document:{addEventListener(){}}};
  runInNewContext(base,ctx);if(instalar)runInNewContext(fix,ctx);
  return {b:window.ZENTRYX_BACKEND,window,estado,almacen,lista:()=>JSON.parse(almacen.get(Q))};
