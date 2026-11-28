@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - BACKEND MANAGER
+// V3127 - CONFIRMACION CONJUNTA DE UNA JORNADA LOCAL VERIFICADA
 // V3126 - RESERVA LOCAL DE FICHAJES EN COLA EXISTENTE SIN ENVIO LEGACY
 // V3125 - CONSERVAR ALTAS SIMULTÁNEAS Y CONFIRMAR RESULTADOS DE SINCRONIZACIÓN POR OPERACIÓN
 // V3124 - CONFIRMACIÓN DE ESCRITURA LOCAL ANTES DE INFORMAR OPERACIÓN PENDIENTE
@@ -8,7 +9,7 @@
 (function(){
 "use strict";
 
-const ZX_BACKEND_VERSION="3126";
+const ZX_BACKEND_VERSION="3127";
 const RUNTIME_KEY="__zentryx_backend_runtime";
 const MAX_SYNCED_QUEUE_ITEMS=100;
 const MAX_QUEUE_ATTEMPTS=8;
@@ -379,6 +380,29 @@ function queueAdd(op){
   return item;
 }
 
+// Se invoca únicamente después de verificar jornada, movimientos, extras y agenda.
+function queueConfirmarFichajeGrupo({usuario_id,empresa_id,jornada_operacion_id,datos,recibos}){
+  const u=session(),misma=x=>x&&x.action==="fichaje_local_v1"&&x.user_id===usuario_id&&x.empresa_id===empresa_id&&x.data?.evento?.jornada_operacion_id===jornada_operacion_id;
+  if(!usuario_id||!empresa_id||String(u.id)!==usuario_id||String(u.empresa_id)!==empresa_id) throw queueStorageError();
+  if(!Array.isArray(datos)||!Array.isArray(recibos)||datos.length<2||datos.length!==recibos.length||datos[0]?.evento?.tipo!=="entrada"||datos.at(-1)?.evento?.tipo!=="salida")throw queueStorageError();
+  const actual=queueReadStrict(),grupo=actual.filter(misma);
+  if(grupo.length!==datos.length||grupo.some((x,k)=>x.status!=="pending"||x.id!==datos[k]?.evento?.operacion_id||JSON.stringify(x.data)!==JSON.stringify(datos[k])))throw queueStorageError();
+  const ids=new Set(),remotos=new Set();
+  for(let k=0;k<grupo.length;k++){
+    const r=recibos[k];
+    if(!r||r.operacion_id!==grupo[k].id||typeof r.id!=="string"||!(/^[1-9][0-9]*$/).test(r.id)||ids.has(r.operacion_id)||remotos.has(r.id))throw queueStorageError();
+    ids.add(r.operacion_id);remotos.add(r.id);
+  }
+  const instante=now(),mapa=new Map(recibos.map(r=>[r.operacion_id,r.id]));
+  const nueva=actual.map(x=>misma(x)?{...x,status:"synced",synced_at:instante,error:"",remote_id:mapa.get(x.id)}:x);
+  // No compactar hasta confirmar el lote completo. Las demás operaciones se conservan.
+  if(!writeJSON(QUEUE_KEY,nueva))throw queueStorageError();
+  const guardada=queueReadStrict();
+  if(JSON.stringify(guardada)!==JSON.stringify(nueva))throw queueStorageError();
+  notify();
+  return grupo.length;
+}
+
 function notify(){
   const zx=getZentryx();
 
@@ -747,6 +771,7 @@ const Backend={
   queue:{
     get:queueGet,
     getStrict:queueReadStrict,
+    confirmarFichajeGrupo:queueConfirmarFichajeGrupo,
     pending:queuePending,
     add:queueAdd,
     diagnostics:queueDiagnostics,

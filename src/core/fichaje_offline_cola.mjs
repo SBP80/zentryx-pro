@@ -1,8 +1,9 @@
+// V1002 - Excluir jornadas confirmadas sin ocultar confirmaciones parciales.
 // V1001 - Registro local compuesto en la cola común. Candidato sin conexión al módulo UI.
 // Una entrada contiene la jornada y el primer fichaje en una sola escritura.
 // Los registros quedan pendientes, no se entregan al sincronizador antiguo.
 import {prepararMovimiento,reconstruirEstado} from "./fichaje_offline_estado.mjs";
-export const ZX_VERSION="1001";
+export const ZX_VERSION="1002";
 const ACTION="fichaje_local_v1";
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function fallo(codigo,mensaje){const e=new Error(mensaje);e.codigo=codigo;return e;}
@@ -16,11 +17,15 @@ function leer(backend,s){
  if(typeof backend?.queue?.getStrict!=="function"||typeof backend?.queue?.add!=="function")throw fallo("ZX_COLA_NO_DISPONIBLE","Cola verificada no disponible");
  const lista=backend.queue.getStrict();
  const registros=lista.filter(x=>x&&x.action===ACTION&&x.user_id===s.usuario_id&&x.empresa_id===s.empresa_id);
+ const estados=new Map();
  for(const r of registros){
-  if(r.table!=="fichajes"||r.status!=="pending"||r.data?.usuario_id!==s.usuario_id||r.data?.empresa_id!==s.empresa_id||id(r.id)!==id(r.data?.evento?.operacion_id))
+  if(r.table!=="fichajes"||!["pending","synced"].includes(r.status)||r.data?.usuario_id!==s.usuario_id||r.data?.empresa_id!==s.empresa_id||id(r.id)!==id(r.data?.evento?.operacion_id))
    throw fallo("ZX_COLA_CONFLICTO","Registro local no verificable");
+  const j=id(r.data.evento.jornada_operacion_id);
+  if(estados.has(j)&&estados.get(j)!==r.status)throw fallo("ZX_COLA_CONFLICTO","Confirmación parcial de jornada");
+  estados.set(j,r.status);
  }
- return registros;
+ return registros.filter(r=>r.status==="pending");
 }
 function agrupar(registros,s){
  const mapa=new Map();
@@ -52,6 +57,7 @@ export function guardarMovimientoLocal(backend,{identidad:ident,accion,jornada=n
  if(accion.usuario_id!==s.usuario_id)throw fallo("ZX_CONFLICTO_IDENTIDAD","Movimiento de otro usuario");
  const registros=leer(backend,s),mapa=agrupar(registros,s);
  const grupo=mapa.get(j);
+ if(backend.queue.getStrict().some(r=>r&&r.action===ACTION&&r.user_id===s.usuario_id&&r.empresa_id===s.empresa_id&&r.status==='synced'&&(r.id===op||r.data?.evento?.jornada_operacion_id===j)))throw fallo('ZX_JORNADA_CONFIRMADA','La jornada ya está confirmada');
  const hist=grupo?.eventos||[];
  const anterior=registros.find(r=>id(r.id)===op);
  if(anterior){
