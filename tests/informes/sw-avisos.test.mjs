@@ -46,8 +46,8 @@ test("08 no enfoca páginas ajenas ni de otra aplicación del mismo dominio",asy
  const e=entorno(["https://otro.invalid/zentryx/app.html","https://prueba.example.invalid/otro/app.html"]);await e.click({});
  assert.equal(e.foco.length,0);assert.deepEqual(e.abiertas,[scope+"index.html"]);
 });
-test("09 no intercepta red, no toca caché ni sesión",()=>{
- const e=entorno();assert.deepEqual(Object.keys(e.handlers).sort(),["notificationclick","push"]);assert.doesNotMatch(src,/caches\.|localStorage|fetch\(/);
+test("09 conserva Push y solo añade eventos de arranque; no toca sesión",()=>{
+ const e=entorno();assert.deepEqual(Object.keys(e.handlers).sort(),["activate","fetch","install","notificationclick","push"]);assert.doesNotMatch(src,/localStorage|sessionStorage|pushManager\.unsubscribe/);
 });
 test("10 el aviso de prueba se distingue de los reales",async()=>{
  const e=entorno();await e.push({tipo:"prueba",id:"prueba-1"});assert.match(e.notificaciones[0].options.body,/prueba/);

@@ -1,7 +1,7 @@
 name: Pruebas aisladas de navegación de avisos
 on:
   push:
-    branches: [pruebas-navegacion-avisos-v3679]
+    branches: [pruebas-apertura-offline-v3680]
 permissions:
   contents: read
 jobs:
@@ -12,5 +12,5 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - run: node --test tests/informes/sw-avisos.test.mjs tests/informes/avisos_navegacion.test.mjs
+      - run: node --test tests/informes/sw-avisos.test.mjs tests/informes/avisos_navegacion.test.mjs tests/informes/offline_inicio.test.mjs
       - run: node --check src/ui/layout.js
