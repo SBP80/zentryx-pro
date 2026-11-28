@@ -47,3 +47,24 @@ test("08 una operación idéntica de otro usuario o empresa no se confunde al a�
 test("09 error local no elimina operaciones anteriores",async()=>{
  const e=entorno();await e.b.insert("fichajes",dato);const anterior=e.almacen.get(Q);e.estado.fallo="cuota";const r=await e.b.insert("fichajes",{...dato,id:"ficticio-2"});assert.equal(r.queued,false);assert.equal(e.almacen.get(Q),anterior);assert.equal(e.b.cache.get("fichajes").length,1);
 });
+
+function remoto(){const llamadas=[],respuestas=[];return {llamadas,respuestas,from(table){return {insert(data){llamadas.push({table,data});return new Promise(r=>respuestas.push(r));}}}};}
+const op=(id)=>({table:"fichajes",action:"insert",data:{...dato,id}});
+test("10 las operaciones añadidas mientras se espera al servidor permanecen pendientes",async()=>{
+ const remote=remoto(),e=entorno({online:true,remote});e.b.queue.add(op("uno"));const p=e.b.sync();assert.equal(remote.llamadas.length,1);e.b.queue.add(op("dos"));remote.respuestas[0]({error:null});const r=await p;
+ assert.equal(r.synced,1);assert.equal(r.pending,1);assert.equal(e.b.queue.pending()[0].data.id,"dos");
+});
+test("11 cada respuesta correcta se conserva antes de iniciar la siguiente operación",async()=>{
+ const remote=remoto(),e=entorno({online:true,remote});e.b.queue.add(op("uno"));e.b.queue.add(op("dos"));const p=e.b.sync();remote.respuestas[0]({error:null});while(remote.llamadas.length<2)await Promise.resolve();
+ const reabierto=entorno({almacen:e.almacen});assert.equal(reabierto.b.queue.get().find(x=>x.data.id==="uno").status,"synced");assert.equal(reabierto.b.queue.pending()[0].data.id,"dos");
+ remote.respuestas[1]({error:null});assert.equal((await p).synced,2);
+});
+test("12 confirmación remota sin almacenamiento local no se da por sincronizada",async()=>{
+ const remote=remoto(),e=entorno({online:true,remote});e.b.queue.add(op("uno"));e.b.queue.add(op("dos"));const p=e.b.sync();e.estado.fallo="cuota";remote.respuestas[0]({error:null});const r=await p;assert.equal(r.ok,false);assert.equal(r.storage_error,true);assert.equal(r.synced,0);assert.equal(e.b.queue.pending().length,2);assert.equal(remote.llamadas.length,1);
+});
+test("13 fallo de red mantiene registro y operaciones nuevas",async()=>{
+ const remote=remoto(),e=entorno({online:true,remote});e.b.queue.add(op("uno"));const p=e.b.sync();e.b.queue.add(op("dos"));remote.respuestas[0]({error:Error("network failed")});const r=await p;assert.equal(r.synced,0);assert.equal(r.pending,2);assert.equal(e.b.queue.pending()[0].attempts,1);
+});
+test("14 cola ilegible no se borra al intentar sincronizar",async()=>{
+ const remote=remoto(),e=entorno({online:true,remote,almacen:new Map([[Q,"{mal"]])});const r=await e.b.sync();assert.equal(r.ok,false);assert.equal(r.storage_error,true);assert.equal(e.almacen.get(Q),"{mal");assert.equal(remote.llamadas.length,0);
+});

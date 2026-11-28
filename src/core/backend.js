@@ -1,12 +1,13 @@
 // ===============================
 // ZENTRYX PRO - BACKEND MANAGER
+// V3125 - CONSERVAR ALTAS SIMULTÁNEAS Y CONFIRMAR RESULTADOS DE SINCRONIZACIÓN POR OPERACIÓN
 // V3124 - CONFIRMACIÓN DE ESCRITURA LOCAL ANTES DE INFORMAR OPERACIÓN PENDIENTE
 // V3123 - BACKEND MANAGER RESTAURADO + COLA DIAGNOSTICADA Y REINTENTOS
 // ===============================
 (function(){
 "use strict";
 
-const ZX_BACKEND_VERSION="3124";
+const ZX_BACKEND_VERSION="3125";
 const RUNTIME_KEY="__zentryx_backend_runtime";
 const MAX_SYNCED_QUEUE_ITEMS=100;
 const MAX_QUEUE_ATTEMPTS=8;
@@ -607,16 +608,28 @@ async function syncInternal(){
     return {ok:false,error:"Sin backend",pending:queuePending().length};
   }
 
-  const list=queueGet();
+  let list;
+  try{list=queueReadStrict();}catch(e){return {ok:false,error:e,storage_error:true,synced:0};}
   let done=0;
 
   for(const item of list){
     if(!item || item.status!=="pending") continue;
-
+    // Guardar solamente el resultado de esta operación, sobre la cola más reciente.
+    // Una operación nueva añadida mientras se esperaba la respuesta no se sobrescribe.
+    const saveItem=()=>{
+      const latest=queueReadStrict();
+      const pos=latest.findIndex(x=>x&&x.id===item.id);
+      if(pos<0 || latest[pos].status!=="pending") throw queueStorageError();
+      latest[pos]={...latest[pos],...item};
+      if(!queueSet(latest)) throw queueStorageError();
+      const saved=queueReadStrict().find(x=>x&&x.id===item.id);
+      if(!saved||saved.status!==item.status||saved.attempts!==item.attempts||saved.error!==item.error)throw queueStorageError();
+    };
     if((item.attempts || 0)>=MAX_QUEUE_ATTEMPTS){
       item.status="error";
       item.error=item.error || "Máximo de reintentos alcanzado";
       item.failed_at=now();
+      try{saveItem();}catch(error){notify();return {ok:false,error,storage_error:true,synced:done};}
       continue;
     }
 
@@ -640,6 +653,7 @@ async function syncInternal(){
       }else{
         item.status="error";
         item.error="Acción no soportada";
+        saveItem();
         continue;
       }
 
@@ -650,18 +664,21 @@ async function syncInternal(){
       item.status="synced";
       item.synced_at=now();
       item.error="";
+      saveItem();
       done++;
 
     }catch(e){
+      if(e&&e.codigo==="ZX_QUEUE_STORAGE"){
+        notify();
+        return {ok:false,error:e,storage_error:true,synced:done};
+      }
       item.error=e.message || String(e);
-
+      try{saveItem();}catch(error){notify();return {ok:false,error,storage_error:true,synced:done};}
       if(isNetworkError(e)){
         break;
       }
     }
   }
-
-  queueSet(list);
   notify();
 
   return {
