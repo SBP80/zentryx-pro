@@ -1,19 +1,21 @@
-// Zentryx PRO - Entrada de servidor para dispositivos V9.
-// Registro piloto en un origen de pruebas exacto. Sin envíos programados.
+// Zentryx PRO - Entrada de servidor para dispositivos V10.
+// Registro piloto en dos orígenes HTTPS exactos. Sin envíos programados.
 import postgres from "npm:postgres@3.4.7";
 import {crearIdentidadInformes,crearLecturasIdentidad} from "./identidad.mjs";
 import {crearServicioDispositivos,crearAlmacenDispositivos} from "./dispositivos.mjs";
 import {crearApiDispositivos} from "./api_dispositivos.mjs";
 import {crearAlmacenClaves} from "./claves_vapid.mjs";
 
-const version="9";
-const registroHabilitado=true; // Solo para el origen piloto y la cuenta autorizada.
+const version="10";
+const registroHabilitado=true; // Solo para los orígenes piloto y la cuenta autorizada.
 const nombre="zx-avisos-dispositivos";
 const proyecto="https://idtaamivqbiuxtjywuux.supabase.co";
 const raiz="/functions/v1/"+nombre;
 const rutaPermitida=new RegExp("^"+raiz+"/(configuracion|registrar|revocar|estado)$");
 const origenConfigurado=Deno.env.get("ZX_AVISOS_ORIGEN")||"https://sbp80.github.io";
 const origenPiloto="https://zentryx-registro-semanal-pruebas-ek9g6529w-zx-proyectos-pruebas.vercel.app";
+const origenHabitual="https://sbp80.github.io";
+function permiteRegistro(origen:string|undefined){return registroHabilitado&&(origen===origenPiloto||origen===origenHabitual);}
 function origenValido(v:string){
  try{return new URL(v).origin===v&&new URL(v).protocol==="https:";}catch(_){return false;}
 }
@@ -65,7 +67,7 @@ Deno.serve(async(req:Request)=>{
  const accion=normal.match(rutaPermitida)?.[1];
  if(!accion||new URL(req.url).search)return json(404,{ok:false});
  const origin=req.headers.get("origin");
- const origen=origin&&[origenConfigurado,origenPiloto].includes(origin)&&origenValido(origin)?origin:undefined;
+ const origen=origin&&[origenConfigurado,origenPiloto,origenHabitual].includes(origin)&&origenValido(origin)?origin:undefined;
  if(origin&&!origen)return json(403,{ok:false});
  if(req.method==="OPTIONS"){
   if(!origen)return json(403,{ok:false});
@@ -86,10 +88,10 @@ Deno.serve(async(req:Request)=>{
   try{const par=await claves?.estado();clavesListas=par?.lista===true;
    if(par?.lista){const noAuth=async()=>null;const servicio=crearServicioDispositivos({autenticar:noAuth,almacen:crearAlmacenDispositivos(pool),clavePublica:par.publica,habilitado:false});crearApiDispositivos({origen:origenPiloto,autenticar:noAuth,servicio});registroListo=true;}
   }catch(_){console.warn("ZX estado: inicializacion del servicio de dispositivos fallida");}
-  return json(listo?200:503,{ok:listo,version,registro_habilitado:origen===origenPiloto&&registroHabilitado,claves_listas:clavesListas,registro_listo:registroListo},origen);
+  return json(listo?200:503,{ok:listo,version,registro_habilitado:permiteRegistro(origen),claves_listas:clavesListas,registro_listo:registroListo},origen);
  }
- // El origen habitual y las peticiones sin origen no pueden registrar dispositivos todavía.
- if(!registroHabilitado||origen!==origenPiloto)return json(503,{ok:false,mensaje:"Registro de dispositivos pendiente de autorización."},origen);
+ // Solo los dos orígenes exactos; sin origen o con otro origen se deniega.
+ if(!permiteRegistro(origen))return json(503,{ok:false,mensaje:"Registro de dispositivos pendiente de autorización."},origen);
  // Código de conexión preparado para un piloto posterior. No permite identidad de
  // entrada ni URL de base de datos enviada por el navegador.
  if(!origen||!claves||!db)return json(503,{ok:false},origen);
