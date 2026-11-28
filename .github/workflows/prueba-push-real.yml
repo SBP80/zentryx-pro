@@ -27,7 +27,7 @@ jobs:
           // No imprimir el token, no almacenarlo, no reintentar el envío.
           const p=await fetch(destino,{method:"POST",headers:{Authorization:"Bearer "+j.value},redirect:"error",signal:AbortSignal.timeout(40000)});
           const d=await p.json().catch(()=>({}));
-          console.log("HTTP servidor:",p.status,"estado:",d.estado||"sin detalle","etapa:",d.etapa||"-","HTTP Apple:",Number(d.http)||0);
+          console.log("HTTP servidor:",p.status,"estado:",d.estado||"sin detalle","etapa:",d.etapa||"-","HTTP Apple:",Number(d.http)||0,"motivo:",d.motivo||"-");
           assert.equal(p.status,200);
           assert.equal(d.estado,"aceptada");
           console.log("OK: Apple ha aceptado la notificación de prueba.");
