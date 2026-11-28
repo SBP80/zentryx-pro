@@ -1,4 +1,4 @@
-// Zentryx PRO - Fuentes laborales de avisos V2.
+// Zentryx PRO - Fuentes laborales de avisos V3.
 // Lecturas del servidor, sin caché ni escrituras. No activa módulos retirados.
 import {periodoAviso} from "./avisos.mjs";
 // Validación separada del formato UUID para evitar aceptar identificadores arbitrarios.
@@ -29,7 +29,9 @@ export function resolverHorarioAvisos(base,h,fecha){
   geo[k]=String(personal??b[k]??"");
  }
  // Usar exclusivamente horas guardadas, sin convertir la duración en una hora de inicio.
- return {objetivoMin,geo,horario:{entrada:hora(x.entrada)||hora(x.hora_entrada)||hora(x.hora_inicio),salida:hora(x.salida)||hora(x.hora_salida)||hora(x.hora_fin)}};
+ // Una hora personal no válida no se confunde con un valor ausente.
+ const comida=v=>v===null||v===undefined?null:(hora(v)??"");
+ return {objetivoMin,geo,horario:{entrada:hora(x.entrada)||hora(x.hora_entrada)||hora(x.hora_inicio),salida:hora(x.salida)||hora(x.hora_salida)||hora(x.hora_fin),inicio_comida:comida(x.inicio_comida),fin_comida:comida(x.fin_comida)}};
 }
 export function aplicaFestivoAvisos(f,g){
  const amb=normal(f.ambito||f.tipo||(f.origen==="empresa"?"empresa":"nacional")),pais=normal(f.pais);
@@ -53,7 +55,7 @@ export function crearFuentesLaboralesAvisos(pool,{reloj=Date.now}={}){
    if(u.length!==1||u[0].activo!==true||normal(u[0].estado)!=="activo"){await cliente.query("rollback");return null;}
    const b=await q("select laboral from public.config_empresa where empresa_id=$1",[eid]);
    if(b.length!==1||!b[0].laboral)throw Error("Configuración laboral no disponible.");
-   const h=await q("select entrada,salida,hora_entrada::text,hora_salida::text,hora_inicio,hora_fin,lunes,martes,miercoles,jueves,viernes,sabado,domingo,pais,comunidad,provincia,localidad,laboral_meta from public.horarios_usuario where usuario_id=$1 and activo=true order by actualizado_en desc nulls last,id limit 2",[uid]);
+   const h=await q("select entrada,salida,hora_entrada::text,hora_salida::text,hora_inicio,hora_fin,inicio_comida::text,fin_comida::text,lunes,martes,miercoles,jueves,viernes,sabado,domingo,pais,comunidad,provincia,localidad,laboral_meta from public.horarios_usuario where usuario_id=$1 and activo=true order by actualizado_en desc nulls last,id limit 2",[uid]);
    if(h.length>1)throw Error("Hay varios horarios activos.");
    const r=resolverHorarioAvisos(b[0].laboral,h[0],fecha);
    const fest=await q("select pais,comunidad,provincia,localidad,ambito,tipo,origen from public.festivos where fecha=$1::date and (empresa_id=$2 or empresa_id is null or empresa_id='')",[fecha,eid]);

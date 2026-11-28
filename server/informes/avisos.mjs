@@ -1,4 +1,4 @@
-// Zentryx PRO - Motor de avisos V3. Solo calcula recordatorios; nunca ficha ni envía informes.
+// Zentryx PRO - Motor de avisos V4. Solo calcula recordatorios; nunca ficha ni envía informes.
 // Los datos de jornada, festivos, ausencias y archivo deben ser lecturas recientes del servidor.
 const tipos=["entrada","inicio_comida","fin_comida","salida"];
 const textos={entrada:"Recuerda fichar la entrada.",inicio_comida:"Recuerda fichar el inicio de comida.",fin_comida:"Recuerda fichar el fin de comida.",salida:"Recuerda fichar la salida.",normales:"Revisa y envía el parte de horas normales.",extras:"Revisa y envía el informe de horas extras."};
@@ -15,11 +15,12 @@ function local(ahora){
 }
 export function horarioAvisos({control,horario,preferencias}={}){
   // La entrada y salida se leen del mismo orden de precedencia que usa Fichaje.
-  // Las horas de comida son preferencias explícitas, no fichajes ni horas trabajadas.
+  // La comida personal prevalece sobre la configuración general; nunca se mezclan extremos.
   const p=preferencias||{};
   const entrada=minutos(control?.entrada??control?.hora_entrada??horario?.entrada??horario?.hora_entrada);
   const salida=minutos(control?.salida??control?.hora_salida??horario?.salida??horario?.hora_salida);
-  const inicio=minutos(p.inicio_comida),fin=minutos(p.fin_comida);
+  const personal=horario?.inicio_comida!=null||horario?.fin_comida!=null;
+  const inicio=minutos(personal?horario.inicio_comida:p.inicio_comida),fin=minutos(personal?horario.fin_comida:p.fin_comida);
   const normal=minutos(p.informe_normales),extra=minutos(p.informe_extras);
   const margen=Number.isInteger(p.margen_min)&&p.margen_min>=0&&p.margen_min<=60?p.margen_min:0;
   // Jornada nocturna o configuración incompleta: no inventar recordatorios de fichaje.

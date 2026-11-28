@@ -108,3 +108,23 @@ test("25 documentos conservan un aviso y la clave V1",()=>{
  const b=base("17:05",{eventos:[entrada,salida],informes:{normales:informe("normales")}});
  const a=evaluarAvisosDoble(b);assert.deepEqual(a,evaluarAvisos(b));assert.equal(a.length,1);assert.deepEqual(evaluarAvisosDoble({...b,enviados:[a[0].clave]}),[]);
 });
+
+test("26 comida personal prevalece y mantiene ambos avisos",()=>{
+ const horario={entrada:"08:00",salida:"17:00",inicio_comida:"13:30",fin_comida:"14:30"};
+ assert.deepEqual(doble("14:00",[entrada],[],{horario}),[]);
+ for(const h of ["13:30","13:35"])assert.equal(doble(h,[entrada],[],{horario})[0].tipo,"inicio_comida");
+ for(const h of ["14:30","14:35"])assert.equal(doble(h,[entrada,e("inicio_comida","13:30")],[],{horario})[0].tipo,"fin_comida");
+});
+test("27 comida personal incompleta o inválida no usa extremos generales",()=>{
+ for(const cambio of [{inicio_comida:"13:30",fin_comida:null},{inicio_comida:"",fin_comida:"15:00"},{inicio_comida:"15:30",fin_comida:"14:30"}]){
+  const horario={entrada:"08:00",salida:"17:00",...cambio};
+  assert.equal(horarioAvisos({horario,preferencias}).inicio_comida,null);
+  assert.deepEqual(doble("14:00",[entrada],[],{horario}),[]);
+  assert.equal(doble("17:00",[entrada],[],{horario})[0].tipo,"salida");
+ }
+});
+test("28 sin comida personal se conserva la general y el interruptor de comida",()=>{
+ const horario={entrada:"08:00",salida:"17:00",inicio_comida:null,fin_comida:null};
+ assert.equal(doble("14:00",[entrada],[],{horario})[0].tipo,"inicio_comida");
+ assert.deepEqual(doble("14:00",[entrada],[],{horario,preferencias:{...preferencias,avisar_comida:false}}),[]);
+});

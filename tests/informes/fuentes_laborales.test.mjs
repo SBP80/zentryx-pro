@@ -17,7 +17,7 @@ function entorno(){
 }
 test("01 jornada de empresa heredada",()=>{const r=resolverHorarioAvisos(base,personal,fecha);assert.equal(r.objetivoMin,480);assert.equal(r.horario.entrada,"08:00");assert.equal(r.horario.salida,"17:00");});
 test("02 jornada propia y calendario propio",()=>{const r=resolverHorarioAvisos(base,{...personal,laboral_meta:{version:1,hereda_jornada:false,jornada_propia:{viernes:300},hereda_calendario:false,calendario_propio:{localidad:"Municipio B"}}},fecha);assert.equal(r.objetivoMin,300);assert.equal(r.geo.localidad,"Municipio B");});
-test("03 horas ausentes no se inventan",()=>{const r=resolverHorarioAvisos(base,{viernes:480},fecha);assert.deepEqual(r.horario,{entrada:null,salida:null});});
+test("03 horas ausentes no se inventan",()=>{const r=resolverHorarioAvisos(base,{viernes:480},fecha);assert.deepEqual(r.horario,{entrada:null,salida:null,inicio_comida:null,fin_comida:null});});
 test("04 jornada cero válida y jornada sin datos rechazada",()=>{assert.equal(resolverHorarioAvisos({viernes:0},null,fecha).objetivoMin,0);assert.throws(()=>resolverHorarioAvisos({},null,fecha),/sin configurar/);});
 test("05 festivos por ámbito geográfico",()=>{assert.equal(aplicaFestivoAvisos({ambito:"nacional",pais:"España"},base),true);assert.equal(aplicaFestivoAvisos({ambito:"local",localidad:"municipio a"},base),true);assert.equal(aplicaFestivoAvisos({ambito:"local",localidad:"Municipio B"},base),false);assert.equal(aplicaFestivoAvisos({ambito:"nacional",pais:"otro"},base),false);});
 test("06 lectura de solo consulta, parámetros y liberación",async()=>{const e=entorno();const r=await e.api.leerContexto(p,{ahora});assert.equal(r.contexto.objetivoMin,480);assert.equal(r.informes.normales.desde,"2026-11-23");assert.equal(r.informes.normales.tieneDatos,true);assert.equal(r.informes.normales.pendiente,true);assert.equal(r.informes.extras,undefined);assert.equal(e.llamadas[0].sql,"begin isolation level repeatable read read only");assert.equal(e.llamadas.at(-1).sql,"commit");assert.equal(e.liberado,1);assert.ok(e.llamadas.every(x=>!/\b(insert|update|delete)\b/i.test(x.sql)));assert.ok(e.llamadas.some(x=>x.params?.includes(p.usuario_id)));});
@@ -32,3 +32,14 @@ test("14 identidad no verificada se rechaza antes de consultar",async()=>{const 
 
 test("15 archivo aún no instalado: conserva la lectura laboral y no propone documentos",async()=>{const e=entorno();e.estado.archivoDisponible=false;const r=await e.api.leerContexto(p,{ahora});assert.equal(r.contexto.verificado,true);assert.equal(r.contexto.objetivoMin,480);assert.deepEqual(r.informes,{});assert.ok(!e.llamadas.some(x=>x.sql.includes("from public.informes_semanales_archivo")));assert.equal(e.llamadas.at(-1).sql,"commit");});
 test("16 fallo al comprobar el archivo no se confunde con tabla ausente",async()=>{const e=entorno();e.estado.error="to_regclass(";await assert.rejects(e.api.leerContexto(p,{ahora}),/fallo simulado/);assert.equal(e.llamadas.at(-1).sql,"rollback");});
+
+test("17 horas personales de comida se leen de la fila existente",async()=>{
+ const e=entorno();e.estado.horarios=[{...personal,inicio_comida:"13:30:00",fin_comida:"14:30:00"}];
+ const r=await e.api.leerContexto(p,{ahora});
+ assert.equal(r.horario.inicio_comida,"13:30");assert.equal(r.horario.fin_comida,"14:30");
+ assert.ok(e.llamadas.some(x=>x.sql.includes("inicio_comida::text,fin_comida::text")));
+});
+test("18 comida parcial o no válida no se confunde con ausencia de horario personal",()=>{
+ const r=resolverHorarioAvisos(base,{...personal,inicio_comida:"24:00:00"},fecha);
+ assert.equal(r.horario.inicio_comida,"");assert.equal(r.horario.fin_comida,null);
+});
