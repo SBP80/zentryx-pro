@@ -1,7 +1,8 @@
-// Zentryx PRO - Emisor Web Push V1. Exclusivamente servidor.
+// Zentryx PRO - Emisor Web Push V2. Exclusivamente servidor.
 // Recibe la biblioteca web-push (generateRequestDetails) desde el entorno de ejecución.
 // No utiliza destinos externos al registro privado ni reintenta envíos automáticamente.
 import {createHash,createECDH,timingSafeEqual} from "node:crypto";
+import {Buffer} from "node:buffer";
 import {validarEndpoint,validarSuscripcion} from "./dispositivos.mjs";
 const tipos=new Set(["entrada","inicio_comida","fin_comida","salida","normales","extras"]);
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -50,8 +51,10 @@ export function crearEmisorWebPush({webpush,clavePublica,clavePrivada,contacto,a
    // Volver a comprobar cuenta, consentimiento, reserva y suscripción justo antes de enviar.
    if(await autorizarDispositivo(p,aviso,s)!==true)continue;
    try{
-    const req=webpush.generateRequestDetails(s,payload,{TTL:ttl,urgency:"normal",topic:avisoId.slice(0,32),contentEncoding:"aes128gcm",vapidDetails:{subject:contacto,publicKey:clavePublica,privateKey:clavePrivada}});
-    exigir(req?.endpoint===endpoint&&req.method==="POST"&&req.body instanceof Uint8Array&&req.body.length>0&&req.body.length<=4096&&cabecera(req.headers,"content-encoding")==="aes128gcm"&&typeof cabecera(req.headers,"authorization")==="string","Solicitud Web Push no válida.");
+    // Sin Topic: Apple rechazó esa cabecera en el piloto real (BadWebPushTopic).
+    // La reserva de avisos y el tag del receptor ya controlan los duplicados.
+    const req=webpush.generateRequestDetails(s,payload,{TTL:ttl,urgency:"normal",contentEncoding:"aes128gcm",vapidDetails:{subject:contacto,publicKey:clavePublica,privateKey:clavePrivada}});
+    exigir(req?.endpoint===endpoint&&req.method==="POST"&&req.body instanceof Uint8Array&&req.body.length>0&&req.body.length<=4096&&cabecera(req.headers,"content-encoding")==="aes128gcm"&&typeof cabecera(req.headers,"authorization")==="string"&&cabecera(req.headers,"topic")===undefined,"Solicitud Web Push no válida.");
     const r=await fetcher(endpoint,{method:"POST",headers:req.headers,body:req.body,redirect:"error",signal:AbortSignal.timeout(timeout)});
     // Aceptación por el proveedor no significa que el trabajador haya visto el aviso.
     if(r.status===201||r.status===202){aceptados++;continue;}
