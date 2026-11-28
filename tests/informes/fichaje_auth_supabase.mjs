@@ -50,6 +50,19 @@ try{
  const a=await alta("fichaje-a@example.invalid",metadata(u1,empresa)),b=await alta("fichaje-b@example.invalid",metadata(u2,empresa));
  await alta("fichaje-c@example.invalid",metadata(u3,otra));await alta("fichaje-sin@example.invalid",{});
  const ta=await entrar("fichaje-a@example.invalid"),tb=await entrar("fichaje-b@example.invalid"),tc=await entrar("fichaje-c@example.invalid"),ts=await entrar("fichaje-sin@example.invalid");
+ // Diagnóstico limitado a resultados booleanos; no imprimir tokens ni claves.
+ const ca=JSON.parse(Buffer.from(ta.split(".")[1],"base64url").toString("utf8"));
+ const ua=bien(await pedir("/auth/v1/user",{jwt:ta}),"lectura Auth local");
+ assert.equal(ca.iss,issuer,"El emisor efectivo debe coincidir con la configuración de CI");
+ assert.equal(ca.sub,a.id,"Identidad de token");
+ assert.equal(ca.role,"authenticated");assert.equal(ca.is_anonymous,false);
+ assert.equal(ua.id,a.id);assert.equal(ua.is_anonymous,false);assert.equal(ua.role,"authenticated");
+ assert.deepEqual(ua.app_metadata?.zentryx_fichaje_offline_habilitado,true);
+ assert.equal(ca.app_metadata?.zentryx_fichaje_offline_habilitado,true);
+ assert.equal(await lecturas.sesionVigente({id:ca.session_id,propietario:a.id}),true,"El rol lector debe poder comprobar la sesión real");
+ const trabajadorA=await lecturas.leerTrabajador({usuario_id:u1,empresa_id:empresa});
+ assert.deepEqual(trabajadorA,{id:u1,empresa_id:empresa,activo:true,estado:"Activo"});
+ assert.equal(await autorizarFichaje({identidad:{verificado:true,propietario:a.id,usuario_id:u1,empresa_id:empresa},trabajador:trabajadorA}),true,"Las tablas protegidas y el permiso explícito deben autorizar");
  assert.deepEqual(await autenticar(portador(ta)),{verificado:true,propietario:a.id,usuario_id:u1,empresa_id:empresa});
  assert.equal(await autenticar(portador(tb)),null);assert.equal((await autenticar(portador(tc))).empresa_id,otra);
  assert.equal(await autenticar(portador(ts)),null);
