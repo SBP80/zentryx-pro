@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - APP BASE
+// V3124 - Atribuir y enviar la cola antigua solo con identidad local comprobada.
 // V3123 - Confirmar cada resultado de la cola sin sobrescribir operaciones nuevas.
 // V3122 - Confirmar el guardado de la cola antigua antes de modificar su caché.
 // V3121 - AÑADE PROYECTOS A LA CONFIGURACIÓN DE MÓDULOS
@@ -8,7 +9,7 @@
 (function(){
 "use strict";
 
-const ZX_VERSION="3123";
+const ZX_VERSION="3124";
 
 const BACKEND_CONFIG=window.ZENTRYX_BACKEND_CONFIG || {};
 const SUPABASE_URL=String(BACKEND_CONFIG.url || "");
@@ -857,8 +858,35 @@ function colaGuardarConfirmada(lista){
   }
 }
 
+function errorIdentidadCola(){
+  const e=new Error("La sesión de la operación no está disponible o ha cambiado.");
+  e.codigo="ZX_QUEUE_IDENTITY";
+  return e;
+}
+
+function identidadCola(){
+  try{
+    if(typeof window.ZENTRYX_sessionValid!=="function"||window.ZENTRYX_sessionValid()!==true||
+       typeof window.ZENTRYX_readSession!=="function")return null;
+    const s=window.ZENTRYX_readSession();
+    if(!s||!String(s.id??"").trim()||!String(s.empresa_id??"").trim()||!String(s.session_id??"").trim())return null;
+    return {id:String(s.id),empresa:String(s.empresa_id),sesion:String(s.session_id),usuario:String(s.usuario??"")};
+  }catch(e){return null;}
+}
+function propietarioCola(item,i){
+  return !!i&&!!item&&String(item.usuario_id??"")===i.id&&String(item.empresa_id??"")===i.empresa;
+}
+function mismaSesionCola(i){
+  const a=identidadCola();
+  return !!a&&!!i&&a.id===i.id&&a.empresa===i.empresa&&a.sesion===i.sesion;
+}
+
 function colaAdd(item){
-  const u=usuarioActual();
+  return colaAddConIdentidad(item,identidadCola());
+}
+
+function colaAddConIdentidad(item,i){
+  if(!i)throw errorIdentidadCola();
   const lista=colaLeerParaGuardar();
 
   const nuevo=Object.assign({
@@ -866,12 +894,12 @@ function colaAdd(item){
     estado:"pendiente",
     creado_en:ahoraISO(),
     intentos:0,
-    usuario:u.usuario || "",
-    empresa_id:u.empresa_id || "demo"
-  },item || {});
+    usuario:i.usuario,
+    empresa_id:i.empresa
+  },item || {},{usuario_id:i.id,usuario:i.usuario,empresa_id:i.empresa});
 
   const existe=lista.some(function(x){
-    return x && x.estado==="pendiente" &&
+    return x && x.estado==="pendiente" && propietarioCola(x,i) &&
       x.tabla===nuevo.tabla &&
       x.operacion===nuevo.operacion &&
       String(x.campo || "")===String(nuevo.campo || "") &&
@@ -891,12 +919,15 @@ function colaAdd(item){
 }
 
 // El contenido visible solo cambia después de confirmar la cola persistente.
-function guardarOperacionLocal(op,actualizarCache){
+function guardarOperacionLocal(op,actualizarCache,i){
   try{
-    colaAdd(op);
+    colaAddConIdentidad(op,i);
   }catch(e){
     return {data:null,error:e,offline:true,queued:false};
   }
+  // Si el envío anterior perdió la red, conservar su dueño original.
+  // Nunca mostrar ni actualizar la caché en la sesión que entró después.
+  if(!mismaSesionCola(i))return {data:null,error:errorIdentidadCola(),offline:true,queued:true};
   actualizarCache();
   return null;
 }
@@ -1107,16 +1138,23 @@ async function syncOfflineQueueInternal(){
     return {ok:true,sincronizados:0,pendientes:0};
   }
 
+  const identidad=identidadCola();
+  if(!identidad)return {ok:false,session_required:true,sincronizados:0,pendientes:pendientes.length};
+  let bloqueados=0,cambioSesion=false;
   if(document.body) setSyncStatus("syncing");
 
   let sincronizados=0;
   const falloLocal=e=>({ok:false,error:e,storage_error:true,sincronizados});
 
   for(const item of pendientes){
+    if(!propietarioCola(item,identidad)){bloqueados++;continue;}
+    if(!mismaSesionCola(identidad)){cambioSesion=true;break;}
     const guardarResultado=()=>{
       const actual=colaLeerParaGuardar();
       const coincidencias=actual.filter(x=>x&&x.id===item.id);
-      if(coincidencias.length!==1||coincidencias[0].estado!=="pendiente") throw errorColaLocal();
+      if(coincidencias.length!==1||coincidencias[0].estado!=="pendiente"||
+         !propietarioCola(coincidencias[0],identidad)||
+         ["tabla","operacion","campo","valor","data"].some(k=>JSON.stringify(coincidencias[0][k])!==JSON.stringify(item[k])))throw errorColaLocal();
       const pos=actual.indexOf(coincidencias[0]);
       actual[pos]={...coincidencias[0],...item};
       colaGuardarConfirmada(actual);
@@ -1125,6 +1163,7 @@ async function syncOfflineQueueInternal(){
       const actual=colaLeerParaGuardar().filter(x=>x&&x.id===item.id);
       if(actual.length!==1) throw errorColaLocal();
       if(actual[0].estado!=="pendiente") continue;
+      if(JSON.stringify(actual[0])!==JSON.stringify(item))throw errorColaLocal();
     }catch(e){ return falloLocal(e); }
     try{
       item.intentos=(item.intentos || 0)+1;
@@ -1158,7 +1197,7 @@ async function syncOfflineQueueInternal(){
       guardarResultado();
       sincronizados++;
 
-      try{audit(item.tabla,item.operacion,item.valor || "","Sincronizado sin conexión",item);}catch(e){}
+      if(mismaSesionCola(identidad))try{audit(item.tabla,item.operacion,item.valor || "","Sincronizado sin conexión",item);}catch(e){}
 
     }catch(e){
       if(e && e.codigo==="ZX_QUEUE_STORAGE") return falloLocal(e);
@@ -1187,7 +1226,9 @@ async function syncOfflineQueueInternal(){
   return {
     ok:quedan===0,
     sincronizados:sincronizados,
-    pendientes:quedan
+    pendientes:quedan,
+    ...(bloqueados?{blocked_identity:bloqueados}:{}),
+    ...(cambioSesion?{session_changed:true}:{})
   };
 }
 
@@ -1233,6 +1274,8 @@ async function selectCache(tabla,consulta){
 async function insert(tabla,data,opciones){
   opciones=opciones || {};
 
+  const identidad=identidadCola();
+  if(!identidad)return {data:null,error:errorIdentidadCola(),offline:!navigator.onLine,queued:false};
   const cliente=getSupabase();
   const payload=Array.isArray(data) ? data : [data];
 
@@ -1247,7 +1290,7 @@ async function insert(tabla,data,opciones){
       payload.forEach(function(item){
         if(item && item.id) cacheUpsert(tabla,item);
       });
-    });
+    },identidad);
     if(fallo) return fallo;
 
     return {data:payload,error:null,offline:true};
@@ -1256,6 +1299,7 @@ async function insert(tabla,data,opciones){
   try{
     const inicio=Date.now();
     const r=await conTimeout(cliente.from(tabla).insert(payload),ZX_TIMEOUTS.escritura,"insert_"+tabla);
+    if(!mismaSesionCola(identidad))return {data:null,error:errorIdentidadCola(),offline:false,queued:false,resultado_remoto_no_mostrado:true};
     registrarResultadoRed(!r.error,Date.now()-inicio,r.error || null);
 
     if(!r.error){
@@ -1278,7 +1322,7 @@ async function insert(tabla,data,opciones){
       payload.forEach(function(item){
         if(item && item.id) cacheUpsert(tabla,item);
       });
-    });
+    },identidad);
     if(fallo) return fallo;
 
     return {data:payload,error:null,offline:true,degradada:true,mensaje:e.message || "Guardado pendiente por conexión débil"};
@@ -1288,6 +1332,8 @@ async function insert(tabla,data,opciones){
 async function update(tabla,data,campo,valor){
   campo=campo || "id";
 
+  const identidad=identidadCola();
+  if(!identidad)return {data:null,error:errorIdentidadCola(),offline:!navigator.onLine,queued:false};
   const cliente=getSupabase();
 
   if(!navigator.onLine || !cliente){
@@ -1299,7 +1345,7 @@ async function update(tabla,data,campo,valor){
       valor:valor
     },function(){
       cacheUpsert(tabla,Object.assign({},data,{[campo]:valor}),campo);
-    });
+    },identidad);
     if(fallo) return fallo;
 
     return {data:data,error:null,offline:true};
@@ -1308,6 +1354,7 @@ async function update(tabla,data,campo,valor){
   try{
     const inicio=Date.now();
     const r=await conTimeout(cliente.from(tabla).update(data).eq(campo,valor),ZX_TIMEOUTS.escritura,"update_"+tabla);
+    if(!mismaSesionCola(identidad))return {data:null,error:errorIdentidadCola(),offline:false,queued:false,resultado_remoto_no_mostrado:true};
     registrarResultadoRed(!r.error,Date.now()-inicio,r.error || null);
 
     if(!r.error){
@@ -1327,7 +1374,7 @@ async function update(tabla,data,campo,valor){
       origen:"timeout"
     },function(){
       cacheUpsert(tabla,Object.assign({},data,{[campo]:valor}),campo);
-    });
+    },identidad);
     if(fallo) return fallo;
 
     return {data:data,error:null,offline:true,degradada:true,mensaje:e.message || "Guardado pendiente por conexión débil"};
@@ -1335,6 +1382,8 @@ async function update(tabla,data,campo,valor){
 }
 
 async function upsert(tabla,data){
+  const identidad=identidadCola();
+  if(!identidad)return {data:null,error:errorIdentidadCola(),offline:!navigator.onLine,queued:false};
   const cliente=getSupabase();
   const payload=Array.isArray(data) ? data : [data];
 
@@ -1347,7 +1396,7 @@ async function upsert(tabla,data){
       payload.forEach(function(item){
         if(item && item.id) cacheUpsert(tabla,item);
       });
-    });
+    },identidad);
     if(fallo) return fallo;
 
     return {data:payload,error:null,offline:true};
@@ -1356,6 +1405,7 @@ async function upsert(tabla,data){
   try{
     const inicio=Date.now();
     const r=await conTimeout(cliente.from(tabla).upsert(payload),ZX_TIMEOUTS.escritura,"upsert_"+tabla);
+    if(!mismaSesionCola(identidad))return {data:null,error:errorIdentidadCola(),offline:false,queued:false,resultado_remoto_no_mostrado:true};
     registrarResultadoRed(!r.error,Date.now()-inicio,r.error || null);
 
     if(!r.error){
@@ -1376,7 +1426,7 @@ async function upsert(tabla,data){
       payload.forEach(function(item){
         if(item && item.id) cacheUpsert(tabla,item);
       });
-    });
+    },identidad);
     if(fallo) return fallo;
 
     return {data:payload,error:null,offline:true,degradada:true,mensaje:e.message || "Guardado pendiente por conexión débil"};
@@ -1386,6 +1436,8 @@ async function upsert(tabla,data){
 async function remove(tabla,campo,valor){
   campo=campo || "id";
 
+  const identidad=identidadCola();
+  if(!identidad)return {data:null,error:errorIdentidadCola(),offline:!navigator.onLine,queued:false};
   const cliente=getSupabase();
 
   if(!navigator.onLine || !cliente){
@@ -1396,7 +1448,7 @@ async function remove(tabla,campo,valor){
       valor:valor
     },function(){
       cacheDelete(tabla,valor,campo);
-    });
+    },identidad);
     if(fallo) return fallo;
 
     return {data:null,error:null,offline:true};
@@ -1405,6 +1457,7 @@ async function remove(tabla,campo,valor){
   try{
     const inicio=Date.now();
     const r=await conTimeout(cliente.from(tabla).delete().eq(campo,valor),ZX_TIMEOUTS.escritura,"delete_"+tabla);
+    if(!mismaSesionCola(identidad))return {data:null,error:errorIdentidadCola(),offline:false,queued:false,resultado_remoto_no_mostrado:true};
     registrarResultadoRed(!r.error,Date.now()-inicio,r.error || null);
 
     if(!r.error){
@@ -1423,7 +1476,7 @@ async function remove(tabla,campo,valor){
       origen:"timeout"
     },function(){
       cacheDelete(tabla,valor,campo);
-    });
+    },identidad);
     if(fallo) return fallo;
 
     return {data:null,error:null,offline:true,degradada:true,mensaje:e.message || "Borrado pendiente por conexión débil"};

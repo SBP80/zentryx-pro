@@ -6,9 +6,9 @@ const src=readFileSync(new URL("../../src/app.js",import.meta.url),"utf8");
 const Q="zentryx_offline_queue",C="zentryx_cache_clientes";
 const original=[{id:"ficticio",nombre:"Anterior"}],pendiente={id:"pendiente-previo",estado:"pendiente",tabla:"clientes",operacion:"insert",data:[{id:"otro"}]};
 function entorno({online=false,remoto=null,almacen=new Map([[Q,JSON.stringify([pendiente])],[C,JSON.stringify(original)]])}={}){
- const estado={fallo:null},escrituras=[];
+ const estado={fallo:null,id:"u1",empresa:"e1",usuario:"ficticio",sesion:"s1",valida:true},escrituras=[];
  const localStorage={getItem(k){if(k===Q&&estado.fallo==="leer")throw Error("Storage blocked");return almacen.has(k)?almacen.get(k):null;},setItem(k,v){escrituras.push(k);if(k===Q&&estado.fallo==="cuota")throw Error("QuotaExceededError");if(k===Q&&estado.fallo==="ignorar")return;almacen.set(k,v);},removeItem(k){almacen.delete(k);}};
- const window={sb:remoto},document={readyState:"loading",body:null,addEventListener(){}};
+ const window={sb:remoto,ZENTRYX_sessionValid:()=>estado.valida,ZENTRYX_readSession:()=>({id:estado.id,empresa_id:estado.empresa,usuario:estado.usuario,session_id:estado.sesion})},document={readyState:"loading",body:null,addEventListener(){}};
  runInNewContext(src,{window,document,localStorage,navigator:{onLine:online},console:{log(){},warn(){}},setTimeout(){return 1},clearTimeout(){},Date,Math});
  return {app:window.ZENTRYX,estado,almacen,escrituras};
 }
@@ -62,7 +62,7 @@ function remotoDiferido(){
  const llamadas=[],respuestas=[];
  return {__zx_wrapped_client:true,llamadas,respuestas,from(tabla){return {insert(data){llamadas.push({tabla,data});return new Promise((ok,no)=>respuestas.push({ok,no}));}}}};
 }
-const itemSync=id=>({id,estado:"pendiente",tabla:"clientes",operacion:"insert",data:[{id}]});
+const itemSync=id=>({id,estado:"pendiente",usuario_id:"u1",empresa_id:"e1",usuario:"ficticio",tabla:"clientes",operacion:"insert",data:[{id}]});
 const almacenSync=(...ids)=>new Map([[Q,JSON.stringify(ids.map(itemSync))]]);
 test("Sync antiguo: dos llamadas simultáneas de la misma página comparten una sola petición",async()=>{
  const remote=remotoDiferido(),e=entorno({online:true,remoto:remote,almacen:almacenSync("uno")});
@@ -103,4 +103,35 @@ test("Sync antiguo: pérdida de red conserva el error y las operaciones nuevas",
  const p=e.app.syncOfflineQueue();e.app.services.offline.queue({tabla:"clientes",operacion:"insert",data:[{id:"nuevo"}]});
  remote.respuestas[0].no(Error("network failed"));const r=await p;
  assert.equal(r.sincronizados,0);assert.equal(r.pendientes,2);assert.equal(e.app.colaPendiente()[0].intentos,1);
+});
+
+test("Cola antigua: sin sesión válida no acepta escrituras ni envía registros",async()=>{
+ const e=entorno({online:true,remoto:remotoDiferido(),almacen:almacenSync("uno")});e.estado.valida=false;const antes=e.almacen.get(Q);
+ for(const [,fn] of operaciones){const r=await fn(e.app);assert.equal(r.error?.codigo,"ZX_QUEUE_IDENTITY");assert.equal(r.queued,false);}
+ assert.equal((await e.app.syncOfflineQueue()).session_required,true);assert.equal(e.almacen.get(Q),antes);
+});
+test("Cola antigua: el llamante no puede sobrescribir el propietario de una operación nueva",()=>{
+ const e=entorno();e.app.services.offline.queue({tabla:"clientes",operacion:"insert",data:[{id:"nuevo"}],usuario_id:"otro",empresa_id:"otra"});
+ const n=JSON.parse(e.almacen.get(Q)).at(-1);assert.equal(n.usuario_id,"u1");assert.equal(n.empresa_id,"e1");
+});
+test("Cola antigua: el cambio de sesión conserva la confirmación y detiene el segundo envío",async()=>{
+ const remote=remotoDiferido(),e=entorno({online:true,remoto:remote,almacen:almacenSync("uno","dos")});
+ const p=e.app.syncOfflineQueue();assert.equal(remote.llamadas.length,1);e.estado.id="u2";e.estado.sesion="s2";remote.respuestas[0].ok({error:null});
+ const r=await p;assert.equal(r.session_changed,true);assert.equal(r.sincronizados,1);assert.equal(remote.llamadas.length,1);assert.equal(e.app.colaPendiente()[0].id,"dos");
+});
+test("Cola antigua: operación histórica sin identificador de dueño permanece sin enviar",async()=>{
+ const remote=remotoDiferido(),raw=JSON.stringify([{...itemSync("historico"),usuario_id:""}]),e=entorno({online:true,remoto:remote,almacen:new Map([[Q,raw]])});
+ const r=await e.app.syncOfflineQueue();assert.equal(r.blocked_identity,1);assert.equal(remote.llamadas.length,0);assert.equal(e.almacen.get(Q),raw);
+});
+test("Cola antigua: fallo de red tras cambiar usuario guarda la operación de A sin mostrarla a B",async()=>{
+ const remote=remotoDiferido(),e=entorno({online:true,remoto:remote,almacen:new Map([[Q,"[]"],[C,JSON.stringify(original)]])});
+ const p=e.app.insert("clientes",{id:"operacion-a"});assert.equal(remote.llamadas.length,1);
+ e.estado.id="u2";e.estado.empresa="e2";e.estado.sesion="s2";remote.respuestas[0].no(Error("network failed"));
+ const r=await p;assert.equal(r.error?.codigo,"ZX_QUEUE_IDENTITY");assert.equal(r.queued,true);assert.equal(r.data,null);
+ const n=JSON.parse(e.almacen.get(Q))[0];assert.equal(n.usuario_id,"u1");assert.equal(n.empresa_id,"e1");assert.equal(e.almacen.get(C),JSON.stringify(original));
+});
+test("Cola antigua: éxito remoto tras cambiar sesión no entrega datos ni atribuye auditoría a B",async()=>{
+ const remote=remotoDiferido(),e=entorno({online:true,remoto:remote,almacen:new Map([[Q,"[]"]])});
+ const p=e.app.insert("clientes",{id:"operacion-a"});e.estado.id="u2";e.estado.sesion="s2";remote.respuestas[0].ok({data:[{id:"operacion-a"}],error:null});
+ const r=await p;assert.equal(r.error?.codigo,"ZX_QUEUE_IDENTITY");assert.equal(r.data,null);assert.equal(r.resultado_remoto_no_mostrado,true);assert.equal(e.almacen.get(Q),"[]");
 });

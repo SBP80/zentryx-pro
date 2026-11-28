@@ -64,11 +64,11 @@ test("pendiente: callback de selección antiguo no devuelve toda la tabla offlin
  const e=entorno({legacy:true});const r=await e.a.selectCache("clientes",q=>q.select("*").eq("id","inexistente"));
  assert.equal(ids(r).length,0);
 });
-test("pendiente: cola antigua distingue operaciones iguales de trabajadores diferentes",{todo:"App V3123 deduplica sin identidad"},async()=>{
+test("cola antigua distingue operaciones iguales de trabajadores diferentes",async()=>{
  const e=entorno({legacy:true});await e.a.insert("clientes",{id:"igual"});e.cambiar();await e.a.insert("clientes",{id:"igual"});
  assert.equal(JSON.parse(e.store.get(QA)).length,2);
 });
-test("pendiente: cola antigua no envía operaciones ajenas",{todo:"App V3123 no valida propietario antes de enviar"},async()=>{
+test("cola antigua no envía operaciones ajenas",async()=>{
  let peticiones=0;const remoto={__zx_wrapped_client:true,from(){return {insert(){peticiones++;return Promise.resolve({error:null});}}}};
  const e=entorno({legacy:true,online:true,remoto});
  e.store.set(QA,JSON.stringify([{id:"pendiente-a",estado:"pendiente",usuario:"usuario-a",usuario_id:"u1",empresa_id:"e1",tabla:"clientes",operacion:"insert",data:[{id:"registro-a"}]}]));
