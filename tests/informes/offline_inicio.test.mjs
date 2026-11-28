@@ -8,7 +8,7 @@ const init=readFileSync(new URL("src/core/offline_inicio.js",root),"utf8");
 const html=["app.html","index.html"].map(p=>readFileSync(new URL(p,root),"utf8"));
 const paths=[...new Set(html.flatMap(h=>[...h.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g),...h.matchAll(/<link\b[^>]*rel="manifest"[^>]*href="([^"]+)"/g)].map(m=>m[1])))];
 const assets=paths.map(p=>new URL(p,scope).href);
-const name="zx-shell:"+scope+":3688";
+const name="zx-shell:"+scope+":3688-r2";
 function entorno(){
  const handlers={},stores=new Map(),calls=[];
  const st={offline:false,fallo:null,version:"3688"};
@@ -62,4 +62,11 @@ test("07 se registra mismo receptor sin tocar Push, nunca sustituye uno ajeno",a
   runInNewContext(init,{window:{isSecureContext:true,addEventListener(k,f){fn=f;}},document:{readyState:"loading"},navigator:{onLine:online,serviceWorker},location:{href:scope+"app.html"},URL,console});
   await fn();assert.equal(calls.length,esperado);if(esperado)assert.deepEqual(calls[0],[scope+"sw-avisos.js",scope,"none"]);
  }
+});
+
+test("08 actualizar una referencia no sobrescribe la copia anterior si falla la instalación",async()=>{
+ const e=entorno(),anterior="zx-shell:"+scope+":3688",datos=new Map([[scope+"app.html",new Response("copia previa")]]);
+ e.stores.set(anterior,datos);e.st.fallo=assets[0];await assert.rejects(e.ciclo("install"));
+ assert.equal(e.stores.has(name),false);assert.equal(e.stores.get(anterior),datos);
+ assert.equal(await datos.get(scope+"app.html").text(),"copia previa");
 });
