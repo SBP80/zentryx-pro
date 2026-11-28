@@ -98,7 +98,7 @@ try{
  const estadoTexto=await readFile(new URL("src/core/fichaje_offline_estado.mjs",raiz),"utf8");
  const colaTexto=await readFile(new URL("src/core/fichaje_offline_cola.mjs",raiz),"utf8");
  const preparar=async p=>{
-  await p.addScriptTag({content:`window.ZENTRYX={usuarioActual:()=>({id:"ficticio",empresa_id:"empresa-ficticia"})};window.sb=null;window.supabaseClient=null;\n`+backendTexto});
+  await p.addScriptTag({content:`window.ZENTRYX={usuarioActual:()=>({id:"ficticio",empresa_id:"empresa-ficticia"})};window.ZENTRYX_sessionValid=()=>true;window.ZENTRYX_readSession=()=>({id:"ficticio",empresa_id:"empresa-ficticia",session_id:"navegador-ficticio",usuario:"ficticio"});window.sb=null;window.supabaseClient=null;\n`+backendTexto});
   await p.evaluate(async ({estadoTexto,colaTexto})=>{
    const crear=t=>URL.createObjectURL(new Blob([t],{type:"text/javascript"}));
    const estadoUrl=crear(estadoTexto);
@@ -148,7 +148,7 @@ try{
  const textos=await Promise.all(modulos.map(async m=>[m,await readFile(new URL("src/core/"+m+".mjs",raiz),"utf8")]));
  const reparador=await readFile(new URL("src/core/backend_queue_fix.js",raiz),"utf8");
  const prepararMotor=async p=>{
-  await p.addScriptTag({content:`window.ZENTRYX={usuarioActual:()=>({id:"u-ficticio",empresa_id:"e-ficticia"})};window.sb=null;window.supabaseClient=null;\n`+backendTexto+"\n"+reparador});
+  await p.addScriptTag({content:`window.ZENTRYX={usuarioActual:()=>({id:"u-ficticio",empresa_id:"e-ficticia"})};window.ZENTRYX_sessionValid=()=>true;window.ZENTRYX_readSession=()=>({id:"u-ficticio",empresa_id:"e-ficticia",session_id:"navegador-ficticio",usuario:"ficticio"});window.sb=null;window.supabaseClient=null;\n`+backendTexto+"\n"+reparador});
   await p.evaluate(async ({textos,identidad})=>{
    const urls={};
    for(const [m,source] of textos){
