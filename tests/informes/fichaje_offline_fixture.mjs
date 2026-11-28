@@ -57,7 +57,7 @@ const src=readFileSync(new URL("../../src/core/backend.js",import.meta.url),"utf
 export function entorno(almacen=new Map(),contador={n:0}){
  const estado={sesion:{id:identidad.usuario_id,empresa_id:identidad.empresa_id,session_id:"prueba",usuario:"ficticio",nombre:"Prueba"},valida:true,permiso:true,hora:entrada,fallo:false};
  const localStorage={getItem:k=>almacen.has(k)?almacen.get(k):null,setItem(k,v){if(k===Q&&estado.fallo)throw Error("cuota");almacen.set(k,v);},removeItem:k=>almacen.delete(k)};
- const window={ZENTRYX:{usuarioActual:()=>estado.sesion},addEventListener(){},dispatchEvent(){}};
+ const window={ZENTRYX_sessionValid:()=>estado.valida,ZENTRYX_readSession:()=>estado.sesion,ZENTRYX:{usuarioActual:()=>estado.sesion},addEventListener(){},dispatchEvent(){}};
  const ctx={window,localStorage,navigator:{onLine:false},console:{log(){},warn(){}},CustomEvent:class{},setTimeout(){return 1},clearTimeout(){},Date,Math,document:{addEventListener(){}}};
  runInNewContext(src,ctx);runInNewContext(fix,ctx);const b=window.ZENTRYX_BACKEND;
  const motor=crearMotorFichajeLocal({backend:b,leerSesion:()=>estado.sesion,validarSesion:()=>estado.valida,puedeFichar:()=>estado.permiso,ahora:()=>estado.hora,generarId:()=>"00000000-0000-4000-8000-"+String(++contador.n).padStart(12,"0")});

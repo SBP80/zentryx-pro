@@ -4,7 +4,7 @@ import {consultarContinuacionLocal} from "./src/core/fichaje_continuacion_cola.m
 const $=id=>document.getElementById(id);
 const identidad={usuario_id:"zx-prueba-mixta",empresa_id:"zx-prueba-aislada"},J="9007199254740993";
 const sesion={id:identidad.usuario_id,empresa_id:identidad.empresa_id,session_id:"solo-prueba",usuario:"ficticio",nombre:"Prueba"};
-window.ZENTRYX={usuarioActual:()=>sesion};window.sb=null;window.supabaseClient=null;
+window.ZENTRYX={usuarioActual:()=>sesion};window.ZENTRYX_sessionValid=()=>true;window.ZENTRYX_readSession=()=>sesion;window.sb=null;window.supabaseClient=null;
 const b=window.ZENTRYX_BACKEND;
 const h=t=>"2026-11-28T"+t+"Z",copia=x=>JSON.parse(JSON.stringify(x));
 const base={...identidad,completo:true,moduloActivo:true,permisoFichaje:true,comprobado_en:h("09:10:00"),valido_hasta:h("10:00:00"),jornada:{id:J,usuario_id:identidad.usuario_id,usuario:"ficticio",nombre:"Prueba",fecha:"2026-11-28",entrada:h("07:00:00"),estado:"abierta",segundos_objetivo:25200,config_precio_extra:18,operacion_id:null},fichajes:[{id:"1",jornada_id:J,usuario_id:identidad.usuario_id,tipo:"entrada",created_at:h("07:00:00"),operacion_id:null},{id:"2",jornada_id:J,usuario_id:identidad.usuario_id,tipo:"inicio_descanso",created_at:h("09:00:00"),operacion_id:null}]};

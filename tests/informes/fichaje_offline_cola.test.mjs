@@ -12,7 +12,7 @@ const evento=(tipo,n,h="07:00",j=J)=>({operacion_id:uuid(n),jornada_operacion_id
 function entorno(almacen=new Map()){
  const estado={fallo:false,escrituras:0};
  const localStorage={getItem:k=>almacen.has(k)?almacen.get(k):null,setItem(k,v){if(k===Q){if(estado.fallo)throw Error("cuota");estado.escrituras++;}almacen.set(k,v);},removeItem:k=>almacen.delete(k)};
- const window={ZENTRYX:{usuarioActual:()=>({id:U,empresa_id:E})},addEventListener(){},dispatchEvent(){}};
+ const window={ZENTRYX_sessionValid:()=>true,ZENTRYX_readSession:()=>({id:U,empresa_id:E,session_id:"prueba"}),ZENTRYX:{usuarioActual:()=>({id:U,empresa_id:E})},addEventListener(){},dispatchEvent(){}};
  runInNewContext(src,{window,localStorage,navigator:{onLine:false},console:{log(){},warn(){}},CustomEvent:class{},setTimeout(){},clearTimeout(){},Date,Math});
  return {b:window.ZENTRYX_BACKEND,almacen,estado};
 }

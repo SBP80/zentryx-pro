@@ -9,7 +9,7 @@ const uuid=n=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0"),J=uuid(1);
 function entorno(){
  const almacen=new Map(),estado={online:true,ident:{...s},perder:null,fallar:null,esperar:null,recuperar:false},jornadas=new Map(),fichajes=new Map(),envios=[];
  const localStorage={getItem:k=>almacen.has(k)?almacen.get(k):null,setItem:(k,v)=>almacen.set(k,v),removeItem:k=>almacen.delete(k)};
- const window={ZENTRYX:{usuarioActual:()=>({id:U,empresa_id:E})},addEventListener(){},dispatchEvent(){}};
+ const window={ZENTRYX_sessionValid:()=>true,ZENTRYX_readSession:()=>({id:U,empresa_id:E,session_id:"prueba"}),ZENTRYX:{usuarioActual:()=>({id:U,empresa_id:E})},addEventListener(){},dispatchEvent(){}};
  runInNewContext(src,{window,localStorage,navigator:{onLine:false},console:{log(){},warn(){}},CustomEvent:class{},setTimeout(){},clearTimeout(){},Date,Math});
  const b=window.ZENTRYX_BACKEND;
  const transporte={

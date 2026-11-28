@@ -89,6 +89,7 @@ test("antes de recibir evento de storage la pantalla anterior no puede escribir 
  segunda.login(B);primera.navigator.onLine=true;
  assert.equal(primera.window.ZENTRYX_sessionStatus().reason,"session_replaced");
  assert.equal((await primera.b.insert("clientes",{id:"no-enviar"})).error?.codigo,"ZX_QUEUE_IDENTITY");
+ assert.throws(()=>primera.b.queue.add({table:"clientes",action:"insert",data:{id:"no-enviar"}}),{codigo:"ZX_QUEUE_IDENTITY"});
  assert.equal((await primera.a.insert("clientes",{id:"no-enviar"})).error?.codigo,"ZX_QUEUE_IDENTITY");
  assert.equal((await primera.b.sync()).session_required,true);assert.equal((await primera.a.syncOfflineQueue()).session_required,true);
  assert.equal(primera.llamadas.length,0);assert.deepEqual([primera.store.get(Q),primera.store.get(QA)],antes);

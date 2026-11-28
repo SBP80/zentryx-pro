@@ -130,3 +130,21 @@ test("24 denegación remota con mensaje failed nunca se interpreta como fallo de
  const r=await e.b.get("fichajes");assert.equal(r.error.code,"42501");assert.equal(r.data.length,0);
  const w=await e.b.insert("fichajes",dato);assert.equal(w.error.code,"42501");assert.equal(w.queued,false);assert.equal(e.b.queue.pending().length,0);
 });
+
+test("25 la cola pública requiere sesión válida incluso sin conexión",()=>{
+ const e=entorno();e.estado.valida=false;assert.throws(()=>e.b.queue.add(op("uno")),{codigo:"ZX_QUEUE_IDENTITY"});assert.equal(e.almacen.has(Q),false);
+});
+test("26 la cola pública rechaza propietario ajeno y conserva el original",()=>{
+ const e=entorno();const a=e.b.queue.add(op("uno"));const antes=e.almacen.get(Q);
+ for(const cambio of [{user_id:"otro"},{empresa_id:"otra"},{user_id:""}])assert.throws(()=>e.b.queue.add({...op("dos"),...cambio}),{codigo:"ZX_QUEUE_IDENTITY"});
+ assert.equal(e.almacen.get(Q),antes);assert.equal(a.user_id,"u1");
+});
+test("27 datos de presentación del llamante no sustituyen el nombre del propietario",()=>{
+ const e=entorno();const a=e.b.queue.add({...op("uno"),user:"ajeno",user_id:"u1",empresa_id:"empresa-prueba"});
+ assert.equal(a.user,"u1");assert.equal(a.user_id,"u1");
+});
+test("28 confirmaciones directas de grupos no actúan sin sesión válida",()=>{
+ const e=entorno();e.b.queue.add(op("uno"));const antes=e.almacen.get(Q);e.estado.valida=false;
+ for(const fn of [e.b.queue.confirmarFichajeGrupo,e.b.queue.confirmarContinuacionGrupo])assert.throws(()=>fn({usuario_id:"u1",empresa_id:"empresa-prueba",datos:[],recibos:[]}),{codigo:"ZX_QUEUE_STORAGE"});
+ assert.equal(e.almacen.get(Q),antes);
+});

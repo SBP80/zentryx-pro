@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - BACKEND MANAGER
+// V3133 - Proteger la escritura directa de cola y confirmaciones de grupos con identidad válida.
 // V3132 - Vincular respuestas de lectura y escritura a la sesión original.
 // V3131 - Enviar operaciones antiguas solo desde una sesión local válida de su propietario.
 // V3130 - CONFIRMACION CONJUNTA DE CONTINUACION TRAS VERIFICAR CIERRE
@@ -14,7 +15,7 @@
 (function(){
 "use strict";
 
-const ZX_BACKEND_VERSION="3132";
+const ZX_BACKEND_VERSION="3133";
 const RUNTIME_KEY="__zentryx_backend_runtime";
 const MAX_SYNCED_QUEUE_ITEMS=100;
 const MAX_QUEUE_ATTEMPTS=8;
@@ -354,18 +355,23 @@ function queueWriteMaintenance(original,nueva){
 }
 
 function queueAdd(op){
-  const user=session();
+  return queueAddConIdentidad(op,identidadSync());
+}
+
+// Únicamente persistPending utiliza la identidad capturada antes de una espera.
+// La API pública siempre exige la sesión vigente de la página.
+function queueAddConIdentidad(op,i){
+  if(!i)throw errorIdentidadPeticion();
+  if(op&&((Object.hasOwn(op,"user_id")&&String(op.user_id)!==i.id)||
+          (Object.hasOwn(op,"empresa_id")&&String(op.empresa_id)!==i.empresa)))throw errorIdentidadPeticion();
   const list=queueReadStrict();
 
   const item=Object.assign({
     id:uuid(),
     status:"pending",
     created_at:now(),
-    attempts:0,
-    user_id:user.id || "",
-    user:user.usuario || user.nombre || "",
-    empresa_id:user.empresa_id || "demo"
-  },op || {});
+    attempts:0
+  },op || {},{user_id:i.id,user:i.usuario,empresa_id:i.empresa});
 
   const exists=list.find(function(x){
     return x && x.status==="pending" &&
@@ -394,15 +400,15 @@ function queueAdd(op){
 
 // Se invoca únicamente después de verificar jornada, movimientos, extras y agenda.
 function queueConfirmarFichajeGrupo({usuario_id,empresa_id,jornada_operacion_id,datos,recibos}){
-  const u=session(),misma=x=>x&&x.action==="fichaje_local_v1"&&x.user_id===usuario_id&&x.empresa_id===empresa_id&&x.data?.evento?.jornada_operacion_id===jornada_operacion_id;
-  if(!usuario_id||!empresa_id||String(u.id)!==usuario_id||String(u.empresa_id)!==empresa_id) throw queueStorageError();
+  const u=identidadSync(),misma=x=>x&&x.action==="fichaje_local_v1"&&x.user_id===usuario_id&&x.empresa_id===empresa_id&&x.data?.evento?.jornada_operacion_id===jornada_operacion_id;
+  if(!usuario_id||!empresa_id||!u||u.id!==usuario_id||u.empresa!==empresa_id) throw queueStorageError();
   if(!Array.isArray(datos)||!Array.isArray(recibos)||datos.length<2||datos.length!==recibos.length||datos[0]?.evento?.tipo!=="entrada"||datos.at(-1)?.evento?.tipo!=="salida")throw queueStorageError();
   return queueConfirmarGrupo(misma,datos,recibos);
 }
 
 function queueConfirmarContinuacionGrupo({usuario_id,empresa_id,jornada_id,datos,recibos}){
-  const u=session(),misma=x=>x&&x.action==="fichaje_continuacion_v1"&&x.user_id===usuario_id&&x.empresa_id===empresa_id&&x.data?.evento?.jornada_id===jornada_id;
-  if(!usuario_id||!empresa_id||String(u.id)!==usuario_id||String(u.empresa_id)!==empresa_id||typeof jornada_id!=="string"||!(/^[1-9][0-9]*$/).test(jornada_id))throw queueStorageError();
+  const u=identidadSync(),misma=x=>x&&x.action==="fichaje_continuacion_v1"&&x.user_id===usuario_id&&x.empresa_id===empresa_id&&x.data?.evento?.jornada_id===jornada_id;
+  if(!usuario_id||!empresa_id||!u||u.id!==usuario_id||u.empresa!==empresa_id||typeof jornada_id!=="string"||!(/^[1-9][0-9]*$/).test(jornada_id))throw queueStorageError();
   if(!Array.isArray(datos)||!Array.isArray(recibos)||datos.length<1||datos.length!==recibos.length||String(datos[0]?.base?.jornada?.id)!==jornada_id||datos.at(-1)?.evento?.tipo!=="salida"||datos.some((d,k)=>d?.evento?.tipo==="entrada"||(k>0&&d.base!==null)))throw queueStorageError();
   return queueConfirmarGrupo(misma,datos,recibos);
 }
@@ -597,7 +603,7 @@ async function remove(table,options){
 function persistPending(table,action,data,field,value,reason,networkError,identidad){
   if(!identidad)return {data:null,error:errorIdentidadPeticion(),offline:!isOnline(),queued:false};
   try{
-    queueAdd({table,action,data,field,value,reason,user_id:identidad.id,empresa_id:identidad.empresa,user:identidad.usuario,...(networkError?{error:networkError.message||String(networkError)}:{})});
+    queueAddConIdentidad({table,action,data,field,value,reason,...(networkError?{error:networkError.message||String(networkError)}:{})},identidad);
   }catch(error){
     return {data:null,error,offline:true,queued:false};
   }

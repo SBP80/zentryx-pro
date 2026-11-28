@@ -9,7 +9,7 @@ const uuid=n=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0"),J=uuid(1);
 function entorno(){
  const almacen=new Map(),estado={online:true,ident:{...s},fallo:false,perder:false,omitir:false,cuota:false},jornadas=new Map(),fichajes=new Map(),extras=[],agenda=[];
  const localStorage={getItem:k=>almacen.has(k)?almacen.get(k):null,setItem:(k,v)=>{if(k===Q&&estado.cuota)throw Error("cuota");almacen.set(k,v);},removeItem:k=>almacen.delete(k)};
- const window={ZENTRYX:{usuarioActual:()=>({id:estado.ident.usuario_id,empresa_id:estado.ident.empresa_id})},addEventListener(){},dispatchEvent(){}};
+ const window={ZENTRYX_sessionValid:()=>!!estado.ident,ZENTRYX_readSession:()=>({id:estado.ident?.usuario_id,empresa_id:estado.ident?.empresa_id,session_id:"prueba"}),ZENTRYX:{usuarioActual:()=>({id:estado.ident.usuario_id,empresa_id:estado.ident.empresa_id})},addEventListener(){},dispatchEvent(){}};
  runInNewContext(src,{window,localStorage,navigator:{onLine:false},console:{log(){},warn(){}},CustomEvent:class{},setTimeout(){},clearTimeout(){},Date,Math});
  const b=window.ZENTRYX_BACKEND;
  const copia=v=>JSON.parse(JSON.stringify(v));
