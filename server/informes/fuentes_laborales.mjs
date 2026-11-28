@@ -1,4 +1,4 @@
-// Zentryx PRO - Fuentes laborales de avisos V1.
+// Zentryx PRO - Fuentes laborales de avisos V2.
 // Lecturas del servidor, sin caché ni escrituras. No activa módulos retirados.
 import {periodoAviso} from "./avisos.mjs";
 // Validación separada del formato UUID para evitar aceptar identificadores arbitrarios.
@@ -65,6 +65,11 @@ export function crearFuentesLaboralesAvisos(pool,{reloj=Date.now}={}){
    const informes={};
    for(const tipo of ["normales","extras"]){
     const per=periodoAviso(tipo,fecha);if(!per)continue;
+    // El archivo semanal es una fase separada, aún no instalada en producción.
+    // Si falta, no emitir avisos de documentos ni bloquear los avisos de fichaje.
+    const disponible=await q("select to_regclass('public.informes_semanales_archivo') is not null as disponible",[]);
+    if(disponible.length!==1||typeof disponible[0].disponible!=="boolean")throw Error("No se pudo verificar el archivo semanal.");
+    if(!disponible[0].disponible)continue;
     const j=await q("select count(*)::int as total,count(*) filter(where estado is distinct from 'cerrada' or entrada is null or salida is null)::int as abiertas from public.jornadas where usuario_id=$1 and fecha between $2::date and $3::date",[uid,per.desde,per.hasta]);
     const ar=await q("select estado from public.informes_semanales_archivo where empresa_id=$1 and usuario_id=$2 and propietario=$3::uuid and tipo=$4 and desde=$5::date and hasta=$6::date",[eid,uid,p.propietario,tipo,per.desde,per.hasta]);
     const bloqueado=ar.some(x=>x.estado!=="preparado");

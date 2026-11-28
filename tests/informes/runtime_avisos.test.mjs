@@ -34,6 +34,7 @@ function entorno(){
   if(sql.includes("from public.config_empresa"))return filas([{laboral:{viernes:480,pais:"España",comunidad:"Madrid",provincia:"Madrid",localidad:"Municipio A"}}]);
   if(sql.includes("from public.horarios_usuario"))return filas([{viernes:480,hora_entrada:"08:00:00",hora_salida:"17:00:00"}]);
   if(sql.includes("from public.fichajes")){st.lecturas++;if(st.antesLeer)st.antesLeer(st.lecturas);return filas(st.eventos);}
+  if(sql.includes("to_regclass("))return filas([{disponible:true}]);
   if(sql.includes("from public.jornadas")&&sql.includes("count(*)"))return filas([{total:5,abiertas:0}]);
   if(sql.includes("from public.festivos")||sql.includes("from public.solicitudes_laborales")||sql.includes("from public.jornadas")||sql.includes("from public.informes_semanales_archivo"))return filas([]);
   throw Error("Consulta laboral inesperada");

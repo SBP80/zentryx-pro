@@ -6,9 +6,10 @@ const p={verificado:true,propietario:"00000000-0000-4000-8000-000000000001",usua
 const base={viernes:480,pais:"España",comunidad:"Madrid",provincia:"Madrid",localidad:"Municipio A"};
 const personal={viernes:360,hora_entrada:"08:00:00",hora_salida:"17:00:00",laboral_meta:{version:1,hereda_jornada:true,hereda_calendario:true}};
 function entorno(){
- const llamadas=[],estado={usuario:[{id:p.usuario_id,empresa_id:p.empresa_id,activo:true,estado:"activo"}],base:[{laboral:base}],horarios:[personal],festivos:[],ausencias:[],anteriores:[],eventos:[],jornadas:[{total:5,abiertas:0}],archivo:[],error:null};
+ const llamadas=[],estado={usuario:[{id:p.usuario_id,empresa_id:p.empresa_id,activo:true,estado:"activo"}],base:[{laboral:base}],horarios:[personal],festivos:[],ausencias:[],anteriores:[],eventos:[],jornadas:[{total:5,abiertas:0}],archivo:[],archivoDisponible:true,error:null};
  let liberado=0;
  const pool={async connect(){return {async query(sql,params){llamadas.push({sql,params});if(estado.error&&sql.includes(estado.error))throw Error("fallo simulado");let rows=[];
+ if(sql.includes("to_regclass("))return {rows:[{disponible:estado.archivoDisponible}]};
  for(const [tabla,k] of [["public.usuarios","usuario"],["public.config_empresa","base"],["public.horarios_usuario","horarios"],["public.festivos","festivos"],["public.solicitudes_laborales","ausencias"],["public.fichajes","eventos"],["public.informes_semanales_archivo","archivo"]])if(sql.includes(tabla))rows=estado[k];
  if(sql.includes("from public.jornadas"))rows=sql.includes("estado='abierta'")?estado.anteriores:estado.jornadas;
  return {rows};},release(){liberado++;}};}};
@@ -28,3 +29,6 @@ test("11 fallo de consulta no equivale a ausencia de festivos",async()=>{const e
 test("12 horario duplicado o jornada anterior abierta se omite",async()=>{const e=entorno();e.estado.horarios=[personal,personal];await assert.rejects(e.api.leerContexto(p,{ahora}),/varios horarios/);e.estado.horarios=[personal];e.estado.anteriores=[{}];await assert.rejects(e.api.leerContexto(p,{ahora}),/anterior abierta/);});
 test("13 conserva hora de fichajes y no incluye datos privados ajenos",async()=>{const e=entorno();e.estado.eventos=[{tipo:"entrada",created_at:"2026-11-27T07:00:00Z",lat:40}];const r=await e.api.leerContexto(p,{ahora});assert.deepEqual(r.eventos,[{tipo:"entrada",created_at:"2026-11-27T07:00:00.000Z"}]);});
 test("14 identidad no verificada se rechaza antes de consultar",async()=>{const e=entorno();await assert.rejects(e.api.leerContexto({...p,verificado:false},{ahora}),/Identidad/);assert.equal(e.llamadas.length,0);});
+
+test("15 archivo aún no instalado: conserva la lectura laboral y no propone documentos",async()=>{const e=entorno();e.estado.archivoDisponible=false;const r=await e.api.leerContexto(p,{ahora});assert.equal(r.contexto.verificado,true);assert.equal(r.contexto.objetivoMin,480);assert.deepEqual(r.informes,{});assert.ok(!e.llamadas.some(x=>x.sql.includes("from public.informes_semanales_archivo")));assert.equal(e.llamadas.at(-1).sql,"commit");});
+test("16 fallo al comprobar el archivo no se confunde con tabla ausente",async()=>{const e=entorno();e.estado.error="to_regclass(";await assert.rejects(e.api.leerContexto(p,{ahora}),/fallo simulado/);assert.equal(e.llamadas.at(-1).sql,"rollback");});
