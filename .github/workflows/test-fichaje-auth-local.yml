@@ -47,6 +47,9 @@ jobs:
           docker network create -o com.docker.network.bridge.host_binding_ipv4=127.0.0.1 zx-auth-local
           trap 'supabase stop --no-backup >/dev/null 2>&1 || true; docker network rm zx-auth-local >/dev/null 2>&1 || true' EXIT
           supabase start --network-id zx-auth-local -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor >"$RUNNER_TEMP/zx-start.log" 2>&1 || { tail -n 25 "$RUNNER_TEMP/zx-start.log"; exit 1; }
+          # Concesión de prueba por el propietario de Auth DEL CONTENEDOR LOCAL.
+          test "$(docker inspect --format '{{.Name}}' supabase_db_zx-fichaje-auth-ci)" = "/supabase_db_zx-fichaje-auth-ci"
+          docker exec -i supabase_db_zx-fichaje-auth-ci psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 < "$GITHUB_WORKSPACE/tests/informes/fichaje_auth_roles_local.sql"
           umask 077
           supabase status -o json >"$RUNNER_TEMP/zx-auth-status.json"
           ZX_LOCAL_STATUS="$RUNNER_TEMP/zx-auth-status.json" node "$GITHUB_WORKSPACE/tests/informes/fichaje_auth_supabase.mjs"

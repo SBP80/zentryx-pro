@@ -42,6 +42,8 @@ try{
  await propietario.query(await readFile(new URL("./fichaje_auth_fixture.sql",import.meta.url),"utf8"));
  const altaPublica=await pedir("/auth/v1/signup",{method:"POST",body:{email:"alta-no-permitida@example.invalid",password}});assert.equal(altaPublica.ok,false,"Alta pública debe permanecer desactivada");
  await lector.query("set role zx_fichaje_prueba");
+ const alcance=await lector.query("select current_user as rol,has_schema_privilege(current_user,'auth','USAGE') as auth,has_column_privilege(current_user,'auth.sessions','id','SELECT') as sesiones");
+ assert.deepEqual(alcance.rows[0],{rol:"zx_fichaje_prueba",auth:true,sesiones:true});
  const lecturas=crearLecturasIdentidad(lector),autorizarFichaje=crearAutorizacionFichaje(lector);
  const auth={async getUser(jwt){const r=await pedir("/auth/v1/user",{jwt});return {data:{user:r.ok?r.data:null},error:r.ok?null:new Error("Auth rechazó token")};}};
  const autenticar=crearIdentidadFichaje({issuer,auth,...lecturas,autorizarFichaje});
@@ -75,7 +77,8 @@ try{
  bien(await pedir("/auth/v1/admin/users/"+a.id,{method:"PUT",key:admin,body:{app_metadata:metadata(u1,empresa,false)}}),"retirar autorización local");
  assert.equal(await autenticar(portador(ta)),null);
  const claims=JSON.parse(Buffer.from(tc.split(".")[1],"base64url").toString("utf8"));
- assert.equal(claims.iss,issuer);await propietario.query("delete from auth.sessions where id=$1::uuid and user_id=$2::uuid",[claims.session_id,claims.sub]);
+ assert.equal(claims.iss,issuer);bien(await pedir("/auth/v1/logout?scope=global",{method:"POST",jwt:tc}),"revocar sesión local");
+ assert.equal(await lecturas.sesionVigente({id:claims.session_id,propietario:claims.sub}),false);
  assert.equal(await autenticar(portador(tc)),null);
  console.log("OK: autorización administrativa retirada y sesión real revocada.");
  // El rol lector no puede editar datos ni disponer de claves de Auth.
