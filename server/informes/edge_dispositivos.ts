@@ -1,4 +1,4 @@
-// Zentryx PRO - Entrada de servidor para dispositivos V1.
+// Zentryx PRO - Entrada de servidor para dispositivos V2.
 // Publicación inicial: comprobación de conexión real, sin altas ni envíos.
 // Para autorizar un piloto habrá que revisar y publicar una versión posterior.
 import postgres from "npm:postgres@3.4.7";
@@ -6,13 +6,13 @@ import {crearIdentidadInformes,crearLecturasIdentidad} from "./identidad.mjs";
 import {crearServicioDispositivos,crearAlmacenDispositivos} from "./dispositivos.mjs";
 import {crearApiDispositivos} from "./api_dispositivos.mjs";
 
-const version="1";
+const version="2";
 const registroHabilitado=false;
 const nombre="zx-avisos-dispositivos";
 const proyecto="https://idtaamivqbiuxtjywuux.supabase.co";
 const raiz="/functions/v1/"+nombre;
 const rutaPermitida=new RegExp("^"+raiz+"/(configuracion|registrar|revocar|estado)$");
-const origenConfigurado=Deno.env.get("ZX_AVISOS_ORIGEN")||"";
+const origenConfigurado=Deno.env.get("ZX_AVISOS_ORIGEN")||"https://sbp80.github.io";
 const piloto=Deno.env.get("ZX_AVISOS_PILOTO_AUTH_ID")||"";
 const claveVapid=Deno.env.get("ZX_VAPID_PUBLIC_KEY")||"";
 function origenValido(v:string){
@@ -68,8 +68,13 @@ Deno.serve(async(req:Request)=>{
  const origen=origenValido(origenConfigurado)&&origin===origenConfigurado?origenConfigurado:undefined;
  if(origin&&!origen)return json(403,{ok:false});
  if(req.method==="OPTIONS"){
-  if(!origen||accion==="estado"||!registroHabilitado)return json(403,{ok:false});
-  return new Response(null,{status:204,headers:{"Access-Control-Allow-Origin":origen,"Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"authorization, apikey, content-type","Access-Control-Max-Age":"300","Vary":"Origin"}});
+  if(!origen)return json(403,{ok:false});
+  const metodo=accion==="estado"||accion==="configuracion"?"GET":"POST";
+  if(req.headers.get("access-control-request-method")!==metodo)return json(403,{ok:false},origen);
+  const solicitadas=(req.headers.get("access-control-request-headers")||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
+  if(solicitadas.some(x=>!["authorization","apikey","content-type"].includes(x)))return json(403,{ok:false},origen);
+  return new Response(null,{status:204,headers:{"Access-Control-Allow-Origin":origen,"Access-Control-Allow-Methods":metodo,"Access-Control-Allow-Headers":"authorization, apikey, content-type","Access-Control-Max-Age":"300","Vary":"Origin, Access-Control-Request-Method, Access-Control-Request-Headers"}});
+
  }
  if(accion==="estado"){
   // La clave pública solo permite consultar este indicador sin datos de usuarios.
