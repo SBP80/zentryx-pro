@@ -144,7 +144,7 @@ try{
   if(!remoto.estado.online)throw Error("Conexión ficticia interrumpida");
   return (await remoto.transporte[metodo](...args))??null;
  });
- const modulos=["fichaje_offline_estado","fichaje_offline_cola","fichaje_sync_identidad","fichaje_offline_laboral","fichaje_offline_resumen","fichaje_offline_envio","fichaje_offline_cierre","fichaje_offline_motor"];
+ const modulos=["fichaje_offline_estado","fichaje_offline_continuacion","fichaje_offline_cola","fichaje_sync_identidad","fichaje_offline_laboral","fichaje_offline_resumen","fichaje_offline_envio","fichaje_offline_cierre","fichaje_offline_motor"];
  const textos=await Promise.all(modulos.map(async m=>[m,await readFile(new URL("src/core/"+m+".mjs",raiz),"utf8")]));
  const reparador=await readFile(new URL("src/core/backend_queue_fix.js",raiz),"utf8");
  const prepararMotor=async p=>{

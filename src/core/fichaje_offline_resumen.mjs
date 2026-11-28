@@ -1,8 +1,10 @@
+// V1002 - Compartir cálculo con jornadas iniciadas en el servidor, sin inventar UUID antiguos.
 // V1001 - Resumen verificable de una jornada local cerrada.
 // Conserva el redondeo por tramo de Fichaje V3168. Sin escrituras ni consultas.
 // Para una jornada nueva se exige un objetivo efectivo explícito, incluso si es cero.
 import {reconstruirEstado} from "./fichaje_offline_estado.mjs";
-export const ZX_VERSION="1001";
+import {reconstruirContinuacionRemota} from "./fichaje_offline_continuacion.mjs";
+export const ZX_VERSION="1002";
 function fallo(codigo,mensaje){const e=new Error(mensaje);e.codigo=codigo;return e;}
 function entero(x){if(typeof x!=="number"||!Number.isSafeInteger(x)||x<0)throw fallo("ZX_OBJETIVO_INVALIDO","Objetivo laboral no verificado");return x;}
 function importeValido(x){if(typeof x!=="number"||!Number.isFinite(x)||x<0)throw fallo("ZX_PRECIO_INVALIDO","Tarifa histórica no verificada");return x;}
@@ -12,6 +14,14 @@ export function resumenJornadaLocal(grupo){
  if(!j)throw fallo("ZX_JORNADA_INVALIDA","Falta jornada original");
  const estado=reconstruirEstado(ev,j.usuario_id,j.operacion_id);
  if(!estado.cerrada)throw fallo("ZX_JORNADA_ABIERTA","No se puede confirmar el resumen de una jornada abierta");
+ return calcularResumen(j,ev);
+}
+export function resumenContinuacionLocal(grupo,identidad){
+ const g=reconstruirContinuacionRemota({base:grupo?.base,identidad,pendientes:grupo?.eventos});
+ if(!g.cerrada)throw fallo("ZX_JORNADA_ABIERTA","No se puede confirmar el resumen de una jornada abierta");
+ return calcularResumen(g.jornada,[...grupo.base.fichajes,...grupo.eventos]);
+}
+function calcularResumen(j,ev){
  if(Date.parse(j.entrada)!==Date.parse(ev[0].created_at))throw fallo("ZX_CONFLICTO_JORNADA","La hora de entrada no coincide");
  const objetivo=entero(j.segundos_objetivo);
  if((j.es_festivo||j.tipo_festivo)&&objetivo!==0)throw fallo("ZX_OBJETIVO_INVALIDO","Festivo con objetivo distinto de cero");
@@ -26,7 +36,13 @@ export function resumenJornadaLocal(grupo){
 }
 // Preparar importes sin modificar registros pagados ni reinterpretar tarifas existentes.
 export function planHorasExtraLocal(grupo,existente=null){
- const j=grupo.jornada,res=resumenJornadaLocal(grupo),m=res.minutos_extra;
+ return planHorasExtraDesdeResumen(grupo.jornada,resumenJornadaLocal(grupo),existente);
+}
+export function planHorasExtraContinuacion(grupo,identidad,existente=null){
+ return planHorasExtraDesdeResumen(grupo.base.jornada,resumenContinuacionLocal(grupo,identidad),existente);
+}
+function planHorasExtraDesdeResumen(j,res,existente){
+ const m=res.minutos_extra;
  if(existente&&["pagada","cobrada","cobrada_trabajador"].includes(existente.estado))return {accion:"conservar"};
  if(m===0)return {accion:existente?"eliminar":"ninguna"};
  let precio;

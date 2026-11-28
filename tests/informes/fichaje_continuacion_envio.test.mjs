@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {entorno,identidad} from "./fichaje_offline_fixture.mjs";
 import {guardarContinuacionLocal,consultarContinuacionLocal} from "../../src/core/fichaje_continuacion_cola.mjs";
 import {enviarContinuacionLocal} from "../../src/core/fichaje_continuacion_envio.mjs";
+import {resumenContinuacionLocal,planHorasExtraContinuacion} from "../../src/core/fichaje_offline_resumen.mjs";
 const J="9007199254740993",Q="zentryx_backend_queue",h=t=>"2026-11-28T"+t+"Z";
 const uuid=n=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
 const copia=x=>JSON.parse(JSON.stringify(x));
@@ -76,4 +77,32 @@ test("envío simultáneo de la misma cola se bloquea",async()=>{
  const e=entorno();preparar(e);const r=remoto();let liberar;const espera=new Promise(v=>liberar=v),original=r.transporte.leerContinuacion;
  r.transporte.leerContinuacion=async()=>{await espera;return original();};
  const p=r.enviar(e);await assert.rejects(r.enviar(e),{codigo:"ZX_ENVIO_EN_CURSO"});liberar();assert.equal((await p).recibos.length,4);
+});
+
+test("cálculo compartido usa entrada y descanso remotos más los cuatro movimientos nuevos",()=>{
+ const e=entorno();preparar(e);const g=consultarContinuacionLocal(e.b,identidad),r=resumenContinuacionLocal(g,identidad);
+ assert.equal(r.segundos_trabajados,28800);assert.equal(r.segundos_descanso,900);assert.equal(r.segundos_comida,3600);assert.equal(r.minutos_extra,0);assert.equal(r.salida,h("16:15:00"));
+ assert.deepEqual(planHorasExtraContinuacion(g,identidad),{accion:"ninguna"});
+});
+test("continuación conserva objetivo y tarifa original sin crear identificadores históricos",()=>{
+ const e=entorno();preparar(e);const g=consultarContinuacionLocal(e.b,identidad);
+ g.base.jornada.segundos_objetivo=25200;g.base.jornada.config_precio_extra=18;
+ const r=resumenContinuacionLocal(g,identidad),p=planHorasExtraContinuacion(g,identidad);
+ assert.equal(r.minutos_extra,60);assert.equal(p.datos.importe,18);assert.equal(p.accion,"crear");
+ assert.equal(g.base.fichajes[0].id,"1");assert.equal(Object.hasOwn(g.base.fichajes[0],"operacion_id"),false);
+ assert.deepEqual(planHorasExtraContinuacion(g,identidad,{estado:"pagada",importe:123}),{accion:"conservar"});
+});
+test("continuación abierta no genera resumen de cierre",()=>{
+ const e=entorno();preparar(e);const g=consultarContinuacionLocal(e.b,identidad);g.eventos.pop();
+ assert.throws(()=>resumenContinuacionLocal(g,identidad),{codigo:"ZX_JORNADA_ABIERTA"});
+});
+test("continuación festiva usa objetivo cero y tarifa festiva histórica",()=>{
+ const e=entorno();preparar(e);const g=consultarContinuacionLocal(e.b,identidad);
+ Object.assign(g.base.jornada,{segundos_objetivo:0,es_festivo:true,config_precio_extra:18,config_precio_extra_festiva:24});
+ assert.equal(resumenContinuacionLocal(g,identidad).minutos_extra,480);
+ assert.equal(planHorasExtraContinuacion(g,identidad).datos.importe,192);
+});
+test("una tarifa histórica ausente no se inventa",()=>{
+ const e=entorno();preparar(e);const g=consultarContinuacionLocal(e.b,identidad);g.base.jornada.segundos_objetivo=25200;
+ assert.throws(()=>planHorasExtraContinuacion(g,identidad),{codigo:"ZX_PRECIO_INVALIDO"});
 });
