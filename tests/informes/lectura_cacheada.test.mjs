@@ -12,8 +12,8 @@ function entorno(){
  e.config={tabla:"clientes",consulta:op,storage,tablasPermitidas:{clientes:["id,nombre"]},obtenerAutorizacion:()=>({...a}),consultarRemoto:async p=>{e.llamadas++;e.peticion=p;if(e.r instanceof Error)throw e.r;return e.r;},hayConexion:()=>e.red,ahora:()=>e.t,ttlMs:1000};
  e.crear=()=>crearLecturaCacheada(e.config);e.c=e.crear();return e;
 }
-test("lectura V1001: resultado vacío confirmado sustituye la copia de la misma consulta",async()=>{
- const e=entorno();assert.equal(ZX_VERSION,"1001");assert.deepEqual((await e.c.leer()).data,[fila]);
+test("lectura V1002: resultado vacío confirmado sustituye la copia de la misma consulta",async()=>{
+ const e=entorno();assert.equal(ZX_VERSION,"1002");assert.deepEqual((await e.c.leer()).data,[fila]);
  e.r=ok([]);const r=await e.c.leer();assert.equal(r.source,"backend");assert.deepEqual(r.data,[]);assert.equal(r.cache_guardada,true);
  e.red=false;const c=await e.c.leer();assert.equal(c.source,"cache");assert.deepEqual(c.data,[]);assert.equal(e.llamadas,2);
 });
@@ -62,4 +62,25 @@ test("cuota agotada permite mostrar la respuesta remota sin afirmar que hay copi
 });
 test("caducidad de copia es independiente de la autorización vigente",async()=>{
  const e=entorno();await e.c.leer();e.t+=1000;e.red=false;assert.equal((await e.c.leer()).estado,"sin_copia");
+});
+
+test("autorización retirada antes de ejecutar la tarea no inicia la petición remota",async()=>{
+ const e=entorno(),p=e.c.leer();e.a.verificada=false;assert.equal((await p).estado,"sin_autorizacion");assert.equal(e.llamadas,0);
+});
+test("sin permiso offline se permite la lectura remota válida pero no se almacena",async()=>{
+ const e=entorno();e.a.offline_permitido=false;const r=await e.c.leer();assert.equal(r.source,"backend");assert.equal(r.cache_guardada,false);
+ assert.equal([...e.mapa.keys()].filter(k=>k.startsWith("zx_cache_consultas")).length,0);
+ e.a.offline_permitido=true;e.red=false;assert.equal((await e.c.leer()).estado,"sin_copia");
+});
+test("fallo al guardar resultado vacío no permite recuperar la copia anterior",async()=>{
+ const e=entorno();await e.c.leer();e.fallo="cuota";e.r=ok([]);const r=await e.c.leer();assert.equal(r.cache_guardada,false);assert.deepEqual(r.data,[]);
+ e.red=false;assert.equal((await e.c.leer()).estado,"sin_copia");assert.equal((await e.crear().leer()).estado,"sin_copia");
+});
+test("cuando no se puede escribir ni borrar no se entrega copia obsoleta en esta instancia",async()=>{
+ const e=entorno();await e.c.leer();e.config.storage.setItem=()=>{throw Error("bloqueado");};e.config.storage.removeItem=()=>{throw Error("bloqueado");};
+ e.r=ok([]);assert.equal((await e.c.leer()).cache_guardada,false);e.red=false;assert.equal((await e.c.leer()).estado,"sin_copia");
+});
+test("una respuesta mayor al límite o con error adjunto no se acepta",async()=>{
+ const e=entorno();e.r=ok([fila,{...fila,id:"2"}]);assert.equal((await e.c.leer()).error.codigo,"ZX_LECTURA_RESPUESTA");
+ e.r={estado:"ok",data:[fila],error:{code:"42501"}};assert.equal((await e.c.leer()).source,"none");
 });

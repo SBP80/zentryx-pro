@@ -1,9 +1,10 @@
+// V1002 - No guardar sin permiso offline ni recuperar copia anterior tras un fallo de actualización.
 // V1001 - Adaptador de lectura para UNA consulta explícita y autorizada.
 // Candidato de pruebas: no se conecta a módulos ni a la caché antigua.
 // El transporte y la autorización deben proceder de un servidor autenticado.
 // No deducir autorización de una ficha local, ni persistir la autorización aquí.
 import {crearCacheConsultas} from "./cache_consultas.mjs";
-export const ZX_VERSION="1001";
+export const ZX_VERSION="1002";
 const error=(codigo,mensaje)=>Object.assign(new Error(mensaje),{codigo});
 const sinDatos=(estado,codigo,mensaje)=>({estado,data:[],source:"none",error:error(codigo,mensaje)});
 const identidadError=()=>sinDatos("sin_autorizacion","ZX_LECTURA_IDENTIDAD","Autorización no vigente");
@@ -19,7 +20,7 @@ const cadena=x=>typeof x==="string"&&x.length>0&&x.length<=256&&x.trim()===x;
 export function crearLecturaCacheada({tabla,consulta,storage,tablasPermitidas,obtenerAutorizacion,consultarRemoto,hayConexion,ahora=()=>Date.now(),ttlMs}={}){
  if(typeof obtenerAutorizacion!=="function"||typeof consultarRemoto!=="function"||typeof hayConexion!=="function")throw error("ZX_LECTURA_CONFIG","Adaptador incompleto");
  const fija=copiaFija(consulta);
- const denegadas=new Set();
+ const denegadas=new Set(),copiasBloqueadas=new Set();
  let vuelo=null;
  function autorizacion(){
   try{
@@ -40,16 +41,19 @@ export function crearLecturaCacheada({tabla,consulta,storage,tablasPermitidas,ob
   const b=vigente(a);
   if(!b)return identidadError();
   if(!b.offline)return sinDatos("sin_copia","ZX_LECTURA_OFFLINE_NO_AUTORIZADA","Lectura sin conexión no autorizada");
+  if(copiasBloqueadas.has(a.clave))return sinDatos("sin_copia","ZX_LECTURA_SIN_COPIA","No hay una copia vigente de esta consulta");
   let c;try{c=cache.leer(ticket);}catch(_){return identidadError();}
   if(!vigente(a))return identidadError();
   if(c.estado!=="disponible")return sinDatos("sin_copia","ZX_LECTURA_SIN_COPIA","No hay una copia vigente de esta consulta");
   return {estado:"ok",data:c.data,source:"cache",offline:true,error:null,guardado_en:c.guardado_en};
  }
  async function ejecutar(a,ticket){
+  if(!vigente(a))return identidadError();
   let red;
   try{red=hayConexion();}catch(_){return sinDatos("error","ZX_LECTURA_RED","Estado de red no verificable");}
   if(red===false)return offline(a,ticket);
   if(red!==true)return sinDatos("error","ZX_LECTURA_RED","Estado de red no verificable");
+  if(!vigente(a))return identidadError();
   let r;
   // El transporte clasifica fallos de red; una excepción desconocida nunca abre la caché.
   try{r=await consultarRemoto({tabla,consulta:fija,identidad:Object.freeze({...a.i})});}
@@ -63,14 +67,27 @@ export function crearLecturaCacheada({tabla,consulta,storage,tablasPermitidas,ob
    return sinDatos("denegado","ZX_LECTURA_DENEGADA","Lectura no autorizada");
   }
   if(r?.estado==="sin_red")return offline(a,ticket);
-  if(r?.estado!=="ok"||!Array.isArray(r.data))return sinDatos("error","ZX_LECTURA_REMOTA","Consulta remota no confirmada");
+  if(r?.estado!=="ok"||r.error!=null||!Array.isArray(r.data))return sinDatos("error","ZX_LECTURA_REMOTA","Consulta remota no confirmada");
+  // Incluso una lectura solo online comprueba las columnas y el límite solicitados.
+  const cols=fija.select.split(",").map(k=>k.trim());
+  const valido=r.data.length<=(fija.limit??10000)&&r.data.every(f=>f&&typeof f==="object"&&!Array.isArray(f)&&
+   Object.keys(f).length===cols.length&&cols.every(k=>Object.hasOwn(f,k)&&
+   (f[k]===null||typeof f[k]==="boolean"||typeof f[k]==="string"&&f[k].length<=4096||typeof f[k]==="number"&&Number.isFinite(f[k]))));
+  if(!valido)return sinDatos("error","ZX_LECTURA_RESPUESTA","Respuesta no compatible con la consulta");
   let guardada=false;
-  try{
-   // El componente existente verifica la proyección y confirma el almacenamiento.
+  // La consulta remota ha sustituido el resultado anterior. Si no se puede guardar,
+  // no usar la copia obsoleta en esta instancia; intentar eliminarla sin tocar otras.
+  const invalidar=()=>{copiasBloqueadas.add(a.clave);try{cache.eliminar(ticket);}catch(_){}};
+  const b=vigente(a);
+  if(!b)return identidadError();
+  if(!b.offline)invalidar();
+  else try{
    cache.guardar(ticket,{data:r.data,error:null,offline:false,source:"backend"});
    guardada=true;
+   copiasBloqueadas.delete(a.clave);
   }catch(e){
    if(!vigente(a))return identidadError();
+   invalidar();
    if(!["ZX_CACHE_STORAGE","ZX_CACHE_TAMANO"].includes(e?.codigo))
     return sinDatos("error","ZX_LECTURA_RESPUESTA","Respuesta no compatible con la consulta");
   }
