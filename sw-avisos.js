@@ -1,4 +1,4 @@
-// ZENTRYX PRO - Service worker de avisos y arranque local V14.
+// ZENTRYX PRO - Service worker de avisos y arranque local V16.
 // Solo conserva archivos estáticos de esta versión. No guarda sesiones ni datos de trabajo.
 // Los mensajes de pantalla bloqueada no incluyen nombres, horarios ni importes.
 "use strict";
@@ -52,15 +52,15 @@ self.addEventListener("notificationclick",event=>{
 const version="3688";
 const prefijo="zx-shell:"+base.href+":";
 // Revisión de archivos independiente del número de HTML mientras no se publique.
-const cacheNombre=prefijo+version+"-r4";
+const cacheNombre=prefijo+version+"-r6-conjunto";
 const paginas=["index.html","app.html"].map(p=>new URL(p,base).href);
 const recursos=[
  "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2",
  "manifest.json?v=3550",
- "src/app.js?v=3123&build=20261128sync",
+ "src/app.js?v=3124&build=20261128propietario",
  "src/core/avisos_dispositivos.js?v=1002",
  "src/core/avisos_transporte.js?v=1003",
- "src/core/backend.js?v=3131&build=20261128propietario",
+ "src/core/backend.js?v=3132&build=20261128respuesta",
  "src/core/backend_config.js?v=1001",
  "src/core/backend_queue_fix.js?v=1006&build=20261128continuacion",
  "src/core/informes_identidad.js?v=1001",
@@ -68,7 +68,7 @@ const recursos=[
  "src/core/normativa.js?v=1003&build=20261004h",
  "src/core/offline_inicio.js?v=1001",
  "src/core/security.js?v=3152&build=20260829a",
- "src/core/session.js?v=3157&build=20261003a",
+ "src/core/session.js?v=3158&build=20261128caducidad",
  "src/core/store.js?v=3110&build=20260829a",
  "src/modules/agenda.js?v=3159&build=20261004f",
  "src/modules/almacen.js?v=1013&build=20261004f",
