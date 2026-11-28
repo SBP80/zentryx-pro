@@ -1,4 +1,4 @@
-// Zentryx PRO - Entrada de servidor para dispositivos V8.
+// Zentryx PRO - Entrada de servidor para dispositivos V9.
 // Registro piloto en un origen de pruebas exacto. Sin envíos programados.
 import postgres from "npm:postgres@3.4.7";
 import {crearIdentidadInformes,crearLecturasIdentidad} from "./identidad.mjs";
@@ -6,7 +6,7 @@ import {crearServicioDispositivos,crearAlmacenDispositivos} from "./dispositivos
 import {crearApiDispositivos} from "./api_dispositivos.mjs";
 import {crearAlmacenClaves} from "./claves_vapid.mjs";
 
-const version="8";
+const version="9";
 const registroHabilitado=true; // Solo para el origen piloto y la cuenta autorizada.
 const nombre="zx-avisos-dispositivos";
 const proyecto="https://idtaamivqbiuxtjywuux.supabase.co";
