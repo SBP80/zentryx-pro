@@ -30,6 +30,7 @@ jobs:
       - run: npm install --no-save --no-package-lock --ignore-scripts playwright@1.57.0
       - run: npx playwright install --with-deps ${{ matrix.motor }}
       - run: node tests/informes/offline_navegador.mjs
+      - run: node tests/informes/fichaje_preview_navegador.mjs
   postgres_operaciones:
     runs-on: ubuntu-24.04
     timeout-minutes: 5

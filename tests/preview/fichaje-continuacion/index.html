@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#eaf4ff"><title>ZX · Fichaje offline · Prueba mixta</title><link rel="stylesheet" href="prueba.css"></head>
+<body><main><header><small>ENTORNO AISLADO · V3688</small><h1>Fichaje</h1><p>Jornada iniciada con conexión</p></header>
+<section><div class="line"><span id="red">Comprobando conexión</span><span id="preparada">Preparando archivos…</span></div><h2 id="estado" aria-live="polite">Comprobando</h2><p id="detalle">Datos ficticios. Sin acceso a Zentryx PRO.</p><div id="acciones"></div><button id="enviar" hidden>Confirmar pendientes de prueba</button><p id="mensaje" role="status"></p></section>
+<section class="resumen"><div><strong id="pendientes">–</strong><small>Pendientes</small></div><div><strong id="remotos">–</strong><small>Movimientos simulados</small></div></section>
+<section><h3>Movimientos</h3><div id="historial"></div></section>
+<footer>Prueba de continuación offline. Horas y trabajador ficticios. La confirmación usa un servidor simulado en el propio navegador, no Supabase.</footer></main>
+<script src="src/core/backend.js?v=3130"></script><script src="src/core/backend_queue_fix.js?v=1006"></script><script type="module" src="prueba.mjs?v=1001"></script></body></html>
