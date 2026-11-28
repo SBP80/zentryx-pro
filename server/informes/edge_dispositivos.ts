@@ -1,4 +1,4 @@
-// Zentryx PRO - Entrada de servidor para dispositivos V6.
+// Zentryx PRO - Entrada de servidor para dispositivos V7.
 // Registro piloto en un origen de pruebas exacto. Sin envíos programados.
 import postgres from "npm:postgres@3.4.7";
 import {crearIdentidadInformes,crearLecturasIdentidad} from "./identidad.mjs";
@@ -6,7 +6,7 @@ import {crearServicioDispositivos,crearAlmacenDispositivos} from "./dispositivos
 import {crearApiDispositivos} from "./api_dispositivos.mjs";
 import {crearAlmacenClaves} from "./claves_vapid.mjs";
 
-const version="6";
+const version="7";
 const registroHabilitado=true; // Solo para el origen piloto y la cuenta autorizada.
 const nombre="zx-avisos-dispositivos";
 const proyecto="https://idtaamivqbiuxtjywuux.supabase.co";
@@ -91,6 +91,8 @@ Deno.serve(async(req:Request)=>{
  // Código de conexión preparado para un piloto posterior. No permite identidad de
  // entrada ni URL de base de datos enviada por el navegador.
  if(!origen||!claves||!db)return json(503,{ok:false},origen);
+ const cred=req.headers.get("authorization")||"";
+ if(cred.length>16384||!/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/i.test(cred))return json(401,{ok:false,mensaje:"Necesitas iniciar sesión de forma segura."},origen);
  try{
   const key=clavesPublicas()[0];
   if(!key)return json(503,{ok:false},origen);
@@ -115,7 +117,7 @@ Deno.serve(async(req:Request)=>{
   const api=crearApiDispositivos({origen,autenticar,servicio,habilitado:true});
   const h=new Headers(req.headers);
   h.delete("sec-fetch-site");
-  const destino=new Request(origen+"/api/avisos/dispositivos/"+accion,{method:req.method,headers:h,body:req.body});
+  const destino=new Request(origen+"/api/avisos/dispositivos/"+accion,{method:req.method,headers:h,...(req.method==="POST"?{body:req.body}:{})});
   const r=await api(destino);
   const salida=new Headers(r.headers);salida.set("Access-Control-Allow-Origin",origen);salida.set("Vary","Origin");
   return new Response(r.body,{status:r.status,headers:salida});
