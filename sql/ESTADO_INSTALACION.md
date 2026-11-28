@@ -22,3 +22,12 @@
 - SQL_ARCHIVO_INFORMES_V1.
 
 No activar avisos ni vincular cuentas reales sin comprobar la autorización y los permisos del sistema actual.
+
+## Actualización del registro de avisos V2
+
+- SQL_AVISOS_DOBLE_V2: aplicado correctamente en Supabase.
+- Migración registrada: `20261128080154 / sql_avisos_doble_v2`.
+- Fuente exacta: `sql/pendientes/SQL_AVISOS_DOBLE_V2.sql`, blob `fed230452327ddc1d3c5948dce341ff3ac6b0bec`.
+- No ejecutar otra vez. Pruebas SQL aisladas V1 y V2 superadas (GitHub Actions 46123840793).
+- Verificación: clave primaria con intento, 1 por defecto, intento 2 solo para fichajes, funciones V1 conservadas, permisos de servidor y clientes comprobados, cero reservas y cero empresas habilitadas.
+- Producción V3677 sin cambios. No hay envío automático activado. Pendiente conectar el motor V2 al almacén y al programador.
