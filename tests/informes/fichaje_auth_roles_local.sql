@@ -8,6 +8,8 @@ BEGIN
 END $prueba$;
 CREATE ROLE zx_fichaje_prueba NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT;
 GRANT zx_fichaje_prueba TO postgres WITH SET TRUE;
+CREATE ROLE zx_fichaje_escritura_prueba NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT;
+GRANT zx_fichaje_escritura_prueba TO postgres WITH SET TRUE;
 GRANT USAGE ON SCHEMA auth TO zx_fichaje_prueba;
 GRANT SELECT(id,user_id,not_after) ON auth.sessions TO zx_fichaje_prueba;
 -- En Auth local también se aplica RLS. El permiso de columnas no hace visibles

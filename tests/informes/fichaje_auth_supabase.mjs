@@ -6,6 +6,7 @@ import pg from "pg";
 import {crearIdentidadFichaje,crearLecturasIdentidad} from "../../server/informes/identidad.mjs";
 import {crearAutorizacionFichaje} from "../../server/fichaje/autorizar.mjs";
 import {crearLecturaCierreFichaje} from "../../server/fichaje/lectura_cierre.mjs";
+import {crearInsercionContinuacionFichaje} from "../../server/fichaje/insertar_continuacion.mjs";
 const estado=JSON.parse(await readFile(process.env.ZX_LOCAL_STATUS,"utf8"));
 const API=estado.API_URL||estado.api?.url,DB=estado.DB_URL||estado.db?.url;
 const anon=estado.ANON_KEY||estado.PUBLISHABLE_KEY||estado.api?.anon_key||estado.api?.publishable_key;
@@ -102,6 +103,51 @@ try{
  await assert.rejects(lector.query("update public.jornadas set estado='cerrada' where id=$1::bigint",[ja]),{code:"42501"});
  assert.deepEqual(await leerCierre(portador(ta),ja),lectura);
  console.log("OK: lectura real de cierre, identidad y empresa comprobadas, bigint y microsegundos exactos, vínculos ajenos y duplicados rechazados, rol sin escritura.");
+ // La escritura es una operación aislada y usa un rol distinto del lector.
+ const poolEscritura={async connect(){
+  const c=new Client({connectionString:DB});await c.connect();
+  try{await c.query("set role zx_fichaje_escritura_prueba");return {query:(...args)=>c.query(...args),release:()=>c.end()};}catch(e){await c.end();throw e;}
+ }};
+ const insertar=crearInsercionContinuacionFichaje({pool:poolEscritura,autenticar});
+ await propietario.query("update public.jornadas set usuario='ficticio',nombre='Prueba' where id=$1::bigint",[ja]);
+ const original=await leerCierre(portador(ta),ja);
+ const op=n=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
+ const movimiento=(tipo,n,h)=>({operacion_id:op(n),jornada_id:ja,usuario_id:u1,tipo,created_at:"2026-11-28T"+h+"Z",usuario:"ficticio",nombre:"Prueba",lat:null,lng:null,direccion:null,dispositivo:"Prueba",vehiculo_id:null,vehiculo_matricula:null,km_vehiculo:null});
+ const solicitud=(esperado,fichaje)=>({identidad:{usuario_id:u1,empresa_id:empresa},jornada_id:ja,esperado,fichaje});
+ const p=solicitud(original,movimiento("fin_descanso",101,"09:15:00"));
+ await assert.rejects(insertar(portador(tb),p),{codigo:"ZX_ACCESO_DENEGADO"});
+ await assert.rejects(insertar(portador(tc),p),{codigo:"ZX_ACCESO_DENEGADO"});
+ await assert.rejects(insertar(portador(ta),{...p,identidad:{usuario_id:u3,empresa_id:otra}}),{codigo:"ZX_ACCESO_DENEGADO"});
+ await assert.rejects(insertar(portador(ta),solicitud(original,movimiento("entrada",102,"09:15:00"))),{codigo:"ZX_FICHAJE_INVALIDO"});
+ await assert.rejects(insertar(portador(ta),solicitud(original,movimiento("inicio_comida",103,"09:15:00"))),{codigo:"ZX_TRANSICION_INVALIDA"});
+ await assert.rejects(insertar(portador(ta),solicitud(original,movimiento("fin_descanso",104,"08:59:59.999999"))),{codigo:"ZX_CONFLICTO_REMOTO"});
+ const alterada=JSON.parse(JSON.stringify(original));alterada.fichajes[1].created_at="2026-11-28T09:00:01Z";
+ await assert.rejects(insertar(portador(ta),solicitud(alterada,p.fichaje)),{codigo:"ZX_CONFLICTO_REMOTO"});
+ assert.deepEqual(await leerCierre(portador(ta),ja),original);
+ // Simular retirada de autorización después de INSERT y antes de COMMIT.
+ let autenticas=0;
+ const revocada=crearInsercionContinuacionFichaje({pool:poolEscritura,autenticar:async c=>++autenticas===1?autenticar(c):null});
+ await assert.rejects(revocada(portador(ta),p),{codigo:"ZX_ACCESO_DENEGADO"});
+ assert.deepEqual(await leerCierre(portador(ta),ja),original);
+ assert.deepEqual(await insertar(portador(ta),p),{ok:true});
+ const despues=await leerCierre(portador(ta),ja);
+ assert.equal(despues.fichajes.length,3);assert.equal(despues.fichajes[2].operacion_id,op(101));
+ assert.equal(despues.fichajes[2].tipo,"fin_descanso");assert.deepEqual(despues.fichajes.slice(0,2),original.fichajes);
+ await assert.rejects(insertar(portador(ta),p),{codigo:"ZX_CONFLICTO_REMOTO"});
+ assert.deepEqual(await leerCierre(portador(ta),ja),despues);
+ // Dos teléfonos intentan la misma transición con UUID diferentes e historial idéntico.
+ const resultados=await Promise.allSettled([insertar(portador(ta),solicitud(despues,movimiento("inicio_comida",105,"13:00:00"))),insertar(portador(ta),solicitud(despues,movimiento("inicio_comida",106,"13:00:00")))]);
+ assert.equal(resultados.filter(r=>r.status==="fulfilled").length,1);
+ assert.equal(resultados.find(r=>r.status==="rejected").reason.codigo,"ZX_CONFLICTO_REMOTO");
+ const final=await leerCierre(portador(ta),ja);assert.equal(final.fichajes.length,4);assert.equal(final.fichajes.filter(x=>x.tipo==="inicio_comida").length,1);
+ const pruebaRol=await poolEscritura.connect();
+ try{
+  await assert.rejects(pruebaRol.query("delete from public.fichajes"),{code:"42501"});
+  await assert.rejects(pruebaRol.query("update public.jornadas set estado='cerrada'"),{code:"42501"});
+  await assert.rejects(pruebaRol.query("select id from auth.sessions"),{code:"42501"});
+ }finally{await pruebaRol.release();}
+ console.log("OK: continuación real autorizada, comparación completa, rollback al retirar permiso, UUID sin duplicar, dos teléfonos concurrentes y rol limitado a insertar.");
+
 
  // Alterar user_metadata no concede el permiso reservado al administrador.
  bien(await pedir("/auth/v1/user",{method:"PUT",jwt:ts,body:{data:metadata(u1,empresa)}}),"edición metadata local");
