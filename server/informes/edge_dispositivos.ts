@@ -1,4 +1,4 @@
-// Zentryx PRO - Entrada de servidor para dispositivos V7.
+// Zentryx PRO - Entrada de servidor para dispositivos V8.
 // Registro piloto en un origen de pruebas exacto. Sin envíos programados.
 import postgres from "npm:postgres@3.4.7";
 import {crearIdentidadInformes,crearLecturasIdentidad} from "./identidad.mjs";
@@ -6,7 +6,7 @@ import {crearServicioDispositivos,crearAlmacenDispositivos} from "./dispositivos
 import {crearApiDispositivos} from "./api_dispositivos.mjs";
 import {crearAlmacenClaves} from "./claves_vapid.mjs";
 
-const version="7";
+const version="8";
 const registroHabilitado=true; // Solo para el origen piloto y la cuenta autorizada.
 const nombre="zx-avisos-dispositivos";
 const proyecto="https://idtaamivqbiuxtjywuux.supabase.co";
@@ -82,9 +82,11 @@ Deno.serve(async(req:Request)=>{
   if(req.method!=="GET")return json(405,{ok:false},origen);
   if(!key||!clavesPublicas().includes(key))return json(401,{ok:false},origen);
   const listo=await comprobar();
-  let clavesListas=false;
-  try{clavesListas=(await claves?.estado())?.lista===true;}catch(_){}
-  return json(listo?200:503,{ok:listo,version,registro_habilitado:origen===origenPiloto&&registroHabilitado,claves_listas:clavesListas},origen);
+  let clavesListas=false,registroListo=false;
+  try{const par=await claves?.estado();clavesListas=par?.lista===true;
+   if(par?.lista){const noAuth=async()=>null;const servicio=crearServicioDispositivos({autenticar:noAuth,almacen:crearAlmacenDispositivos(pool),clavePublica:par.publica,habilitado:false});crearApiDispositivos({origen:origenPiloto,autenticar:noAuth,servicio});registroListo=true;}
+  }catch(_){console.warn("ZX estado: inicializacion del servicio de dispositivos fallida");}
+  return json(listo?200:503,{ok:listo,version,registro_habilitado:origen===origenPiloto&&registroHabilitado,claves_listas:clavesListas,registro_listo:registroListo},origen);
  }
  // El origen habitual y las peticiones sin origen no pueden registrar dispositivos todavía.
  if(!registroHabilitado||origen!==origenPiloto)return json(503,{ok:false,mensaje:"Registro de dispositivos pendiente de autorización."},origen);
@@ -111,6 +113,9 @@ Deno.serve(async(req:Request)=>{
    const r=await pool.query("select exists(select 1 from auth.users a join public.usuarios u on a.raw_app_meta_data->>'zentryx_usuario_id'=u.id::text and a.raw_app_meta_data->>'zentryx_empresa_id'=u.empresa_id where a.id=$1::uuid and u.id=$2::uuid and u.empresa_id=$3 and a.raw_app_meta_data->'zentryx_avisos_piloto'='true'::jsonb and a.raw_app_meta_data->'zentryx_informes_habilitado'='true'::jsonb and a.deleted_at is null and a.email_confirmed_at is not null and u.activo and lower(u.estado)='activo' and lower(u.rol)='administrador') and (select count(*) from auth.users where raw_app_meta_data->'zentryx_avisos_piloto'='true'::jsonb)=1 as permitido",[p.propietario,p.usuario_id,p.empresa_id]);
    return r.rows?.[0]?.permitido===true?p:null;
   };
+  let p;
+  try{p=await autenticar(cred);}catch(_){console.warn("ZX piloto: comprobacion de identidad fallida");return json(503,{ok:false,mensaje:"No se pudo comprobar la identidad."},origen);}
+  if(!p)return json(401,{ok:false,mensaje:"Sesión no autorizada."},origen);
   const par=await claves.estado();
   if(!par.lista)return json(503,{ok:false},origen);
   const servicio=crearServicioDispositivos({autenticar,almacen:crearAlmacenDispositivos(pool),clavePublica:par.publica,habilitado:true});
@@ -121,5 +126,5 @@ Deno.serve(async(req:Request)=>{
   const r=await api(destino);
   const salida=new Headers(r.headers);salida.set("Access-Control-Allow-Origin",origen);salida.set("Vary","Origin");
   return new Response(r.body,{status:r.status,headers:salida});
- }catch(_){return json(503,{ok:false,mensaje:"Servicio no disponible."},origen);}
+ }catch(_){console.warn("ZX piloto: inicializacion o adaptacion de la solicitud fallida");return json(503,{ok:false,mensaje:"Servicio no disponible."},origen);}
 });
