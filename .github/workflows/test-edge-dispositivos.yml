@@ -29,7 +29,7 @@ jobs:
           console.log("Estado HTTP:",r.status);
           const j=await r.json();
           assert.equal(r.status,200,"La conexión a las tablas privadas no se ha confirmado");
-          assert.deepEqual(j,{ok:true,version:"1",registro_habilitado:false});
+          assert.deepEqual(j,{ok:true,version:"2",registro_habilitado:false});
           console.log("OK 01: API publicada y conexión real a PostgreSQL confirmada.");
           const noKey=await call("/estado");
           assert.ok([401,403].includes(noKey.status),"La consulta requiere clave pública");
@@ -40,4 +40,18 @@ jobs:
           const noEnvio=await call("/enviar",{headers:{apikey:key}});
           assert.equal(noEnvio.status,404);
           console.log("OK 04: no existe ruta pública de envío.");
+          const origin="https://sbp80.github.io";
+          const pre=await call("/configuracion",{method:"OPTIONS",headers:{origin,"access-control-request-method":"GET","access-control-request-headers":"apikey,authorization"}});
+          assert.equal(pre.status,204);assert.equal(pre.headers.get("access-control-allow-origin"),origin);
+          console.log("OK 05: preflight del origen de Zentryx PRO admitido.");
+          const estado=await call("/estado",{headers:{apikey:key,origin}});
+          assert.equal(estado.status,200);assert.equal(estado.headers.get("access-control-allow-origin"),origin);
+          console.log("OK 06: respuesta real accesible desde Zentryx PRO.");
+          const ajeno=await call("/configuracion",{method:"OPTIONS",headers:{origin:"https://ajeno.invalid","access-control-request-method":"GET","access-control-request-headers":"authorization"}});
+          assert.equal(ajeno.status,403);assert.equal(ajeno.headers.get("access-control-allow-origin"),null);
+          console.log("OK 07: otros orígenes rechazados.");
+          const registro=await call("/registrar",{method:"POST",headers:{origin,apikey:key,"content-type":"application/json"},body:"{}"});
+          assert.equal(registro.status,503);assert.equal(registro.headers.get("access-control-allow-origin"),origin);
+          console.log("OK 08: el origen autorizado no activa por sí solo el registro.");
+
           JS
