@@ -53,8 +53,9 @@ try{
  await propietario.query(await readFile(new URL("../../sql/pruebas/SQL_FICHAJE_SESION_PRIVADA_V1.sql",import.meta.url),"utf8"));
  const altaPublica=await pedir("/auth/v1/signup",{method:"POST",body:{email:"alta-no-permitida@example.invalid",password}});assert.equal(altaPublica.ok,false,"Alta pública debe permanecer desactivada");
  await lector.query("set role zx_fichaje_prueba");
- const alcance=await lector.query("select current_user as rol,has_column_privilege(current_user,'auth.sessions','id','SELECT') as sesiones,has_function_privilege(current_user,'zx_fichaje_privado.sesion_vigente(uuid,uuid)','EXECUTE') as funcion");
- assert.deepEqual(alcance.rows[0],{rol:"zx_fichaje_prueba",sesiones:false,funcion:true});
+ assert.equal((await lector.query("select current_user as rol")).rows[0].rol,"zx_fichaje_prueba");
+ const alcance=await propietario.query("select has_schema_privilege('zx_fichaje_prueba','auth','USAGE') as esquema_auth,has_column_privilege('zx_fichaje_prueba','auth.sessions','id','SELECT') as sesiones,has_function_privilege('zx_fichaje_prueba','zx_fichaje_privado.sesion_vigente(uuid,uuid)','EXECUTE') as funcion");
+ assert.deepEqual(alcance.rows[0],{esquema_auth:false,sesiones:false,funcion:true});
  const expuesto=await propietario.query("select bool_or(has_schema_privilege(r,'zx_fichaje_privado','USAGE') or has_function_privilege(r,'zx_fichaje_privado.sesion_vigente(uuid,uuid)','EXECUTE')) as expuesto from (values ('anon'),('authenticated'),('service_role'),('zx_fichaje_escritura_prueba'),('zx_fichaje_cierre_prueba')) t(r)");
  assert.equal(expuesto.rows[0].expuesto,false);
  const lecturas=crearLecturasIdentidad(lector,{sesionesPrivadas:true}),autorizarFichaje=crearAutorizacionFichaje(lector);
