@@ -18,12 +18,9 @@ jobs:
         run: |
           node tests/informes/preparar_fichaje_cloud.mjs "$RUNNER_TEMP/zx-cloud-paquete"
           cd "$RUNNER_TEMP/zx-cloud-paquete"
-          if [ -f package-lock.json ]; then
-            npm ci --ignore-scripts --no-audit --no-fund
-          else
-            npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-            node -e 'console.log("ZX_PUBLIC_LOCK "+JSON.stringify(require("./package-lock.json")))'
-          fi
+          test -f package-lock.json
+          npm ci --ignore-scripts --no-audit --no-fund
+          node -e 'import("pg").then(m=>{if(typeof m.Pool!=="function")process.exit(1)})'
   navegador:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
