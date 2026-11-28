@@ -38,10 +38,6 @@ try{
  page.on("console",m=>{if(m.type()==="warning"||m.type()==="error")console.log("Navegador:",m.text().slice(0,200));});
  ctx.on("serviceworker",w=>console.log("Receptor detectado:",w.url()));
  await page.goto(origin+"/index.html",{waitUntil:"load",timeout:60000});
- await page.waitForFunction(async()=>{
-  const reg=await navigator.serviceWorker.getRegistration();
-  return reg?.active?.state==="activated"&&reg.active.scriptURL===new URL("sw-avisos.js",location.href).href;
- },null,{timeout:90000});
  const esperado=["app.html","index.html",...rutas].map(p=>new URL(p,origin+"/").href).sort();
  const leer=()=>page.evaluate(async()=>{
   const reg=await navigator.serviceWorker.getRegistration();
@@ -52,15 +48,16 @@ try{
  });
  const inicial=await leer();
  console.log("Diagnóstico inicial:",JSON.stringify(inicial));
- try{
-  await page.waitForFunction(async urls=>{
-   const n="zx-shell:"+location.origin+"/:3680";
-   if(!(await caches.keys()).includes(n))return false;
-   const c=await caches.open(n);
-   const ks=(await c.keys()).map(r=>r.url).sort();
-   return ks.length===urls.length&&ks.every((x,i)=>x===urls[i]);
-  },esperado,{timeout:30000,polling:250});
- }catch(e){console.log("No se completó el almacenamiento en el plazo de prueba:",e.name);}
+ // Consultar desde Node; no interpretar una Promise pendiente como verdadero.
+ const limite=Date.now()+90000;
+ let estado=inicial;
+ while(Date.now()<limite){
+  if(estado.activo==="activated"&&estado.script===origin+"/sw-avisos.js"&&estado.guardados.length===esperado.length&&estado.guardados.every((x,i)=>x===esperado[i]))break;
+  await new Promise(r=>setTimeout(r,500));
+  estado=await leer();
+ }
+ assert.equal(estado.activo,"activated",JSON.stringify(estado));
+ assert.equal(estado.script,origin+"/sw-avisos.js");
  const final=await leer(),guardados=final.guardados;
  console.log("Diagnóstico final:",JSON.stringify(final));
  console.log("Archivos servidos por el servidor de pruebas:",JSON.stringify([...servidos]));
