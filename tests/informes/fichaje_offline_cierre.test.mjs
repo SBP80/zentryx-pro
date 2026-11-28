@@ -31,9 +31,9 @@ function entorno(){
   }
  };
  const cerrar=(zonaHoraria="Europe/Madrid")=>sincronizarCierreLocal(b,{transporte,obtenerIdentidad:()=>estado.ident,hayConexion:()=>estado.online,zonaHoraria});
- const registrar=(tipo,n,h)=>{
-  const created_at="2026-11-28T"+h+":00Z",accion={operacion_id:uuid(n),jornada_operacion_id:J,usuario_id:U,tipo,created_at};
-  const args={identidad:s,accion};if(tipo==="entrada"){args.jornada={operacion_id:J,usuario_id:U,fecha:"2026-11-28",entrada:created_at,estado:"abierta",segundos_objetivo:27000,config_precio_extra:18};args.entradaAutorizada=true;args.sinJornadaRemotaVerificada=true;}
+ const registrar=(tipo,n,h,detalles={})=>{
+  const created_at="2026-11-28T"+h+":00Z",accion={operacion_id:uuid(n),jornada_operacion_id:J,usuario_id:U,tipo,created_at,...detalles};
+  const args={identidad:s,accion};if(tipo==="entrada"){args.jornada={operacion_id:J,usuario_id:U,fecha:"2026-11-28",entrada:created_at,estado:"abierta",segundos_objetivo:27000,config_precio_extra:18,vehiculo_id:detalles.vehiculo_id??null,vehiculo_matricula:detalles.vehiculo_matricula??null,km_entrada:detalles.km_vehiculo??null,km_salida:null};args.entradaAutorizada=true;args.sinJornadaRemotaVerificada=true;}
   return guardarMovimientoLocal(b,args);
  };
  const completa=()=>[["entrada",2,"07:00"],["inicio_descanso",3,"09:00"],["fin_descanso",4,"09:15"],["inicio_comida",5,"13:00"],["fin_comida",6,"14:00"],["salida",7,"16:15"]].forEach(a=>registrar(...a));
@@ -104,4 +104,22 @@ test("agenda contempla jornada que finaliza al día siguiente en hora local",asy
 });
 test("fecha laboral incompatible con zona horaria detiene envío",async()=>{
  const e=entorno();e.completa();await assert.rejects(e.cerrar("Pacific/Honolulu"),{codigo:"ZX_CIERRE_NO_CONFIRMADO"});assert.equal(e.jornadas.size,0);
+});
+
+test("cierre conserva vehículo y kilometraje de entrada y salida",async()=>{
+ const e=entorno();e.registrar("entrada",2,"07:00",{vehiculo_id:"vehiculo-1",vehiculo_matricula:"TEST",km_vehiculo:0});e.registrar("salida",3,"16:15",{vehiculo_id:"vehiculo-1",vehiculo_matricula:"TEST",km_vehiculo:42});
+ assert.equal((await e.cerrar()).confirmados,2);const j=e.jornadas.get(J);assert.equal(j.vehiculo_id,"vehiculo-1");assert.equal(j.vehiculo_matricula,"TEST");assert.equal(j.km_entrada,0);assert.equal(j.km_salida,42);
+});
+test("sin lectura de salida no inventa kilometraje",async()=>{
+ const e=entorno();e.registrar("entrada",2,"07:00",{vehiculo_id:"vehiculo-1",vehiculo_matricula:"TEST",km_vehiculo:100});e.registrar("salida",3,"16:15");
+ assert.equal((await e.cerrar()).confirmados,2);assert.equal(e.jornadas.get(J).km_salida,null);assert.equal(e.jornadas.get(J).vehiculo_id,"vehiculo-1");
+});
+test("vehículo de salida distinto no inicia envío",async()=>{
+ const e=entorno();e.registrar("entrada",2,"07:00",{vehiculo_id:"vehiculo-1",vehiculo_matricula:"TEST",km_vehiculo:100});e.registrar("salida",3,"16:15",{vehiculo_id:"vehiculo-2",vehiculo_matricula:"OTRO",km_vehiculo:200});
+ await assert.rejects(e.cerrar(),{codigo:"ZX_CIERRE_NO_CONFIRMADO"});assert.equal(e.jornadas.size,0);assert.equal(e.b.queue.pending().length,2);
+});
+test("si servidor modifica kilometraje conserva movimientos pendientes",async()=>{
+ const e=entorno();e.registrar("entrada",2,"07:00",{vehiculo_id:"vehiculo-1",vehiculo_matricula:"TEST",km_vehiculo:100});e.registrar("salida",3,"16:15",{vehiculo_id:"vehiculo-1",vehiculo_matricula:"TEST",km_vehiculo:130});
+ const aplicar=e.transporte.aplicarCierre;e.transporte.aplicarCierre=async p=>{await aplicar(p);e.jornadas.get(J).km_salida=131;};
+ await assert.rejects(e.cerrar(),{codigo:"ZX_CIERRE_NO_CONFIRMADO"});assert.equal(e.b.queue.pending().length,2);
 });

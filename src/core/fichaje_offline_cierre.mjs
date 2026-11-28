@@ -1,3 +1,4 @@
+// V1003 - Verificar también los datos históricos de vehículo y kilometraje.
 // V1002 - Campos reales de Agenda y estado pendiente de Horas extra; zona horaria explícita.
 // V1001 - Verificación del cierre antes de confirmar el lote local.
 // Candidato aislado. El transporte debe aplicar el cierre con comparación de estado
@@ -6,7 +7,7 @@
 import {consultarJornadasLocales} from "./fichaje_offline_cola.mjs";
 import {enviarFichajesLocales} from "./fichaje_offline_envio.mjs";
 import {resumenJornadaLocal,planHorasExtraLocal} from "./fichaje_offline_resumen.mjs";
-export const ZX_VERSION="1002";
+export const ZX_VERSION="1003";
 const activos=new WeakSet();
 function fallo(codigo,mensaje){const e=new Error(mensaje);e.codigo=codigo;return e;}
 function exigir(ok,msg){if(!ok)throw fallo("ZX_CIERRE_NO_CONFIRMADO",msg);}
@@ -29,6 +30,17 @@ function fechasAgenda(g,res,zona){
 }
 function agendaReal(g,res,r,fechas){
  return {tipo:"horas_extra",titulo:"Trabajo extraordinario - "+(g.jornada.nombre||g.jornada.usuario||g.jornada.usuario_id),descripcion:"Jornada cerrada con "+res.minutos_extra+" minutos de horas extra.",...fechas,origen:"fichaje_extra",origen_id:r.jornada_id,usuario_id:g.jornada.usuario_id,usuario:g.jornada.usuario||"",estado:"activo"};
+}
+function resumenVehiculo(g){
+ const entrada=g.datos.find(d=>d.evento.tipo==="entrada"&&(d.detalles.vehiculo_id||d.detalles.vehiculo_matricula))?.detalles;
+ const salida=g.datos.find(d=>d.evento.tipo==="salida"&&(d.detalles.vehiculo_id||d.detalles.vehiculo_matricula))?.detalles;
+ const j=g.jornada;
+ const datos={vehiculo_id:entrada?.vehiculo_id||j.vehiculo_id||null,vehiculo_matricula:entrada?.vehiculo_matricula||j.vehiculo_matricula||null,km_entrada:entrada?.km_vehiculo??j.km_entrada??null,km_salida:salida?.km_vehiculo??j.km_salida??null};
+ exigir(!entrada?.vehiculo_id||!j.vehiculo_id||entrada.vehiculo_id===j.vehiculo_id,"Vehículo de entrada distinto de la jornada");
+ exigir(!salida?.vehiculo_id||salida.vehiculo_id===datos.vehiculo_id,"Vehículo de salida distinto de la jornada");
+ exigir(!salida?.vehiculo_matricula||!datos.vehiculo_matricula||salida.vehiculo_matricula===datos.vehiculo_matricula,"Matrícula de salida distinta de la jornada");
+ for(const k of ["km_entrada","km_salida"])exigir(datos[k]===null||typeof datos[k]==="number"&&Number.isFinite(datos[k])&&datos[k]>=0,"Kilometraje no válido");
+ return datos;
 }
 function verificarMovimientos(lectura,g,r){
  const j=lectura?.jornada;
@@ -83,7 +95,7 @@ export async function sincronizarCierreLocal(backend,{transporte,obtenerIdentida
   const g=consultarJornadasLocales(backend,s)[0];
   if(!g)return {ok:true,confirmados:0};
   if(!g.estado.cerrada)return {ok:false,confirmados:0,motivo:"jornada_abierta"};
-  const res=resumenJornadaLocal(g),fechas=fechasAgenda(g,res,zonaHoraria);
+  const res={...resumenJornadaLocal(g),...resumenVehiculo(g)},fechas=fechasAgenda(g,res,zonaHoraria);
   exigir(typeof backend.queue.confirmarFichajeGrupo==="function"&&typeof transporte?.leerCierre==="function"&&typeof transporte?.aplicarCierre==="function","Transporte de cierre incompleto");
   const envio=await enviarFichajesLocales(backend,{transporte,obtenerIdentidad,hayConexion});
   const r=envio.recibos[0];exigir(r?.completo&&r.cerrada&&r.operacion_id===g.jornada.operacion_id,"Envío incompleto");
