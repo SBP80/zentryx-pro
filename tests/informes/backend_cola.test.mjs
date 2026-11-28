@@ -82,7 +82,7 @@ test("16 sync no envía operaciones ajenas ni antiguas sin propietario verificab
  const lista=JSON.parse(e.almacen.get(Q));lista.push({...lista[0],id:"sin-dueno",user_id:"",data:{id:"historica"}});e.almacen.set(Q,JSON.stringify(lista));
  const p=e.b.sync();assert.equal(remote.llamadas.length,1);remote.respuestas[0]({error:null});const r=await p;
  assert.equal(r.synced,1);assert.equal(r.pending,3);assert.equal(r.blocked_identity,3);assert.equal(remote.llamadas.length,1);
- assert.deepEqual(JSON.parse(e.almacen.get(Q)).slice(1),lista.slice(1));
+ const actual=JSON.parse(e.almacen.get(Q));for(const original of lista.filter(x=>x.data.id!=="propia"))assert.deepEqual(actual.find(x=>x.id===original.id),original);assert.equal(actual.find(x=>x.data.id==="propia").status,"synced");
 });
 test("17 sync sin sesión válida no envía ni cambia operaciones",async()=>{
  const remote=remoto(),e=entorno({online:true,remote});e.b.queue.add(op("uno"));const antes=e.almacen.get(Q);e.estado.valida=false;
@@ -93,7 +93,7 @@ test("18 cambio de sesión durante respuesta detiene el resto sin perder confirm
   const remote=remoto(),e=entorno({online:true,remote});e.b.queue.add(op("uno"));e.b.queue.add(op("dos"));
   const p=e.b.sync();Object.assign(e.estado,cambio);remote.respuestas[0]({error:null});const r=await p;
   assert.equal(r.session_changed,true);assert.equal(r.synced,1);assert.equal(r.pending,1);assert.equal(remote.llamadas.length,1);
-  assert.equal(JSON.parse(e.almacen.get(Q))[1].attempts,0);
+  assert.equal(JSON.parse(e.almacen.get(Q)).find(x=>x.data.id==="dos").attempts,0);
  }
 });
 test("19 el trabajador original puede recuperar su operación al iniciar una sesión nueva",async()=>{
