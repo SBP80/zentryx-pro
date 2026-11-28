@@ -1,0 +1,39 @@
+// V1001 - Resumen verificable de una jornada local cerrada.
+// Conserva el redondeo por tramo de Fichaje V3168. Sin escrituras ni consultas.
+// Para una jornada nueva se exige un objetivo efectivo explícito, incluso si es cero.
+import {reconstruirEstado} from "./fichaje_offline_estado.mjs";
+export const ZX_VERSION="1001";
+function fallo(codigo,mensaje){const e=new Error(mensaje);e.codigo=codigo;return e;}
+function entero(x){if(typeof x!=="number"||!Number.isSafeInteger(x)||x<0)throw fallo("ZX_OBJETIVO_INVALIDO","Objetivo laboral no verificado");return x;}
+function importeValido(x){if(typeof x!=="number"||!Number.isFinite(x)||x<0)throw fallo("ZX_PRECIO_INVALIDO","Tarifa histórica no verificada");return x;}
+const minutos=s=>Math.floor(s/60);
+export function resumenJornadaLocal(grupo){
+ const j=grupo?.jornada,ev=grupo?.eventos;
+ if(!j)throw fallo("ZX_JORNADA_INVALIDA","Falta jornada original");
+ const estado=reconstruirEstado(ev,j.usuario_id,j.operacion_id);
+ if(!estado.cerrada)throw fallo("ZX_JORNADA_ABIERTA","No se puede confirmar el resumen de una jornada abierta");
+ if(Date.parse(j.entrada)!==Date.parse(ev[0].created_at))throw fallo("ZX_CONFLICTO_JORNADA","La hora de entrada no coincide");
+ const objetivo=entero(j.segundos_objetivo);
+ if((j.es_festivo||j.tipo_festivo)&&objetivo!==0)throw fallo("ZX_OBJETIVO_INVALIDO","Festivo con objetivo distinto de cero");
+ const sumas={dentro:0,descanso:0,comida:0};
+ const estadoDesde={entrada:"dentro",inicio_descanso:"descanso",fin_descanso:"dentro",inicio_comida:"comida",fin_comida:"dentro"};
+ for(let k=1;k<ev.length;k++){
+  const prev=ev[k-1],sig=ev[k],seg=Math.floor((Date.parse(sig.created_at)-Date.parse(prev.created_at))/1000);
+  sumas[estadoDesde[prev.tipo]]+=seg;
+ }
+ const trabajado=sumas.dentro,descanso=sumas.descanso,comida=sumas.comida,extra=Math.max(0,trabajado-objetivo),faltan=Math.max(0,objetivo-trabajado);
+ return {salida:ev.at(-1).created_at,estado:"cerrada",segundos_trabajados:trabajado,segundos_descanso:descanso,segundos_comida:comida,segundos_objetivo:objetivo,segundos_extra:extra,segundos_faltantes:faltan,minutos_trabajados:minutos(trabajado),minutos_descanso:minutos(descanso),minutos_comida:minutos(comida),minutos_objetivo:minutos(objetivo),minutos_extra:minutos(extra),minutos_faltantes:minutos(faltan),horas_extra:minutos(extra)};
+}
+// Preparar importes sin modificar registros pagados ni reinterpretar tarifas existentes.
+export function planHorasExtraLocal(grupo,existente=null){
+ const j=grupo.jornada,res=resumenJornadaLocal(grupo),m=res.minutos_extra;
+ if(existente&&["pagada","cobrada","cobrada_trabajador"].includes(existente.estado))return {accion:"conservar"};
+ if(m===0)return {accion:existente?"eliminar":"ninguna"};
+ let precio;
+ if(existente&&existente.precio_hora!==null&&existente.precio_hora!==undefined)precio=importeValido(existente.precio_hora);
+ else{
+  const festiva=j.es_festivo===true&&typeof j.config_precio_extra_festiva==="number"&&j.config_precio_extra_festiva>0;
+  precio=importeValido(festiva?j.config_precio_extra_festiva:j.config_precio_extra);
+ }
+ return {accion:existente?"actualizar":"crear",datos:{minutos:m,horas_decimal:Number((m/60).toFixed(4)),precio_hora:precio,importe:Number(((m*precio)/60).toFixed(2)),tipo:j.es_festivo?"festivo":"normal",observacion:j.observacion_laboral||""}};
+}
