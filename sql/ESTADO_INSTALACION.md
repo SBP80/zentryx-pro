@@ -55,3 +55,11 @@ No activar avisos ni vincular cuentas reales sin comprobar la autorización y lo
 - Requiere autorización piloto con caducidad máxima de siete días, preferencias de empresa expresas solo Fichaje, ninguna otra empresa habilitada y simulador detenido. Revalida autorización antes de cada envío.
 - A las 09:18 Madrid: 5 ejecuciones cron de simulación correctas, 0 fallidas, parada automática aún pendiente de verificar. No hay cron de envío real, no hay preferencias de empresa configuradas, cero reservas y cero empresas habilitadas. Producción V3677 intacta.
 - Pendiente validar fin de simulación y configurar preferencias piloto antes de autorizar envíos reales. No ejecutar SQL ya aplicado ni activar informes semanales.
+
+## Preferencias piloto guardadas — 28/11/2026
+
+- Una fila de `zx_avisos_privado.preferencias` creada para la empresa del destino habitual, revisión 1. No repetir la inserción.
+- `habilitado=false`, `avisar_comida=true`, `avisar_normales=false`, `avisar_extras=false`, `margen_min=5`. Comida general copiada del horario personal ya confirmado (14:00–15:00) por exigencia de campos no nulos; el motor prioriza las horas personales. Horas de informes conservan los valores por defecto inactivos.
+- Horario personal verificado: 08:00–17:00, comida 14:00–15:00, 480 min de lunes a viernes, 0 sábado y domingo. No modificado.
+- Envío Vault sigue en modo desactivado; no existe tarea cron de envío. Diez ejecuciones de simulación correctas, ninguna fallida, a las 09:23 Madrid. Cero reservas. Pendiente comprobar la parada automática del simulador antes de activar piloto.
+- Producción V3677, Fichaje V3168, sin cambios.
