@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - run: node --test tests/informes/sw-avisos.test.mjs tests/informes/avisos_navegacion.test.mjs tests/informes/offline_inicio.test.mjs tests/informes/backend_cola.test.mjs tests/informes/fichaje_sync_identidad.test.mjs tests/informes/fichaje_offline_estado.test.mjs tests/informes/fichaje_offline_cola.test.mjs tests/informes/fichaje_offline_envio.test.mjs tests/informes/fichaje_offline_resumen.test.mjs tests/informes/fichaje_offline_cierre.test.mjs tests/informes/identidad.test.mjs tests/informes/backend_cola_reparacion.test.mjs tests/informes/fichaje_offline_laboral.test.mjs
+      - run: node --test tests/informes/sw-avisos.test.mjs tests/informes/avisos_navegacion.test.mjs tests/informes/offline_inicio.test.mjs tests/informes/backend_cola.test.mjs tests/informes/fichaje_sync_identidad.test.mjs tests/informes/fichaje_offline_estado.test.mjs tests/informes/fichaje_offline_cola.test.mjs tests/informes/fichaje_offline_envio.test.mjs tests/informes/fichaje_offline_resumen.test.mjs tests/informes/fichaje_offline_cierre.test.mjs tests/informes/identidad.test.mjs tests/informes/backend_cola_reparacion.test.mjs tests/informes/fichaje_offline_laboral.test.mjs tests/informes/fichaje_offline_motor.test.mjs
       - run: node --check src/ui/layout.js
   navegador:
     runs-on: ubuntu-24.04
