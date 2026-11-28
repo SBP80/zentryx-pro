@@ -20,7 +20,7 @@ function entorno(overrides={}){
 }
 test("01 emite solicitud con payload mínimo, TTL y cifrado requerido",async()=>{
  const e=entorno();assert.equal((await e.api.notificar(aviso())).aceptado,true);
- const g=e.generadas[0],r=e.llamadas[0];assert.equal(g.o.contentEncoding,"aes128gcm");assert.equal(g.o.TTL,300);assert.equal(g.o.topic.length,32);
+ const g=e.generadas[0],r=e.llamadas[0];assert.equal(g.o.contentEncoding,"aes128gcm");assert.equal(g.o.TTL,300);assert.equal(Object.hasOwn(g.o,"topic"),false);
  assert.deepEqual(Object.keys(JSON.parse(g.payload)).sort(),["id","tipo"]);assert.ok(!g.payload.includes("privado"));assert.equal(r.init.redirect,"error");assert.equal(r.url,sub.endpoint);
 });
 test("02 no envía con interruptor general desactivado",async()=>{const e=entorno({habilitado:false});assert.equal((await e.api.notificar(aviso())).aceptado,false);assert.equal(e.llamadas.length,0);});
@@ -42,3 +42,15 @@ test("11 informe respeta su día y un TTL distinto",async()=>{const e=entorno();
 test("12 claves públicas y privadas deben coincidir",()=>{const otra=createECDH("prime256v1");otra.generateKeys();assert.throws(()=>entorno({clavePublica:otra.getPublicKey().toString("base64url")}),/no coinciden/);});
 test("13 no acepta clave del aviso modificada",async()=>{const e=entorno();await assert.rejects(e.api.notificar({...aviso(),clave:"falso"}),/Clave de aviso/);assert.equal(e.llamadas.length,0);});
 test("14 ausencia de suscripciones no simula entrega",async()=>{const e=entorno();e.estado.lista=[];assert.equal((await e.api.notificar(aviso())).aceptado,false);assert.equal(e.llamadas.length,0);});
+
+test("15 rechaza Topic añadido por la biblioteca antes de contactar Apple",async()=>{
+ const e=entorno();const original=e.opts.webpush.generateRequestDetails;
+ const api=crearEmisorWebPush({...e.opts,webpush:{generateRequestDetails(...args){const r=original(...args);r.headers.ToPiC="prueba";return r;}}});
+ assert.equal((await api.notificar(aviso())).aceptado,false);assert.equal(e.llamadas.length,0);
+});
+test("16 todos los tipos de aviso se preparan sin Topic",async()=>{
+ const e=entorno();
+ for(const tipo of ["entrada","inicio_comida","fin_comida","salida","normales","extras"])await e.api.notificar(aviso(tipo,tipo==="extras"?"2026-11-26":"2026-11-27"));
+ assert.equal(e.llamadas.length,6);
+ for(const g of e.generadas){assert.equal(Object.hasOwn(g.o,"topic"),false);assert.equal(g.o.contentEncoding,"aes128gcm");}
+});
