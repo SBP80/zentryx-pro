@@ -68,3 +68,7 @@ jobs:
           PGPASSWORD: zx_prueba_local
       - run: npm install --no-save --no-package-lock --ignore-scripts pg@8.16.3
       - run: node tests/informes/fichaje_offline_postgres.mjs
+      - run: createdb -h 127.0.0.1 -U zx_prueba zx_documentos_fixture
+        env:
+          PGPASSWORD: zx_prueba_local
+      - run: node tests/informes/documentos_usuario_postgres.mjs
