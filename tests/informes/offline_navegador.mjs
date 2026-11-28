@@ -2,7 +2,9 @@
 import assert from "node:assert/strict";
 import {createServer} from "node:http";
 import {readFile} from "node:fs/promises";
-import {chromium} from "playwright";
+import {chromium,webkit} from "playwright";
+const motor=process.env.ZX_NAVEGADOR||"chromium";
+assert.ok(["chromium","webkit"].includes(motor));
 const raiz=new URL("../../",import.meta.url);
 const cdn="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2";
 const html=await Promise.all(["app.html","index.html"].map(p=>readFile(new URL(p,raiz),"utf8")));
@@ -23,7 +25,8 @@ const server=createServer(async(req,res)=>{
 });
 await new Promise(r=>server.listen(0,"127.0.0.1",r));
 const origin="http://127.0.0.1:"+server.address().port;
-const browser=await chromium.launch();
+const browser=await ({chromium,webkit}[motor]).launch();
+console.log("Motor de prueba:",motor);
 try{
  const ctx=await browser.newContext({serviceWorkers:"allow",viewport:{width:390,height:844},isMobile:true,hasTouch:true});
  let offline=false;
