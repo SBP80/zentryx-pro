@@ -45,3 +45,19 @@ test("redondea segundos por tramo igual que Fichaje V3168",()=>{
  g.jornada.entrada=g.eventos[0].created_at;
  const r=resumenJornadaLocal(g);assert.equal(r.segundos_trabajados,2);assert.equal(r.segundos_descanso,1);assert.equal(r.minutos_extra,0);
 });
+
+test("microsegundos de PostgreSQL no suman un segundo inexistente",()=>{
+ const g=grupo(0);g.eventos=[evento("entrada",2,"07:00:00.000999"),evento("salida",3,"07:00:01.000000")];
+ g.jornada.entrada="2026-11-28T08:00:00.000999+01:00";
+ assert.equal(resumenJornadaLocal(g).segundos_trabajados,0);
+});
+test("la entrada debe coincidir incluso por debajo del milisegundo",()=>{
+ const g=grupo(0);g.eventos=[evento("entrada",2,"07:00:00.000999"),evento("salida",3,"07:00:01")];
+ g.jornada.entrada="2026-11-28T07:00:00.000998Z";
+ assert.throws(()=>resumenJornadaLocal(g),{codigo:"ZX_CONFLICTO_JORNADA"});
+});
+test("un movimiento anterior en el mismo milisegundo no produce un cálculo válido",()=>{
+ const g=grupo(0);g.eventos=[evento("entrada",2,"07:00:00.000999"),evento("salida",3,"07:00:00.000000")];
+ g.jornada.entrada=g.eventos[0].created_at;
+ assert.throws(()=>resumenJornadaLocal(g),{codigo:"ZX_RELOJ_INVALIDO"});
+});
