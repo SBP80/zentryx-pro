@@ -5,6 +5,7 @@ import {readFile} from "node:fs/promises";
 import pg from "pg";
 import {crearIdentidadFichaje,crearLecturasIdentidad} from "../../server/informes/identidad.mjs";
 import {crearAutorizacionFichaje} from "../../server/fichaje/autorizar.mjs";
+import {crearLecturaCierreFichaje} from "../../server/fichaje/lectura_cierre.mjs";
 const estado=JSON.parse(await readFile(process.env.ZX_LOCAL_STATUS,"utf8"));
 const API=estado.API_URL||estado.api?.url,DB=estado.DB_URL||estado.db?.url;
 const anon=estado.ANON_KEY||estado.PUBLISHABLE_KEY||estado.api?.anon_key||estado.api?.publishable_key;
@@ -40,6 +41,8 @@ try{
  await propietario.connect();await lector.connect();
  assert.equal((await propietario.query("select current_database() as db")).rows[0].db,"postgres");
  await propietario.query(await readFile(new URL("./fichaje_auth_fixture.sql",import.meta.url),"utf8"));
+ // Reutilizar el candidato existente únicamente en Supabase desechable de CI.
+ await propietario.query(await readFile(new URL("../../sql/pendientes/SQL_FICHAJE_ID_OPERACION_V1.sql",import.meta.url),"utf8"));
  const altaPublica=await pedir("/auth/v1/signup",{method:"POST",body:{email:"alta-no-permitida@example.invalid",password}});assert.equal(altaPublica.ok,false,"Alta pública debe permanecer desactivada");
  await lector.query("set role zx_fichaje_prueba");
  const alcance=await lector.query("select current_user as rol,has_schema_privilege(current_user,'auth','USAGE') as auth,has_column_privilege(current_user,'auth.sessions','id','SELECT') as sesiones");
@@ -68,6 +71,38 @@ try{
  assert.equal(await autenticar(portador(ts)),null);
  assert.equal(await autenticar(JSON.stringify({usuario_id:u1,empresa_id:empresa})),null);
  console.log("OK: Auth real, identidad vinculada, permiso explícito y separación por empresa.");
+ // Primera lectura de datos reales de PostgreSQL con Auth auténtico y datos ficticios.
+ const leerCierre=crearLecturaCierreFichaje({pool:lector,autenticar});
+ await propietario.query("alter table public.jornadas alter column id restart with 9007199254740993");
+ await propietario.query("alter table public.fichajes alter column id restart with 9007199254740993");
+ const jornadas=(await propietario.query("insert into public.jornadas(usuario_id,estado,fecha,entrada,segundos_objetivo) values ($1,'abierta','2026-11-28','2026-11-28T07:00:00.123456Z',25200),($2,'abierta','2026-11-28','2026-11-28T07:00:00Z',25200) returning id::text as id",[u1,u3])).rows;
+ const ja=jornadas[0].id,jc=jornadas[1].id;
+ const movimientos=(await propietario.query("insert into public.fichajes(usuario_id,jornada_id,tipo,created_at,operacion_id) values ($1,$2::bigint,'entrada','2026-11-28T07:00:00.123456Z',null),($1,$2::bigint,'inicio_descanso','2026-11-28T09:00:00Z',$5::uuid),($3,$4::bigint,'entrada','2026-11-28T07:00:00Z',null) returning id::text as id",[u1,ja,u3,jc,"00000000-0000-4000-8000-000000000099"])).rows;
+ await propietario.query("insert into public.horas_extra_pro(usuario_id,jornada_id) values($1,$2)",[u1,ja]);
+ await propietario.query("insert into public.agenda_eventos(usuario_id,origen_id,origen) values($1,$2,'fichaje_extra'),($1,$2,'otro_origen')",[u1,ja]);
+ const lectura=await leerCierre(portador(ta),ja);
+ assert.equal(lectura.completo,true);assert.equal(lectura.usuario_id,u1);assert.equal(lectura.empresa_id,empresa);
+ assert.equal(lectura.jornada.id,"9007199254740993");assert.equal(lectura.jornada.operacion_id,null);
+ assert.equal(lectura.fichajes.length,2);assert.equal(lectura.fichajes[0].id,movimientos[0].id);
+ assert.equal(lectura.fichajes[0].jornada_id,ja);assert.equal(lectura.fichajes[0].operacion_id,null);
+ assert.ok(lectura.fichajes[0].created_at.includes(".123456"));
+ assert.equal(lectura.fichajes[1].operacion_id,"00000000-0000-4000-8000-000000000099");
+ assert.equal(lectura.horasExtra.length,1);assert.equal(lectura.agenda.length,1);assert.equal(lectura.agenda[0].origen,"fichaje_extra");
+ assert.deepEqual(await leerCierre(portador(ta),ja),lectura);
+ assert.equal((await leerCierre(portador(tc),jc)).jornada.id,jc);
+ for(const [jwt,id] of [[ta,jc],[tb,ja],[tc,ja],[ts,ja]])await assert.rejects(leerCierre(portador(jwt),id),{codigo:"ZX_ACCESO_DENEGADO"});
+ await assert.rejects(leerCierre(portador(ta),9007199254740993),{codigo:"ZX_ID_INVALIDO"});
+ await assert.rejects(leerCierre(JSON.stringify({usuario_id:u1,empresa_id:empresa}),ja),{codigo:"ZX_ACCESO_DENEGADO"});
+ const ajeno=(await propietario.query("insert into public.fichajes(usuario_id,jornada_id,tipo,created_at) values($1,$2::bigint,'salida',now()) returning id::text as id",[u3,ja])).rows[0].id;
+ await assert.rejects(leerCierre(portador(ta),ja),{codigo:"ZX_HISTORIAL_CONFLICTO"});
+ await propietario.query("delete from public.fichajes where id=$1::bigint",[ajeno]);
+ const duplicada=(await propietario.query("insert into public.agenda_eventos(usuario_id,origen_id,origen) values($1,$2,'fichaje_extra') returning id",[u1,ja])).rows[0].id;
+ await assert.rejects(leerCierre(portador(ta),ja),{codigo:"ZX_HISTORIAL_CONFLICTO"});
+ await propietario.query("delete from public.agenda_eventos where id=$1::uuid",[duplicada]);
+ await assert.rejects(lector.query("update public.jornadas set estado='cerrada' where id=$1::bigint",[ja]),{code:"42501"});
+ assert.deepEqual(await leerCierre(portador(ta),ja),lectura);
+ console.log("OK: lectura real de cierre, identidad y empresa comprobadas, bigint y microsegundos exactos, vínculos ajenos y duplicados rechazados, rol sin escritura.");
+
  // Alterar user_metadata no concede el permiso reservado al administrador.
  bien(await pedir("/auth/v1/user",{method:"PUT",jwt:ts,body:{data:metadata(u1,empresa)}}),"edición metadata local");
  assert.equal(await autenticar(portador(await entrar("fichaje-sin@example.invalid"))),null);
@@ -93,6 +128,7 @@ try{
  assert.equal(claims.iss,issuer);bien(await pedir("/auth/v1/logout?scope=global",{method:"POST",jwt:tc}),"revocar sesión local");
  assert.equal(await lecturas.sesionVigente({id:claims.session_id,propietario:claims.sub}),false);
  assert.equal(await autenticar(portador(tc)),null);
+ await assert.rejects(leerCierre(portador(tc),jc),{codigo:"ZX_ACCESO_DENEGADO"});
  console.log("OK: autorización administrativa retirada y sesión real revocada.");
  // El rol lector no puede editar datos ni disponer de claves de Auth.
  await assert.rejects(lector.query("update public.usuarios set activo=false"),{code:"42501"});

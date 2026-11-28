@@ -3,10 +3,10 @@
 BEGIN;
 CREATE TABLE public.usuarios(id uuid PRIMARY KEY,empresa_id text NOT NULL,activo boolean NOT NULL,estado text NOT NULL,rol text NOT NULL,permisos jsonb);
 CREATE TABLE public.config_empresa(empresa_id text PRIMARY KEY,modulos jsonb NOT NULL);
-CREATE TABLE public.jornadas(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,usuario_id text NOT NULL,estado text NOT NULL);
-CREATE TABLE public.fichajes(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,usuario_id text NOT NULL,jornada_id bigint NOT NULL,tipo text NOT NULL);
+CREATE TABLE public.jornadas(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,usuario_id text NOT NULL,estado text NOT NULL,fecha date,entrada timestamptz,segundos_objetivo integer);
+CREATE TABLE public.fichajes(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,usuario_id text NOT NULL,jornada_id bigint NOT NULL,tipo text NOT NULL,created_at timestamptz);
 CREATE TABLE public.horas_extra_pro(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),usuario_id text NOT NULL,jornada_id text NOT NULL);
-CREATE TABLE public.agenda_eventos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),usuario_id text,origen_id text);
+CREATE TABLE public.agenda_eventos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),usuario_id text,origen_id text,origen text);
 ALTER TABLE public.usuarios ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.config_empresa ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.jornadas ENABLE ROW LEVEL SECURITY;
@@ -19,6 +19,12 @@ GRANT SELECT(id,empresa_id,activo,estado,rol,permisos) ON public.usuarios TO zx_
 GRANT SELECT(empresa_id,modulos) ON public.config_empresa TO zx_fichaje_prueba;
 CREATE POLICY zx_lectura_usuarios_prueba ON public.usuarios FOR SELECT TO zx_fichaje_prueba USING (true);
 CREATE POLICY zx_lectura_config_prueba ON public.config_empresa FOR SELECT TO zx_fichaje_prueba USING (true);
+-- Solo rol NOLOGIN de servidor local; nunca permisos del navegador.
+GRANT SELECT ON public.jornadas,public.fichajes,public.horas_extra_pro,public.agenda_eventos TO zx_fichaje_prueba;
+CREATE POLICY zx_lectura_jornadas_prueba ON public.jornadas FOR SELECT TO zx_fichaje_prueba USING (true);
+CREATE POLICY zx_lectura_fichajes_prueba ON public.fichajes FOR SELECT TO zx_fichaje_prueba USING (true);
+CREATE POLICY zx_lectura_extra_prueba ON public.horas_extra_pro FOR SELECT TO zx_fichaje_prueba USING (true);
+CREATE POLICY zx_lectura_agenda_prueba ON public.agenda_eventos FOR SELECT TO zx_fichaje_prueba USING (true);
 INSERT INTO public.config_empresa VALUES ('empresa-ficticia','{"fichaje":true}'),('otra-ficticia','{"fichaje":true}');
 INSERT INTO public.usuarios VALUES
  ('00000000-0000-4000-8000-000000000001','empresa-ficticia',true,'Activo','Usuario','{"modulos":{"fichaje":true}}'),
