@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - BACKEND MANAGER
+// V3132 - Vincular respuestas de lectura y escritura a la sesión original.
 // V3131 - Enviar operaciones antiguas solo desde una sesión local válida de su propietario.
 // V3130 - CONFIRMACION CONJUNTA DE CONTINUACION TRAS VERIFICAR CIERRE
 // V3129 - PROTEGER CONTINUACIONES DE JORNADAS REMOTAS EN LA MISMA COLA
@@ -13,7 +14,7 @@
 (function(){
 "use strict";
 
-const ZX_BACKEND_VERSION="3131";
+const ZX_BACKEND_VERSION="3132";
 const RUNTIME_KEY="__zentryx_backend_runtime";
 const MAX_SYNCED_QUEUE_ITEMS=100;
 const MAX_QUEUE_ATTEMPTS=8;
@@ -461,8 +462,23 @@ function applyCacheWrite(table,action,data,field,value){
   }
 }
 
+function errorIdentidadPeticion(){
+  const e=new Error("La sesión de la petición no está disponible o ha cambiado.");
+  e.codigo="ZX_QUEUE_IDENTITY";
+  return e;
+}
+function denegacionRemota(e){
+  const estado=Number(e?.status??e?.statusCode);
+  return [401,403].includes(estado)||["42501","PGRST301","PGRST302","PGRST303"].includes(String(e?.code??""));
+}
+function lecturaSinIdentidad(){
+  return {data:[],error:errorIdentidadPeticion(),offline:!isOnline(),source:"none"};
+}
+
 async function get(table,options){
   options=options || {};
+  const identidad=identidadSync();
+  if(!identidad)return lecturaSinIdentidad();
   const client=getSupabase();
 
   if(!isOnline() || !client){
@@ -517,7 +533,8 @@ async function get(table,options){
 
     const r=await withTimeout(query,timeoutMs("read"),"backend_get_"+table);
 
-    if(r && r.error) throw r.error;
+    if(!mismaSesion(identidad))return lecturaSinIdentidad();
+    if(r && r.error) throw Object.assign(new Error(r.error.message||"Error de lectura"),r.error,{status:r.status??r.error.status});
 
     const data=Array.isArray(r.data) ? r.data : (r.data ? [r.data] : []);
 
@@ -537,7 +554,8 @@ async function get(table,options){
     };
 
   }catch(e){
-    if(isNetworkError(e)){
+    if(!mismaSesion(identidad))return lecturaSinIdentidad();
+    if(!denegacionRemota(e)&&isNetworkError(e)){
       return {
         data:cacheGet(table),
         error:null,
@@ -549,10 +567,10 @@ async function get(table,options){
     }
 
     return {
-      data:cacheGet(table),
+      data:[],
       error:e,
       offline:false,
-      source:"cache"
+      source:"none"
     };
   }
 }
@@ -576,25 +594,29 @@ async function remove(table,options){
 }
 
 // Primero la cola persistente. La caché visual nunca confirma una operación por sí sola.
-function persistPending(table,action,data,field,value,reason,networkError){
+function persistPending(table,action,data,field,value,reason,networkError,identidad){
+  if(!identidad)return {data:null,error:errorIdentidadPeticion(),offline:!isOnline(),queued:false};
   try{
-    queueAdd({table,action,data,field,value,reason,...(networkError?{error:networkError.message||String(networkError)}:{})});
+    queueAdd({table,action,data,field,value,reason,user_id:identidad.id,empresa_id:identidad.empresa,user:identidad.usuario,...(networkError?{error:networkError.message||String(networkError)}:{})});
   }catch(error){
     return {data:null,error,offline:true,queued:false};
   }
+  if(!mismaSesion(identidad))return {data:null,error:errorIdentidadPeticion(),offline:true,queued:true};
   applyCacheWrite(table,action,data,field,value);
   return {data,error:null,offline:true,queued:true,...(networkError?{degraded:true,message:"Guardado pendiente por conexión"}:{})};
 }
 
 async function write(action,table,data,options){
   options=options || {};
+  const identidad=identidadSync();
+  if(!identidad)return {data:null,error:errorIdentidadPeticion(),offline:!isOnline(),queued:false};
 
   const field=options.field || options.campo || "id";
   const value=options.value ?? options.valor ?? (data && data[field]) ?? "";
   const client=getSupabase();
 
   if(!isOnline() || !client){
-    return persistPending(table,action,data,field,value,"offline");
+    return persistPending(table,action,data,field,value,"offline",null,identidad);
   }
 
   try{
@@ -618,7 +640,8 @@ async function write(action,table,data,options){
 
     const r=await withTimeout(query,timeoutMs("write"),"backend_write_"+table+"_"+action);
 
-    if(r && r.error) throw r.error;
+    if(r && r.error) throw Object.assign(new Error(r.error.message||"Error de escritura"),r.error,{status:r.status??r.error.status});
+    if(!mismaSesion(identidad))return {data:null,error:errorIdentidadPeticion(),offline:false,queued:false,resultado_remoto_no_mostrado:true};
 
     applyCacheWrite(table,action,data,field,value);
 
@@ -630,9 +653,10 @@ async function write(action,table,data,options){
     };
 
   }catch(e){
-    if(isNetworkError(e)){
-      return persistPending(table,action,data,field,value,"network_error",e);
+    if(!denegacionRemota(e)&&isNetworkError(e)){
+      return persistPending(table,action,data,field,value,"network_error",e,identidad);
     }
+    if(!mismaSesion(identidad))return {data:null,error:errorIdentidadPeticion(),offline:false,queued:false};
 
     return {
       data:null,
@@ -651,7 +675,7 @@ function identidadSync(){
        typeof window.ZENTRYX_readSession!=="function")return null;
     const s=window.ZENTRYX_readSession();
     if(!s||!text(s.id).trim()||!text(s.empresa_id).trim()||!text(s.session_id).trim())return null;
-    return {id:text(s.id),empresa:text(s.empresa_id),sesion:text(s.session_id)};
+    return {id:text(s.id),empresa:text(s.empresa_id),sesion:text(s.session_id),usuario:text(s.usuario||s.nombre||s.id)};
   }catch(e){return null;}
 }
 function mismoDueño(item,i){

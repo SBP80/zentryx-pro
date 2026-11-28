@@ -1,12 +1,13 @@
 // ===============================
 // ZENTRYX PRO - SESSION
+// V3158 - No renovar sesiones incompletas ni ampliar la caducidad; comprobar identidad antes de reanudar.
 // V3157 - REANUDACIÓN SEGURA EN IPHONE/PWA: EL TIEMPO EN SEGUNDO PLANO NO CUENTA COMO INACTIVIDAD; CAPTURA DE ACTIVIDAD EN FASE CAPTURE; DIAGNÓSTICO DE CIERRES AUTOMÁTICOS
 // V3156 - CIERRE DE SESIÓN PERSISTENTE HASTA NUEVO LOGIN
 // ===============================
 (function(){
 "use strict";
 
-const ZX_VERSION="3157";
+const ZX_VERSION="3158";
 const ZX_APP_VERSION=String(window.ZX_VERSION || window.ZX_APP_VERSION || "3634");
 
 const SESSION_KEY="zentryx_session";
@@ -153,11 +154,17 @@ function normalizeSession(session){
   if(!session.usuario || !String(session.usuario).trim()) return null;
 
   const current=now();
-  const created=parseTime(session.created_at) || parseTime(session.inicio) || current;
-  const last=parseTime(session.last_activity) || parseTime(session.actividad) || created;
+  const created=parseTime(session.created_at) ?? parseTime(session.inicio);
+  const last=parseTime(session.last_activity) ?? parseTime(session.actividad) ?? created;
+  if(!Number.isFinite(created)||created<=0||created>current||
+     !Number.isFinite(last)||last<created||last>current||
+     typeof session.session_id!=="string"||!session.session_id.trim()) return null;
   const absoluteExpiry=created+MAX_SESSION_MS;
   const suppliedExpiry=parseTime(session.expires_at);
-  const expires=suppliedExpiry ? Math.min(suppliedExpiry,absoluteExpiry) : absoluteExpiry;
+  if(session.expires_at!=null && (!Number.isFinite(suppliedExpiry)||suppliedExpiry<=created)) return null;
+  const expires=suppliedExpiry===null ? absoluteExpiry : Math.min(suppliedExpiry,absoluteExpiry);
+  const background=parseTime(session.background_since);
+  if(session.background_since!=null && (!Number.isFinite(background)||background<created||background>current)) return null;
 
   return {
     id:String(session.id),
@@ -171,8 +178,8 @@ function normalizeSession(session){
     expires_at:expires,
     inicio:session.inicio || new Date(created).toISOString(),
     actividad:new Date(last).toISOString(),
-    background_since:parseTime(session.background_since),
-    session_id:session.session_id || createRandomId("zx_"),
+    background_since:background,
+    session_id:session.session_id,
     dispositivo_id:session.dispositivo_id || getDeviceId()
   };
 }
@@ -229,35 +236,34 @@ function absoluteSessionValid(session,current){
 
 function markBackgroundStart(){
   if(!isAppPage()) return false;
-  const session=readSession();
-  if(!session) return false;
+  const status=sessionStatus();
+  if(!status.valid) return false;
+  const session=status.session;
   const current=now();
-  if(!absoluteSessionValid(session,current)) return false;
 
   // El instante de ocultación cuenta como actividad real. A partir de aquí
   // el tiempo suspendido por iOS no debe consumirse como "inactividad".
   session.last_activity=current;
   session.actividad=new Date(current).toISOString();
   session.background_since=current;
-  session.expires_at=session.created_at+MAX_SESSION_MS;
+  // Conservar expires_at, incluido un límite anterior al máximo absoluto.
   const saved=saveSession(session);
   if(saved) lastActivityWrite=current;
   return saved;
 }
 
 function resumeFromBackground(){
-  const session=readSession();
-  if(!session) return false;
-
+  const status=sessionStatus();
+  if(!status.valid) return false;
+  const session=status.session;
   const current=now();
-  if(!absoluteSessionValid(session,current)) return false;
 
   const hiddenSince=parseTime(session.background_since);
   if(hiddenSince){
     session.last_activity=current;
     session.actividad=new Date(current).toISOString();
     session.background_since=null;
-    session.expires_at=session.created_at+MAX_SESSION_MS;
+    // Conservar expires_at, incluido un límite anterior al máximo absoluto.
     const saved=saveSession(session);
     if(saved) lastActivityWrite=current;
     return saved;
@@ -280,7 +286,8 @@ function sessionStatus(){
   }
 
   const storedUser=readRaw(USER_KEY);
-  if(storedUser && storedUser.id!==undefined && String(storedUser.id)!==String(session.id)){
+  if(storedUser && ((storedUser.id!==undefined && String(storedUser.id)!==String(session.id)) ||
+    (storedUser.empresa_id!==undefined && String(storedUser.empresa_id)!==String(session.empresa_id)))){
     return {valid:false,reason:"user_mismatch",session:session};
   }
 
@@ -316,7 +323,7 @@ function updateActivity(force){
   session.actividad=new Date(current).toISOString();
   session.background_since=null;
   // La actividad nunca extiende el límite absoluto de 12 horas.
-  session.expires_at=session.created_at+MAX_SESSION_MS;
+  // Conservar expires_at, incluido un límite anterior al máximo absoluto.
 
   const saved=saveSession(session);
   if(saved) lastActivityWrite=current;

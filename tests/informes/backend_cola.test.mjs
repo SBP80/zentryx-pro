@@ -106,3 +106,27 @@ test("20 una operación modificada durante la respuesta no se confirma",async()=
  const lista=JSON.parse(e.almacen.get(Q));lista[0].data.id="distinto";e.almacen.set(Q,JSON.stringify(lista));remote.respuestas[0]({error:null});
  const r=await p;assert.equal(r.storage_error,true);assert.equal(r.synced,0);assert.deepEqual(JSON.parse(e.almacen.get(Q)),lista);
 });
+
+test("21 respuestas tardías de escritura se conservan para el dueño inicial, no para el nuevo",async()=>{
+ const remote=remoto(),e=entorno({online:true,remote});const p=e.b.insert("fichajes",{...dato,id:"operacion-a"});
+ e.estado.usuario="u2";e.estado.empresa="otra";e.estado.sesion="s2";remote.respuestas[0]({error:Error("network failed")});
+ const r=await p;assert.equal(r.error?.codigo,"ZX_QUEUE_IDENTITY");assert.equal(r.queued,true);assert.equal(r.data,null);
+ const n=e.b.queue.getStrict()[0];assert.equal(n.user_id,"u1");assert.equal(n.empresa_id,"empresa-prueba");assert.equal(e.almacen.has(C),false);
+});
+test("22 una respuesta correcta de escritura tras cambiar sesión no entrega datos ni altera caché",async()=>{
+ const remote=remoto(),e=entorno({online:true,remote});const p=e.b.insert("fichajes",dato);
+ e.estado.sesion="s2";remote.respuestas[0]({data:[dato],error:null});const r=await p;
+ assert.equal(r.error?.codigo,"ZX_QUEUE_IDENTITY");assert.equal(r.resultado_remoto_no_mostrado,true);assert.equal(r.data,null);assert.equal(e.almacen.has(C),false);assert.equal(e.b.queue.pending().length,0);
+});
+test("23 una sesión inválida no consulta ni genera registros nuevos",async()=>{
+ const remote=remoto(),e=entorno({online:true,remote});e.estado.valida=false;
+ assert.equal((await e.b.get("fichajes")).error?.codigo,"ZX_QUEUE_IDENTITY");
+ assert.equal((await e.b.insert("fichajes",dato)).error?.codigo,"ZX_QUEUE_IDENTITY");assert.equal(remote.llamadas.length,0);assert.equal(e.b.queue.pending().length,0);
+});
+test("24 denegación remota con mensaje failed nunca se interpreta como fallo de red",async()=>{
+ const error={message:"authorization failed",code:"42501"};
+ const remote={from(){return {select(){return Promise.resolve({error,status:403});},insert(){return Promise.resolve({error,status:403});}}}};
+ const e=entorno({online:true,remote,almacen:new Map([[C,JSON.stringify([dato])]])});
+ const r=await e.b.get("fichajes");assert.equal(r.error.code,"42501");assert.equal(r.data.length,0);
+ const w=await e.b.insert("fichajes",dato);assert.equal(w.error.code,"42501");assert.equal(w.queued,false);assert.equal(e.b.queue.pending().length,0);
+});
