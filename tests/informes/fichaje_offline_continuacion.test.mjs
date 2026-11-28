@@ -63,3 +63,29 @@ test("jornada cerrada desde otro dispositivo o nuevo movimiento genera conflicto
  const otra=JSON.parse(JSON.stringify(base));otra.fichajes.push({...otra.fichajes[1],id:"9007199254740996",tipo:"fin_descanso"});
  assert.throws(()=>verificarBaseAntesDeEnvio({base,identidad,lectura:otra}),{codigo:"ZX_CONFLICTO_REMOTO"});
 });
+
+test("continuación: entrada remota distinta en un microsegundo no es verificable",()=>{
+ const b=caso();b.jornada.entrada=hora("07:00:00.000123");b.fichajes[0].created_at=hora("07:00:00.000124");
+ assert.throws(()=>preparar(b,accion("fin_descanso",1,"09:15:00")),{codigo:"ZX_BASE_NO_VERIFICADA"});
+});
+test("continuación: lectura y caducidad se comprueban con microsegundos exactos",()=>{
+ const b=caso();b.comprobado_en=hora("09:10:00.000123");b.valido_hasta=hora("10:00:00.000123");
+ for(const h of ["09:10:00.000122","10:00:00.000123"])assert.throws(()=>preparar(b,accion("fin_descanso",1,h)),{codigo:"ZX_BASE_CADUCADA"});
+ for(const h of ["09:10:00.000123","10:00:00.000122"])assert.equal(preparar(b,accion("fin_descanso",1,h)).estado,"dentro");
+});
+test("continuación: retroceso dentro del mismo milisegundo se rechaza",()=>{
+ const b=caso(),a=preparar(b,accion("fin_descanso",1,"09:15:00.000999")).evento;
+ assert.throws(()=>preparar(b,accion("inicio_comida",2,"09:15:00.000001"),[a]),{codigo:"ZX_RELOJ_INVALIDO"});
+ const r=preparar(b,accion("inicio_comida",2,"09:15:00.001000"),[a]);
+ assert.equal(reconstruirContinuacionRemota({base:b,identidad,pendientes:[a,r.evento]}).ultimo,Date.parse(r.evento.created_at));
+});
+test("continuación: fechas inexistentes y fechas sin zona se rechazan",()=>{
+ const b=caso();b.jornada.fecha="2026-02-30";
+ assert.throws(()=>preparar(b,accion("fin_descanso",1,"09:15:00")),{codigo:"ZX_FECHA_INVALIDA"});
+ const c=caso();c.fichajes[1].created_at="2026-11-28T09:00:00";
+ assert.throws(()=>preparar(c,accion("fin_descanso",1,"09:15:00")),{codigo:"ZX_FECHA_INVALIDA"});
+});
+test("continuación: un evento remoto posterior a la lectura por un microsegundo no se acepta",()=>{
+ const b=caso();b.comprobado_en=hora("09:10:00.000123");b.fichajes[1].created_at=hora("09:10:00.000124");
+ assert.throws(()=>preparar(b,accion("fin_descanso",1,"09:15:00")),{codigo:"ZX_HISTORIAL_INVALIDO"});
+});

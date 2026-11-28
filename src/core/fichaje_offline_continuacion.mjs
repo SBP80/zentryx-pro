@@ -1,9 +1,10 @@
+// V1002 - Aplicar el mismo validador temporal exacto de las jornadas nuevas.
 // V1001 - Continuación de una jornada previamente iniciada en servidor.
 // Validación pura: no crea una entrada, no escribe la cola ni accede a Supabase.
 // El proveedor debe entregar una lectura completa, autorizada y canónica.
 // Las marcas locales de verificación no constituyen autorización del servidor.
-import {siguiente} from "./fichaje_offline_estado.mjs";
-export const ZX_VERSION="1001";
+import {siguiente,instanteFichaje} from "./fichaje_offline_estado.mjs";
+export const ZX_VERSION="1002";
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function fallo(codigo,mensaje){const e=new Error(mensaje);e.codigo=codigo;return e;}
 function exigir(ok,codigo,msg){if(!ok)throw fallo(codigo,msg);}
@@ -15,10 +16,7 @@ function identificador(v){
  return s;
 }
 function operacion(v){exigir(typeof v==="string"&&UUID.test(v),"ZX_OPERACION_INVALIDA","Operación local no válida");return v.toLowerCase();}
-function tiempo(v){
- const t=typeof v==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(v)?Date.parse(v):NaN;
- exigir(Number.isFinite(t),"ZX_FECHA_INVALIDA","Fecha no válida");return t;
-}
+function tiempo(v){return instanteFichaje(v).micro;}
 function identidad(i){exigir(texto(i?.usuario_id)&&texto(i?.empresa_id),"ZX_SESION_INVALIDA","Identidad no válida");return {usuario_id:i.usuario_id,empresa_id:i.empresa_id};}
 function canon(v){
  if(Array.isArray(v))return v.map(canon);
@@ -39,13 +37,14 @@ function leerBase(base,ident){
  exigir(base?.usuario_id===i.usuario_id&&base.empresa_id===i.empresa_id&&base.completo===true&&base.moduloActivo===true&&base.permisoFichaje===true,"ZX_BASE_NO_VERIFICADA","Historial remoto no verificado");
  const j=base.jornada;
  exigir(j&&j.usuario_id===i.usuario_id&&j.estado==="abierta"&&/^\d{4}-\d{2}-\d{2}$/.test(j.fecha)&&Number.isSafeInteger(j.segundos_objetivo)&&j.segundos_objetivo>=0,"ZX_BASE_NO_VERIFICADA","Jornada remota no verificable");
+ tiempo(j.fecha+"T00:00:00Z");
  const jid=identificador(j.id),inicio=tiempo(j.entrada),comprobado=tiempo(base.comprobado_en),hasta=tiempo(base.valido_hasta);
  exigir(inicio<=comprobado&&hasta>comprobado&&Array.isArray(base.fichajes)&&base.fichajes.length>0,"ZX_BASE_NO_VERIFICADA","Historial remoto incompleto");
  const filas=base.fichajes.map(f=>fila(f,jid,i.usuario_id));
- const ids=new Set(),ops=new Set();let estado="fuera",anterior=-Infinity;
+ const ids=new Set(),ops=new Set();let estado="fuera",anterior=null;
  for(const f of filas){
   const t=tiempo(f.created_at);
-  exigir(!ids.has(f.id)&&(!f.operacion_id||!ops.has(f.operacion_id))&&t>=anterior&&t<=comprobado,"ZX_HISTORIAL_INVALIDO","Historial remoto incoherente");
+  exigir(!ids.has(f.id)&&(!f.operacion_id||!ops.has(f.operacion_id))&&(anterior===null||t>=anterior)&&t<=comprobado,"ZX_HISTORIAL_INVALIDO","Historial remoto incoherente");
   exigir(estado!=="fuera"||ids.size===0,"ZX_HISTORIAL_INVALIDO","Jornada remota cerrada");
   estado=siguiente(estado,f.tipo);ids.add(f.id);if(f.operacion_id)ops.add(f.operacion_id);anterior=t;
  }
@@ -68,7 +67,7 @@ function leerPendientes(b,pendientes){
 }
 export function reconstruirContinuacionRemota({base,identidad:i,pendientes=[]}){
  const b=leerBase(base,i),p=leerPendientes(b,pendientes);
- return {jornada:b.j,estado:p.estado,cerrada:p.estado==="fuera",confirmados:b.filas.length,pendientes:p.nuevos.length,ultimo:p.ultimo};
+ return {jornada:b.j,estado:p.estado,cerrada:p.estado==="fuera",confirmados:b.filas.length,pendientes:p.nuevos.length,ultimo:instanteFichaje((p.nuevos.at(-1)||b.filas.at(-1)).created_at).ms};
 }
 export function prepararContinuacionRemota({base,identidad:i,pendientes=[],accion}){
  const b=leerBase(base,i),p=leerPendientes(b,pendientes);

@@ -1,8 +1,9 @@
+// V1004 - Compartir validador de instantes sin cambiar la validación V1003.
 // V1003 - Validar calendario y comparar instantes con precisión de microsegundos.
 // V1002 - Compartir transiciones con jornadas iniciadas en servidor.
 // V1001 - Validación pura de movimientos locales. No guarda ni envía registros.
 // Conserva las transiciones de ejecutarMotorJornada y opcionesPermitidas (Fichaje V3168).
-export const ZX_VERSION="1003";
+export const ZX_VERSION="1004";
 const transiciones=Object.freeze({
  fuera:Object.freeze({entrada:"dentro"}),
  dentro:Object.freeze({inicio_descanso:"descanso",inicio_comida:"comida",salida:"fuera"}),
@@ -24,6 +25,7 @@ function hora(x){
  if(!Number.isSafeInteger(t))throw error("ZX_FECHA_INVALIDA","Fecha no válida");
  return {ms:t,micro:BigInt(t)*1000n+BigInt((p[7]||"").padEnd(6,"0").slice(3))};
 }
+export {hora as instanteFichaje};
 function usuario(x){if(typeof x!=="string"||!x.trim())throw error("ZX_USUARIO_INVALIDO","Usuario no válido");return x;}
 export function siguiente(estado,tipo){
  if(!Object.hasOwn(transiciones,estado)||!Object.hasOwn(transiciones[estado],tipo))throw error("ZX_TRANSICION_INVALIDA","Movimiento no permitido en el estado actual");
