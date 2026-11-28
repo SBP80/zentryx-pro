@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - BACKEND MANAGER
+// V3126 - RESERVA LOCAL DE FICHAJES EN COLA EXISTENTE SIN ENVIO LEGACY
 // V3125 - CONSERVAR ALTAS SIMULTÁNEAS Y CONFIRMAR RESULTADOS DE SINCRONIZACIÓN POR OPERACIÓN
 // V3124 - CONFIRMACIÓN DE ESCRITURA LOCAL ANTES DE INFORMAR OPERACIÓN PENDIENTE
 // V3123 - BACKEND MANAGER RESTAURADO + COLA DIAGNOSTICADA Y REINTENTOS
@@ -7,7 +8,7 @@
 (function(){
 "use strict";
 
-const ZX_BACKEND_VERSION="3125";
+const ZX_BACKEND_VERSION="3126";
 const RUNTIME_KEY="__zentryx_backend_runtime";
 const MAX_SYNCED_QUEUE_ITEMS=100;
 const MAX_QUEUE_ATTEMPTS=8;
@@ -614,6 +615,8 @@ async function syncInternal(){
 
   for(const item of list){
     if(!item || item.status!=="pending") continue;
+    // El motor antiguo no puede enviar ni marcar como error estos registros compuestos.
+    if(item.action==="fichaje_local_v1") continue;
     // Guardar solamente el resultado de esta operación, sobre la cola más reciente.
     // Una operación nueva añadida mientras se esperaba la respuesta no se sobrescribe.
     const saveItem=()=>{
@@ -743,6 +746,7 @@ const Backend={
   },
   queue:{
     get:queueGet,
+    getStrict:queueReadStrict,
     pending:queuePending,
     add:queueAdd,
     diagnostics:queueDiagnostics,

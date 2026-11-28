@@ -68,3 +68,10 @@ test("13 fallo de red mantiene registro y operaciones nuevas",async()=>{
 test("14 cola ilegible no se borra al intentar sincronizar",async()=>{
  const remote=remoto(),e=entorno({online:true,remote,almacen:new Map([[Q,"{mal"]])});const r=await e.b.sync();assert.equal(r.ok,false);assert.equal(r.storage_error,true);assert.equal(e.almacen.get(Q),"{mal");assert.equal(remote.llamadas.length,0);
 });
+
+test("15 el sincronizador antiguo conserva los fichajes locales compuestos sin enviarlos",async()=>{
+ const remote=remoto(),e=entorno({online:true,remote});
+ const item=e.b.queue.add({table:"fichajes",action:"fichaje_local_v1",data:{id:"local-ficticio"}});
+ const r=await e.b.sync();assert.equal(r.ok,false);assert.equal(r.pending,1);assert.equal(r.synced,0);
+ assert.equal(remote.llamadas.length,0);assert.equal(e.b.queue.getStrict()[0].id,item.id);assert.equal(e.b.queue.pending()[0].attempts,0);
+});

@@ -41,7 +41,7 @@ try{
  const esperado=["app.html","index.html",...rutas].map(p=>new URL(p,origin+"/").href).sort();
  const leer=()=>page.evaluate(async()=>{
   const reg=await navigator.serviceWorker.getRegistration();
-  const nombre="zx-shell:"+location.origin+"/:3683";
+  const nombre="zx-shell:"+location.origin+"/:3684";
   const nombres=await caches.keys();
   const c=nombres.includes(nombre)?await caches.open(nombre):null;
   return {activo:reg?.active?.state||null,script:reg?.active?.scriptURL||null,instalando:reg?.installing?.state||null,esperando:reg?.waiting?.state||null,nombres,guardados:c?(await c.keys()).map(x=>x.url).sort():[]};
@@ -72,21 +72,21 @@ try{
  if(motor==="chromium")await ctx.setOffline(true);
  await new Promise(r=>server.close(r));
  assert.equal(server.listening,false);
- await assert.rejects(fetch(origin+"/index.html?v=3683&t=42"));
+ await assert.rejects(fetch(origin+"/index.html?v=3684&t=42"));
  console.log("Servidor detenido y acceso directo imposible; modo de red:",motor==="chromium"?"offline emulado adicional":"servidor detenido; CDN permitido para aislar la navegación local");
  const local=await ctx.newPage();
- const respuesta=await local.goto(origin+"/index.html?v=3683&t=42",{waitUntil:"load",timeout:30000});
+ const respuesta=await local.goto(origin+"/index.html?v=3684&t=42",{waitUntil:"load",timeout:30000});
  assert.equal(respuesta.status(),200);
  // WebKit no siempre informa el origen del recurso mediante esta API de Playwright.
  console.log("Respuesta desde receptor según Playwright:",respuesta.fromServiceWorker());
  if(motor==="chromium")assert.equal(respuesta.fromServiceWorker(),true);
  assert.equal(await local.evaluate(()=>navigator.serviceWorker.controller?.scriptURL),origin+"/sw-avisos.js");
- assert.equal(await local.evaluate(()=>String(window.ZX_VERSION)),"3683");
+ assert.equal(await local.evaluate(()=>String(window.ZX_VERSION)),"3684");
  assert.equal(await local.evaluate(()=>typeof window.supabase?.createClient),"function");
  assert.equal(await local.evaluate(()=>window.ZENTRYX_sessionValid()),false);
- assert.match(await local.locator("body").innerText(),/V3683/);
+ assert.match(await local.locator("body").innerText(),/V3684/);
  console.log("OK: apertura desde una página nueva con servidor detenido.");
- await local.goto(origin+"/app.html?v=3683&t=43",{waitUntil:"load",timeout:30000}).catch(e=>{if(!/interrupted|ERR_ABORTED/.test(String(e)))throw e;});
+ await local.goto(origin+"/app.html?v=3684&t=43",{waitUntil:"load",timeout:30000}).catch(e=>{if(!/interrupted|ERR_ABORTED/.test(String(e)))throw e;});
  await local.waitForURL(/index\.html/, {timeout:30000});
  assert.equal(await local.evaluate(()=>window.ZENTRYX_sessionValid()),false);
  console.log("OK: acceso a app sin sesión redirige al acceso normal incluso sin Internet.");
