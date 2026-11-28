@@ -1,4 +1,4 @@
-// ZENTRYX PRO - Service worker de avisos y arranque local V3.
+// ZENTRYX PRO - Service worker de avisos y arranque local V4.
 // Solo conserva archivos estáticos de esta versión. No guarda sesiones ni datos de trabajo.
 // Los mensajes de pantalla bloqueada no incluyen nombres, horarios ni importes.
 "use strict";
@@ -48,8 +48,8 @@ self.addEventListener("notificationclick",event=>{
  })());
 });
 
-// Arranque sin conexión V3680. Se conserva el mismo registro y las suscripciones Push.
-const version="3680";
+// Arranque sin conexión V3681. Se conserva el mismo registro y las suscripciones Push.
+const version="3681";
 const prefijo="zx-shell:"+base.href+":";
 const cacheNombre=prefijo+version;
 const paginas=["index.html","app.html"].map(p=>new URL(p,base).href);
@@ -104,7 +104,9 @@ self.addEventListener("install",event=>{
   const c=await caches.open(cacheNombre);
   try{
    for(const url of todos){
-    const r=await fetch(url,{cache:"reload",credentials:"omit",mode:"cors"});
+    // El servidor de archivos puede exigir su cookie de acceso. Nunca se envía al CDN.
+    const credenciales=new URL(url).origin===base.origin?"same-origin":"omit";
+    const r=await fetch(url,{cache:"reload",credentials:credenciales,mode:"cors",redirect:"error"});
     if(!valida(r,url))throw Error("Recurso estático no disponible");
     if(paginas.includes(url)&&!(await r.clone().text()).includes('ZX_VERSION="'+version+'"'))throw Error("Versión HTML distinta");
     await c.put(url,r);

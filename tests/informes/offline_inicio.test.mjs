@@ -8,10 +8,10 @@ const init=readFileSync(new URL("src/core/offline_inicio.js",root),"utf8");
 const html=["app.html","index.html"].map(p=>readFileSync(new URL(p,root),"utf8"));
 const paths=[...new Set(html.flatMap(h=>[...h.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g),...h.matchAll(/<link\b[^>]*rel="manifest"[^>]*href="([^"]+)"/g)].map(m=>m[1])))];
 const assets=paths.map(p=>new URL(p,scope).href);
-const name="zx-shell:"+scope+":3680";
+const name="zx-shell:"+scope+":3681";
 function entorno(){
  const handlers={},stores=new Map(),calls=[];
- const st={offline:false,fallo:null,version:"3680"};
+ const st={offline:false,fallo:null,version:"3681"};
  const cache={async open(n){if(!stores.has(n))stores.set(n,new Map());const m=stores.get(n);return {async put(k,r){m.set(k,r);},async match(k){return m.get(k)?.clone();}};},async keys(){return [...stores.keys()];},async delete(n){return stores.delete(n);}};
  const self={registration:{scope},addEventListener(k,f){handlers[k]=f;}};
  async function fetch(req,opts){
@@ -30,7 +30,8 @@ test("01 todos los recursos de ambos HTML existen y se guardan con su query exac
  const e=entorno();await e.ciclo("install");
  assert.deepEqual([...e.stores.get(name).keys()].sort(),[scope+"app.html",scope+"index.html",...assets].sort());
  for(const p of paths.filter(p=>!p.startsWith("https:")))assert.equal(existsSync(new URL(p.split("?")[0],root)),true,p);
- assert.ok(e.calls.every(c=>c.opts.credentials==="omit"));
+ assert.ok(e.calls.every(c=>c.opts.credentials===(new URL(c.url).origin===new URL(scope).origin?"same-origin":"omit")));
+ assert.ok(e.calls.every(c=>c.opts.redirect==="error"));
 });
 test("02 instalación incompleta o HTML de otra versión no activa caché parcial",async()=>{
  const e=entorno();e.stores.set("otra-app",new Map());e.st.fallo=assets[0];await assert.rejects(e.ciclo("install"));assert.equal(e.stores.has(name),false);assert.equal(e.stores.has("otra-app"),true);
@@ -38,7 +39,7 @@ test("02 instalación incompleta o HTML de otra versión no activa caché parcia
 });
 test("03 arranque sin red, incluidos parámetros de sesión y scripts exactos",async()=>{
  const e=entorno();await e.ciclo("install");e.st.offline=true;
- for(const p of ["","index.html?expired=1&v=3680&t=42","app.html?v=3680&t=42"])assert.equal(await (await e.pedir(scope+p,"navigate")).text(),'ZX_VERSION="3680"');
+ for(const p of ["","index.html?expired=1&v=3681&t=42","app.html?v=3681&t=42"])assert.equal(await (await e.pedir(scope+p,"navigate")).text(),'ZX_VERSION="3681"');
  for(const url of assets)assert.equal(await (await e.pedir(url)).text(),"recurso");
 });
 test("04 API, escrituras, documentos, autorizaciones y peticiones dinámicas quedan fuera",async()=>{
