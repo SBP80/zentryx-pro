@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - LAYOUT
+// V3163 - ACCESO VOLUNTARIO A FICHAJE DESDE UN AVISO
 // V3162 - ANCHO RESPONSIVE UNIFICADO EN PC/TABLET
 // V3161 - PERSISTENCIA DEL MÓDULO ACTUAL AL REABRIR PWA / NAVEGACIÓN DIRECTA
 // V3159 - CIERRE DE SESIÓN FIABLE Y CAMBIO DE USUARIO
@@ -7,7 +8,7 @@
 (function(){
 "use strict";
 
-const ZX_VERSION="3162";
+const ZX_VERSION="3163";
 
 let ZX_RELOJ_TIMER=null;
 let ZX_AGENDA_TIMER=null;
@@ -3991,6 +3992,9 @@ window.ZENTRYX_UI_LAYOUT={
     }
     instalarRutas();
     topbar();
+    if(typeof window.ZX_instalarNavegacionAvisos==="function"){
+      window.ZX_instalarNavegacionAvisos({puede:puedeVerModulo,moduloActual:leerModuloActual,abrir:id=>ZXRouter.open(id,{restore:false,source:"aviso"}),registrarLimpieza});
+    }
     reloj();
     nav();
     escuchar(window,"zentryx:moduleschange",function(){
