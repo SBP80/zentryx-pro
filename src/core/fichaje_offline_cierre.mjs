@@ -1,3 +1,4 @@
+// V1005 - Comprobar Agenda persistida antes de recuperar un cierre ya realizado.
 // V1004 - Compartir preparación y comprobación de cierre con continuaciones.
 // V1003 - Verificar también los datos históricos de vehículo y kilometraje.
 // V1002 - Campos reales de Agenda y estado pendiente de Horas extra; zona horaria explícita.
@@ -8,7 +9,7 @@
 import {consultarJornadasLocales} from "./fichaje_offline_cola.mjs";
 import {enviarFichajesLocales} from "./fichaje_offline_envio.mjs";
 import {resumenJornadaLocal,planHorasExtraLocal} from "./fichaje_offline_resumen.mjs";
-export const ZX_VERSION="1004";
+export const ZX_VERSION="1005";
 const activos=new WeakSet();
 function fallo(codigo,mensaje){const e=new Error(mensaje);e.codigo=codigo;return e;}
 function exigir(ok,msg){if(!ok)throw fallo("ZX_CIERRE_NO_CONFIRMADO",msg);}
@@ -110,6 +111,12 @@ export async function sincronizarCierreLocal(backend,{transporte,obtenerIdentida
   const plan=planHorasExtraLocal(g,antes.horasExtra[0]||null);
   if(plan.accion==="crear")Object.assign(plan.datos,{usuario_id:s.usuario_id,usuario:g.jornada.usuario||"",nombre:g.jornada.nombre||"",jornada_id:r.jornada_id,fecha:g.jornada.fecha,estado:"pendiente"});
   const agenda=res.minutos_extra>0&&!antes.agenda.length?agendaReal(g,res,r,fechas):null;
+  // Tras una respuesta perdida no aceptar una Agenda alterada solo porque
+  // coincide con la lectura inmediatamente anterior. Conservar la cola.
+  if(antes.jornada.estado==="cerrada"&&res.minutos_extra>0){
+   const esperado=agendaReal(g,res,r,fechas),actual=antes.agenda[0];
+   exigir(actual&&Object.entries(esperado).every(([k,v])=>dato(actual[k],v)),"Agenda recuperada distinta del cierre esperado");
+  }
   // El servidor debe comprobar el estado esperado dentro de la transacción.
   // Una respuesta perdida se recupera mediante un nuevo envío y lecturas verificadas.
   await transporte.aplicarCierre({identidad:{...s},jornada_id:r.jornada_id,operacion_id:r.operacion_id,esperado:antes,resumen:res,horasExtra:plan,agenda});

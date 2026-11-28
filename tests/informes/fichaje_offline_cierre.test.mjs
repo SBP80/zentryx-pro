@@ -123,3 +123,14 @@ test("si servidor modifica kilometraje conserva movimientos pendientes",async()=
  const aplicar=e.transporte.aplicarCierre;e.transporte.aplicarCierre=async p=>{await aplicar(p);e.jornadas.get(J).km_salida=131;};
  await assert.rejects(e.cerrar(),{codigo:"ZX_CIERRE_NO_CONFIRMADO"});assert.equal(e.b.queue.pending().length,2);
 });
+
+test("recuperación de cierre local rechaza Agenda alterada y no vuelve a escribir",async()=>{
+ const e=entorno();e.completa();e.estado.perder=true;
+ await assert.rejects(e.cerrar(),/respuesta perdida/);
+ assert.equal(e.jornadas.get(J).estado,"cerrada");assert.equal(e.agenda.length,1);
+ const antes=e.almacen.get(Q);e.estado.perder=false;e.estado.online=true;e.agenda[0].hora_inicio="07:00:00";
+ let escrituras=0;const aplicar=e.transporte.aplicarCierre;
+ e.transporte.aplicarCierre=async p=>{escrituras++;return aplicar(p);};
+ await assert.rejects(e.cerrar(),{codigo:"ZX_CIERRE_NO_CONFIRMADO",message:"Agenda recuperada distinta del cierre esperado"});
+ assert.equal(escrituras,0);assert.equal(e.almacen.get(Q),antes);assert.equal(e.b.queue.pending().length,6);
+});
