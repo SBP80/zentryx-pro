@@ -1,20 +1,19 @@
-// Zentryx PRO - Entrada de servidor para dispositivos V5.
-// Claves preparadas en Vault. Comprobación de conexión real, sin altas ni envíos.
-// Para autorizar un piloto habrá que revisar y publicar una versión posterior.
+// Zentryx PRO - Entrada de servidor para dispositivos V6.
+// Registro piloto en un origen de pruebas exacto. Sin envíos programados.
 import postgres from "npm:postgres@3.4.7";
 import {crearIdentidadInformes,crearLecturasIdentidad} from "./identidad.mjs";
 import {crearServicioDispositivos,crearAlmacenDispositivos} from "./dispositivos.mjs";
 import {crearApiDispositivos} from "./api_dispositivos.mjs";
 import {crearAlmacenClaves} from "./claves_vapid.mjs";
 
-const version="5";
-const registroHabilitado=false;
+const version="6";
+const registroHabilitado=true; // Solo para el origen piloto y la cuenta autorizada.
 const nombre="zx-avisos-dispositivos";
 const proyecto="https://idtaamivqbiuxtjywuux.supabase.co";
 const raiz="/functions/v1/"+nombre;
 const rutaPermitida=new RegExp("^"+raiz+"/(configuracion|registrar|revocar|estado)$");
 const origenConfigurado=Deno.env.get("ZX_AVISOS_ORIGEN")||"https://sbp80.github.io";
-const piloto=Deno.env.get("ZX_AVISOS_PILOTO_AUTH_ID")||"";
+const origenPiloto="https://zentryx-registro-semanal-pruebas-ek9g6529w-zx-proyectos-pruebas.vercel.app";
 function origenValido(v:string){
  try{return new URL(v).origin===v&&new URL(v).protocol==="https:";}catch(_){return false;}
 }
@@ -66,7 +65,7 @@ Deno.serve(async(req:Request)=>{
  const accion=normal.match(rutaPermitida)?.[1];
  if(!accion||new URL(req.url).search)return json(404,{ok:false});
  const origin=req.headers.get("origin");
- const origen=origenValido(origenConfigurado)&&origin===origenConfigurado?origenConfigurado:undefined;
+ const origen=origin&&[origenConfigurado,origenPiloto].includes(origin)&&origenValido(origin)?origin:undefined;
  if(origin&&!origen)return json(403,{ok:false});
  if(req.method==="OPTIONS"){
   if(!origen)return json(403,{ok:false});
@@ -85,13 +84,13 @@ Deno.serve(async(req:Request)=>{
   const listo=await comprobar();
   let clavesListas=false;
   try{clavesListas=(await claves?.estado())?.lista===true;}catch(_){}
-  return json(listo?200:503,{ok:listo,version,registro_habilitado:false,claves_listas:clavesListas},origen);
+  return json(listo?200:503,{ok:listo,version,registro_habilitado:origen===origenPiloto&&registroHabilitado,claves_listas:clavesListas},origen);
  }
- // Bloqueo deliberado en V1. No se toca Auth ni se escribe en la base.
- if(!registroHabilitado)return json(503,{ok:false,mensaje:"Registro de dispositivos pendiente de autorización."},origen);
+ // El origen habitual y las peticiones sin origen no pueden registrar dispositivos todavía.
+ if(!registroHabilitado||origen!==origenPiloto)return json(503,{ok:false,mensaje:"Registro de dispositivos pendiente de autorización."},origen);
  // Código de conexión preparado para un piloto posterior. No permite identidad de
  // entrada ni URL de base de datos enviada por el navegador.
- if(!origen||!piloto||!claves||!db)return json(503,{ok:false},origen);
+ if(!origen||!claves||!db)return json(503,{ok:false},origen);
  try{
   const key=clavesPublicas()[0];
   if(!key)return json(503,{ok:false},origen);
@@ -105,7 +104,10 @@ Deno.serve(async(req:Request)=>{
   });
   const autenticar=async(cred:string)=>{
    const p=await verificar(cred);
-   return p?.propietario===piloto?p:null;
+   if(!p)return null;
+   // Permiso piloto asignado únicamente por administración, nunca por el cliente.
+   const r=await pool.query("select exists(select 1 from auth.users a join public.usuarios u on a.raw_app_meta_data->>'zentryx_usuario_id'=u.id::text and a.raw_app_meta_data->>'zentryx_empresa_id'=u.empresa_id where a.id=$1::uuid and u.id=$2::uuid and u.empresa_id=$3 and a.raw_app_meta_data->'zentryx_avisos_piloto'='true'::jsonb and a.raw_app_meta_data->'zentryx_informes_habilitado'='true'::jsonb and a.deleted_at is null and a.email_confirmed_at is not null and u.activo and lower(u.estado)='activo' and lower(u.rol)='administrador') and (select count(*) from auth.users where raw_app_meta_data->'zentryx_avisos_piloto'='true'::jsonb)=1 as permitido",[p.propietario,p.usuario_id,p.empresa_id]);
+   return r.rows?.[0]?.permitido===true?p:null;
   };
   const par=await claves.estado();
   if(!par.lista)return json(503,{ok:false},origen);
