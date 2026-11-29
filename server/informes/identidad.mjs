@@ -1,4 +1,5 @@
-// Zentryx PRO - Identidad de servidor V3: lectura privada de sesiones para Cloud.
+// Zentryx PRO - Identidad de servidor V4: verificación específica de Vehículos.
+// V3: lectura privada de sesiones para Cloud.
 // V2: verificación común para informes y fichaje.
 // V1 conservada como comportamiento por defecto de informes. Candidato no desplegado.
 // Exclusivamente servidor. No confía en la sesión local de Zentryx ni en user_metadata.
@@ -65,6 +66,15 @@ export function crearIdentidadInformes(opciones){
 export function crearIdentidadFichaje(opciones){
   if(typeof opciones?.autorizarFichaje!=="function")throw Error("Autorización de fichaje sin configurar.");
   return crearIdentidad(opciones,"zentryx_fichaje_offline_habilitado",opciones.autorizarFichaje);
+}
+// V4: Identidad de Vehículos. No activa cuentas ni concede la marca de acceso.
+// Conserva el verificador común de Auth y exige autorización específica actual.
+export function crearIdentidadVehiculos(opciones){
+  if(typeof opciones?.autorizarVehiculos!=="function")throw Error("Autorización de vehículos sin configurar.");
+  const autenticar=crearIdentidad(opciones,"zentryx_vehiculos_habilitado",opciones.autorizarVehiculos);
+  return async function verificarVehiculos(credencial){
+    try{return await autenticar(credencial);}catch(_){return null;}
+  };
 }
 // Conexión exclusivamente de servidor y con acceso de lectura limitado.
 // El rol de archivo no recibe automáticamente acceso a auth.sessions.
