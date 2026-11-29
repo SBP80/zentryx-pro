@@ -1,0 +1,49 @@
+name: Fichaje - Importacion local aislada
+on:
+  push:
+    branches: [pruebas-transferencia-atomica-v1001]
+    paths:
+      - 'src/core/fichaje_importacion_local.mjs'
+      - 'src/core/fichaje_offline_estado.mjs'
+      - 'server/fichaje/*importacion_local.mjs'
+      - 'tests/informes/fichaje_*importacion_local*'
+      - 'tests/informes/fichaje_revision_servidor.test.mjs'
+      - '.github/workflows/test-fichaje-importacion-local.yml'
+permissions:
+  contents: read
+jobs:
+  importacion:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: zx-fixture-local-solamente
+          POSTGRES_DB: zx_importacion_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d zx_importacion_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Node - codigo real
+        run: |
+          node --version
+          node --test tests/informes/fichaje_importacion_local.test.mjs tests/informes/fichaje_plan_importacion_local.test.mjs tests/informes/fichaje_lectura_importacion_local.test.mjs tests/informes/fichaje_revision_servidor.test.mjs
+      - name: PostgreSQL desechable
+        env:
+          PGPASSWORD: zx-fixture-local-solamente
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Siempre dentro del servicio local; sin variables ni claves de Supabase.
+          sql(){ psql -X -h 127.0.0.1 -p 5432 -U postgres -d zx_importacion_ci -v ON_ERROR_STOP=1 -Atq "$@"; }
+          test "$(sql -c 'select current_database()')" = zx_importacion_ci
+          test "$(sql -f tests/informes/fichaje_lectura_importacion_local_v1001.sql)" = '13|t'
+          test "$(sql -f tests/informes/fichaje_lectura_importacion_local_rol_v1001.sql)" = '21|t'
