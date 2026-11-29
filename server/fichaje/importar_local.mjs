@@ -1,3 +1,4 @@
+// V1003 - Permitir lectura limitada a empresa_id y modulos en config_empresa.
 // V1002 - Guardar todas las jornadas del día en una única transacción.
 // V1001 - Candidato de importación atómica de UN día de ZX Fichaje local.
 // Exclusivamente servidor. No ruta HTTP, no permisos, no instalación.
@@ -8,7 +9,7 @@ import {planImportacionLocal} from "./plan_importacion_local.mjs";
 import {prepararEscrituraDiaLocal} from "./preparar_escritura_local.mjs";
 import {crearLecturaImportacionLocal} from "./leer_importacion_local.mjs";
 import {instanteFichaje} from "../../src/core/fichaje_offline_estado.mjs";
-export const ZX_VERSION="1002";
+export const ZX_VERSION="1003";
 const UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const texto=v=>typeof v==="string"&&v.length>0&&v.length<=200&&v.trim()===v;
 const objeto=v=>v&&typeof v==="object"&&!Array.isArray(v);
@@ -36,7 +37,10 @@ select current_user::text as rol,
  not exists(select 1 from (values ('anon'),('authenticated')) b(rol)
  where has_table_privilege(b.rol,t.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
  or has_any_column_privilege(b.rol,t.oid,'SELECT,INSERT,UPDATE,REFERENCES'))
- and has_table_privilege(current_user,t.oid,'SELECT')
+ and case when relname='config_empresa' then
+ has_column_privilege(current_user,t.oid,'empresa_id','SELECT')
+ and has_column_privilege(current_user,t.oid,'modulos','SELECT')
+ else has_table_privilege(current_user,t.oid,'SELECT') end
  and not has_table_privilege(current_user,t.oid,'UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
  and not has_any_column_privilege(current_user,t.oid,'UPDATE,REFERENCES')
  and case when relname in ('jornadas','fichajes','horas_extra_pro','agenda_eventos')
