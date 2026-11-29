@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {prepararEscrituraLocal} from "../../server/fichaje/preparar_escritura_local.mjs";
+import {prepararEscrituraLocal,prepararEscrituraDiaLocal} from "../../server/fichaje/preparar_escritura_local.mjs";
 const u=n=>"10000000-0000-4000-8000-"+String(n).padStart(12,"0");
 const identidad={verificado:true,usuario_id:u(1),empresa_id:"empresa-ficticia"};
 const trabajador={id:u(1),empresa_id:"empresa-ficticia",usuario:"prueba",nombre:"Prueba"};
@@ -21,3 +21,17 @@ test("no admite día ya registrado",()=>assert.throws(()=>prepararEscrituraLocal
 test("sin horas extra no crea agenda ni liquidación",()=>{const fin=fecha+"T15:00:00.000Z";const d={...dia,trabajoSeg:28800,minutosExtra:0,importeCentimos:0,jornadas:[{...j,salida:fin,trabajoSeg:28800,extraSeg:0,minutosExtra:0,importeCentimos:0,fichajes:[f(3,"entrada",entrada),f(4,"salida",fin)]}]};const r=prepararEscrituraLocal({...base,dia:d});assert.equal(r.extra,null);assert.equal(r.agenda,null);});
 test("hora futura rechazada",()=>assert.throws(()=>prepararEscrituraLocal({...base,ahora:fecha+"T12:00:00.000Z"})));
 test("resultado inmutable",()=>assert.ok(Object.isFrozen(prepararEscrituraLocal(base).fichajes[0])));
+
+const tramo=(n,a,b,trabajo,objetivo,extra,precio=1500)=>({operacion_id:u(n),entrada:fecha+"T"+a+".000Z",salida:fecha+"T"+b+".000Z",trabajoSeg:trabajo,descansoSeg:0,comidaSeg:0,objetivoSeg:objetivo,extraSeg:extra,minutosExtra:Math.floor(extra/60),importeCentimos:Math.round(Math.floor(extra/60)*precio/60),precioCentimos:precio,fichajes:[{operacion_id:u(n+1),jornada_operacion_id:u(n),tipo:"entrada",created_at:fecha+"T"+a+".000Z"},{operacion_id:u(n+2),jornada_operacion_id:u(n),tipo:"salida",created_at:fecha+"T"+b+".000Z"}]});
+const jornadaA=tramo(10,"07:00:00","11:00:00",14400,28800,0);
+const jornadaB=tramo(20,"12:00:00","16:00:00",14400,14400,0);
+const jornadaC=tramo(30,"17:00:00","19:00:00",7200,0,7200);
+const multi={...dia,trabajoSeg:36000,minutosExtra:120,importeCentimos:3000,jornadas:[jornadaA,jornadaB,jornadaC]};
+test("tres jornadas completan objetivo diario y dos horas extra",()=>{const r=prepararEscrituraDiaLocal({...base,dia:multi});assert.equal(r.length,3);assert.equal(r[0].jornada.segundos_objetivo,28800);assert.equal(r[1].jornada.segundos_objetivo,14400);assert.equal(r[2].jornada.segundos_objetivo,0);assert.equal(r[2].jornada.minutos_objetivo,0);assert.equal(r[2].extra.importe,30);assert.equal(r[0].extra,null);assert.equal(r[1].agenda,null);assert.equal(r[2].jornada.created_at,jornadaC.entrada);});
+test("no repone el objetivo en una jornada adicional",()=>{const r=prepararEscrituraDiaLocal({...base,dia:multi});assert.equal(r[2].jornada.config_minutos_dia,480);assert.equal(r[2].jornada.config_origen,"snapshot_jornada_v1");assert.equal(r[2].jornada.config_copiada_en,ahora);});
+test("rechaza solapamiento o desorden",()=>{assert.throws(()=>prepararEscrituraDiaLocal({...base,dia:{...multi,jornadas:[jornadaB,jornadaA,jornadaC]}}));});
+test("rechaza UUID repetidos entre jornadas",()=>{const f={...jornadaB.fichajes[0],operacion_id:jornadaA.fichajes[0].operacion_id};assert.throws(()=>prepararEscrituraDiaLocal({...base,dia:{...multi,jornadas:[jornadaA,{...jornadaB,fichajes:[f,jornadaB.fichajes[1]]},jornadaC]}}));});
+test("rechaza objetivo diario reiniciado",()=>assert.throws(()=>prepararEscrituraDiaLocal({...base,dia:{...multi,jornadas:[jornadaA,jornadaB,{...jornadaC,objetivoSeg:28800}]}})));
+test("rechaza totales diarios alterados",()=>assert.throws(()=>prepararEscrituraDiaLocal({...base,dia:{...multi,importeCentimos:1}})));
+test("dos jornadas festivas al precio histórico",()=>{const a=tramo(40,"07:00:00","09:00:00",7200,0,7200,2000),b=tramo(50,"10:00:00","11:00:00",3600,0,3600,2000);const r=prepararEscrituraDiaLocal({...base,historico:{...historico,festivo:true,tipoFestivo:"local"},dia:{...dia,festivo:true,trabajoSeg:10800,minutosExtra:180,importeCentimos:6000,jornadas:[a,b]}});assert.equal(r[0].extra.importe,40);assert.equal(r[1].extra.importe,20);assert.equal(r[1].extra.tipo,"festivo");});
+test("interfaz anterior sigue devolviendo una sola fila",()=>{assert.equal(prepararEscrituraDiaLocal(base)[0].jornada.segundos_trabajados,34200);assert.equal(prepararEscrituraLocal(base).extra.importe,22.5);});
