@@ -6,8 +6,14 @@ on:
       - 'src/core/fichaje_importacion_local.mjs'
       - 'src/core/fichaje_offline_estado.mjs'
       - 'server/fichaje/*importacion_local.mjs'
+      - 'server/fichaje/importar_local.mjs'
+      - 'server/fichaje/preparar_escritura_local.mjs'
+      - 'src/core/fichaje_offline_resumen.mjs'
+      - 'src/core/fichaje_offline_cierre.mjs'
       - 'tests/informes/fichaje_*importacion_local*'
       - 'tests/informes/fichaje_revision_servidor.test.mjs'
+      - 'tests/informes/fichaje_preparar_escritura_local.test.mjs'
+      - 'tests/informes/fichaje_importar_local.test.mjs'
       - '.github/workflows/test-fichaje-importacion-local.yml'
 permissions:
   contents: read
@@ -35,7 +41,7 @@ jobs:
       - name: Node - codigo real
         run: |
           node --version
-          node --test tests/informes/fichaje_importacion_local.test.mjs tests/informes/fichaje_plan_importacion_local.test.mjs tests/informes/fichaje_lectura_importacion_local.test.mjs tests/informes/fichaje_revision_servidor.test.mjs
+          node --test tests/informes/fichaje_importacion_local.test.mjs tests/informes/fichaje_plan_importacion_local.test.mjs tests/informes/fichaje_lectura_importacion_local.test.mjs tests/informes/fichaje_revision_servidor.test.mjs tests/informes/fichaje_preparar_escritura_local.test.mjs tests/informes/fichaje_importar_local.test.mjs
       - name: PostgreSQL desechable
         env:
           PGPASSWORD: zx-fixture-local-solamente
@@ -47,3 +53,4 @@ jobs:
           test "$(sql -c 'select current_database()')" = zx_importacion_ci
           test "$(sql -f tests/informes/fichaje_lectura_importacion_local_v1001.sql)" = '13|t'
           test "$(sql -f tests/informes/fichaje_lectura_importacion_local_rol_v1001.sql)" = '21|t'
+          test "$(sql -f tests/informes/fichaje_escritura_importacion_local_v1001.sql)" = '10|t'
