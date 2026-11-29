@@ -11,6 +11,11 @@ on:
       - 'server/fichaje/importar_local.mjs'
       - 'server/fichaje/condiciones_importacion.mjs'
       - 'server/fichaje/arranque_importacion_cloud.mjs'
+      - 'server/sesion/*.mjs'
+      - 'server/informes/identidad.mjs'
+      - 'tests/informes/sesion_perfil.test.mjs'
+      - 'tests/informes/sesion_arranque_cloud.test.mjs'
+      - 'tests/informes/identidad.test.mjs'
       - 'server/fichaje/preparar_escritura_local.mjs'
       - 'src/core/fichaje_offline_resumen.mjs'
       - 'src/core/fichaje_offline_cierre.mjs'
@@ -45,7 +50,7 @@ jobs:
       - name: Node - codigo real
         run: |
           node --version
-          node --test tests/informes/fichaje_objetivo_cero.test.mjs tests/informes/fichaje_importacion_local.test.mjs tests/informes/fichaje_plan_importacion_local.test.mjs tests/informes/fichaje_lectura_importacion_local.test.mjs tests/informes/fichaje_revision_servidor.test.mjs tests/informes/fichaje_preparar_escritura_local.test.mjs tests/informes/fichaje_importar_local.test.mjs tests/informes/fichaje_condiciones_importacion_local.test.mjs tests/informes/fichaje_api_importacion_local.test.mjs tests/informes/fichaje_arranque_importacion_local.test.mjs
+          node --test tests/informes/fichaje_objetivo_cero.test.mjs tests/informes/fichaje_importacion_local.test.mjs tests/informes/fichaje_plan_importacion_local.test.mjs tests/informes/fichaje_lectura_importacion_local.test.mjs tests/informes/fichaje_revision_servidor.test.mjs tests/informes/fichaje_preparar_escritura_local.test.mjs tests/informes/fichaje_importar_local.test.mjs tests/informes/fichaje_condiciones_importacion_local.test.mjs tests/informes/fichaje_api_importacion_local.test.mjs tests/informes/fichaje_arranque_importacion_local.test.mjs tests/informes/sesion_perfil.test.mjs tests/informes/sesion_arranque_cloud.test.mjs tests/informes/identidad.test.mjs
       - name: PostgreSQL desechable
         env:
           PGPASSWORD: zx-fixture-local-solamente
