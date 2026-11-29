@@ -1,0 +1,11 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {evaluarPublicacion} from "../../src/core/auditoria_publicacion.mjs";
+const fila=(objeto,rol,opts={})=>({objeto,rol,tipo:"r",rls:true,rls_forzado:false,lectura:false,insercion:false,edicion:false,borrado:false,vista_invocador:false,politicas_directas:0,politicas_abiertas:0,...opts});
+const db=(nombres)=>({version:1,relaciones:nombres.flatMap(o=>["anon","authenticated"].map(r=>fila(o,r))),columnas:nombres.map(objeto=>({objeto,columna:"id",tipo:"uuid",no_nulo:true,identidad:"",generada:""})),funciones:[]});
+test("paridad no equivale a autorización de publicar",()=>{const r=evaluarPublicacion(db(["usuarios"]),db(["usuarios"]));assert.equal(r.aptaPublicacionAutomatica,false);assert.equal(r.bloqueos.length,0);});
+test("tabla ausente impide publicación",()=>{const r=evaluarPublicacion(db(["usuarios","clientes"]),db(["usuarios"]));assert.deepEqual(r.ausentes,["clientes"]);assert.equal(r.bloqueos[0],"ZX_ESQUEMA_PRUEBAS_NO_EQUIVALENTE");});
+test("columna distinta y columna ausente se detectan",()=>{const a=db(["usuarios"]),b=db(["usuarios"]);a.columnas.push({...a.columnas[0],columna:"empresa_id"});b.columnas[0].tipo="text";const r=evaluarPublicacion(a,b);assert.equal(r.columnasAusentes.length,1);assert.equal(r.columnasDistintas.length,1);});
+test("permisos anónimos se distinguen de RLS",()=>{const a=db(["usuarios"]);Object.assign(a.relaciones[0],{lectura:true,rls:false});const r=evaluarPublicacion(a,db(["usuarios"]));assert.equal(r.riesgos.produccion.tablasSinRls,1);assert.equal(r.riesgos.produccion.privilegiosAnon,1);});
+test("función privilegiada expuesta y ausente",()=>{const a=db(["usuarios"]);a.funciones.push({objeto:"prueba",argumentos:"",security_definer:true,anon:true,authenticated:true});const r=evaluarPublicacion(a,db(["usuarios"]));assert.equal(r.funcionesAusentes.length,1);assert.equal(r.riesgos.produccion.definerAnon,1);});
+test("no acepta un catálogo parcial o duplicado",()=>{const a=db(["usuarios"]);a.relaciones.pop();assert.throws(()=>evaluarPublicacion(a,db(["usuarios"])));const b=db(["usuarios"]);b.columnas.push(b.columnas[0]);assert.throws(()=>evaluarPublicacion(b,db(["usuarios"])));});
