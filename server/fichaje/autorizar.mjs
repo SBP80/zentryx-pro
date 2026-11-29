@@ -1,8 +1,8 @@
-// V1001 - Autorización de servidor de Fichaje. Candidato sin desplegar.
+// V1002 - Autorización de servidor de Fichaje. Candidato sin desplegar.
 // Las tablas que determinan identidad, permisos y registros deben estar cerradas
 // a acceso directo de los roles del navegador. Si falta esa protección, denegar.
 // No concede privilegios, no crea cuentas y no modifica las tablas existentes.
-export const ZX_VERSION="1001";
+export const ZX_VERSION="1002";
 const UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const texto=v=>typeof v==="string"&&v.trim()===v&&v.length>0&&v.length<=200;
 const normalizar=v=>String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().toLowerCase();
@@ -32,6 +32,8 @@ export function crearAutorizacionFichaje(pool){
   // Para el acceso nuevo se exige habilitación expresa, incluso cuando la
   // interfaz antigua mostraba Fichaje por defecto a usuarios sin permisos.
   if(["administrador","desarrollador","developer"].includes(rol))return true;
-  return rol==="usuario"&&u.permisos?.modulos?.fichaje===true;
+  // Roles del editor de Usuarios y compatibilidad con el rol histórico Usuario.
+  return ["usuario","gerente","supervisor","encargado","administrativo","comercial","tecnico","operario","oficina"].includes(rol)
+    &&u.permisos?.modulos?.fichaje===true;
  };
 }
