@@ -63,8 +63,9 @@ try{
  console.log("Diagnóstico final:",JSON.stringify(final));
  console.log("Archivos servidos por el servidor de pruebas:",JSON.stringify([...servidos]));
  assert.deepEqual(guardados,esperado);
- assert.equal(guardados.length,38);
- console.log("OK: 38 recursos reales guardados por el receptor activo.");
+ assert.equal(guardados.length,esperado.length);
+ assert.ok(guardados.includes(origin+"/src/core/vehiculos_odometro.js?v=1001"));
+ console.log("OK:",guardados.length,"recursos reales guardados por el receptor activo, incluido el odómetro común.");
  // No hay sesión de prueba ni se introducen credenciales.
  assert.equal(await page.evaluate(()=>window.ZENTRYX_sessionValid()),false);
  await page.close();
