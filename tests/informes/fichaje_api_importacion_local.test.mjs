@@ -1,0 +1,21 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {crearApiImportacionLocal,RUTA,ZX_VERSION} from "../../server/fichaje/api_importacion_local.mjs";
+const url="https://zx.test"+RUTA,fecha="2026-11-30",token="Bearer abc.def.ghi";
+const revision={accion:"revisar",datos:{copias:["{}"],desde:fecha,hasta:fecha}};
+const importacion={accion:"importar",datos:{copias:["{}"],fecha,esperado:{fecha,accion:"preparar",motivos:[],jornadas:[{}]}}};
+function req(b=revision,{destino=url,metodo="POST",headers={},raw}={}){
+ const h=new Headers({authorization:token,"content-type":"application/json",origin:"https://zx.test",...headers});
+ return new Request(destino,{method:metodo,headers:h,...(metodo==="POST"?{body:raw??JSON.stringify(b)}:{})});
+}
+function entorno(c={}){const llamadas=[];const atender=crearApiImportacionLocal({revisionActiva:true,importacionActiva:true,revisar:async(t,d)=>{llamadas.push(["revisar",t,d]);return {soloRevision:true}},importar:async(t,d)=>{llamadas.push(["importar",t,d]);return {estado:"importada"}},...c});return {atender,llamadas};}
+async function comprobar(r,s,c){assert.equal(r.status,s);assert.equal(r.headers.get("cache-control"),"no-store, private");assert.equal(r.headers.get("access-control-allow-origin"),null);const d=await r.json();if(c)assert.equal(d.codigo,c);return d;}
+test("revision valida",async()=>{const {atender,llamadas}=entorno();assert.equal(ZX_VERSION,"1001");assert.deepEqual(await comprobar(await atender(req()),200),{ok:true,datos:{soloRevision:true}});assert.deepEqual(llamadas,[["revisar",token,revision.datos]]);});
+test("importacion requiere habilitacion independiente",async()=>{const {atender,llamadas}=entorno({importacionActiva:false});await comprobar(await atender(req(importacion)),503,"ZX_IMPORTACION_DESACTIVADA");assert.equal(llamadas.length,0);await comprobar(await atender(req()),200);});
+test("importacion habilitada transmite confirmacion",async()=>{const {atender,llamadas}=entorno();await comprobar(await atender(req(importacion)),200);assert.deepEqual(llamadas,[["importar",token,importacion.datos]]);});
+test("desactivado por defecto",async()=>{await comprobar(await crearApiImportacionLocal()(req()),503,"ZX_IMPORTACION_DESACTIVADA");assert.throws(()=>crearApiImportacionLocal({importacionActiva:true}));});
+for(const [nombre,opts,status,codigo] of [["ruta",{destino:url+"?a=1"},404,"ZX_RUTA_INVALIDA"],["metodo",{metodo:"GET"},405,"ZX_METODO_INVALIDO"],["origen",{headers:{origin:"https://otro.test"}},403,"ZX_ORIGEN_INVALIDO"],["token",{headers:{authorization:"no"}},401,"ZX_SESION_INVALIDA"],["formato",{headers:{"content-type":"text/plain"}},415,"ZX_FORMATO_INVALIDO"],["compresion",{headers:{"content-encoding":"gzip"}},415,"ZX_FORMATO_INVALIDO"],["longitud grande",{headers:{"content-length":"1048577"}},413,"ZX_SOLICITUD_GRANDE"],["longitud falsa",{headers:{"content-length":"1"}},400,"ZX_SOLICITUD_INVALIDA"],["json roto",{raw:"{"},400,"ZX_SOLICITUD_INVALIDA"],["utf8 invalido",{raw:new Uint8Array([0xff])},400,"ZX_SOLICITUD_INVALIDA"],["cuerpo grande sin longitud",{raw:"x".repeat(1048577)},413,"ZX_SOLICITUD_GRANDE"]]){
+ test(nombre,async()=>{const {atender,llamadas}=entorno();await comprobar(await atender(req(revision,opts)),status,codigo);assert.equal(llamadas.length,0);});
+}
+test("no acepta campos de identidad ni tarifa",async()=>{const {atender,llamadas}=entorno();for(const b of [{...revision,datos:{...revision.datos,usuario_id:"otro"}},{...revision,datos:{...revision.datos,precio:1}},{...revision,datos:{...revision.datos,desde:"2026-02-30"}},{...importacion,datos:{...importacion.datos,esperado:{...importacion.datos.esperado,motivos:["error"]}}}])await comprobar(await atender(req(b)),400,"ZX_SOLICITUD_INVALIDA");assert.equal(llamadas.length,0);});
+test("errores conocidos y desconocidos sin datos internos",async()=>{for(const [codigo,status,publico] of [["ZX_ACCESO_DENEGADO",403,"ZX_ACCESO_DENEGADO"],["ZX_RESULTADO_INCIERTO",409,"ZX_RESULTADO_INCIERTO"],["ZX_HISTORICO_NO_VERIFICADO",409,"ZX_HISTORICO_NO_VERIFICADO"],["ZX_ARCHIVO_INVALIDO",400,"ZX_ARCHIVO_INVALIDO"],["detalle SQL privado",500,"ZX_SERVICIO_NO_DISPONIBLE"]]){const {atender}=entorno({revisar:async()=>{throw Object.assign(Error("dato privado"),{codigo})}});assert.deepEqual(await comprobar(await atender(req()),status,publico),{ok:false,codigo:publico});}});
