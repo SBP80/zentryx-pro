@@ -14,6 +14,8 @@ on:
       - 'sql/pruebas/SQL_VEHICULOS_TRANSFERENCIA_PRIVADA_V1.sql'
       - 'sql/pruebas/SQL_VEHICULOS_TRANSFERENCIA_PRIVADA_V2.sql'
       - 'tests/informes/vehiculos_*'
+      - 'tests/informes/avisos_transferencias_*'
+      - 'sql/pruebas/SQL_AVISOS_TRANSFERENCIAS_V1.sql'
 permissions:
   contents: read
 jobs:
@@ -60,6 +62,8 @@ jobs:
           sql -c 'create role anon nologin; create role authenticated nologin;'
           test "$(sql -f "$fixture")" = '13|t'
           test "$(sql -f tests/informes/vehiculos_transferencia_mandos_v1002.sql)" = '14|t'
+          test "$(sql -f tests/informes/avisos_transferencias_reserva_v1001.sql)" = '13|t'
+          test "$(sql -f tests/informes/avisos_transferencias_coordinador_v1001.sql)" = '17|t'
           # Reusar la misma función SQL, sin cambiar el código del ensayo V1001.
           awk '/^do [$][$]$/{exit} {print}' "$fixture" > "$tmp/setup.sql"
           grep -q '^create function zx_vehiculos_prueba.transferir(' "$tmp/setup.sql"
@@ -126,7 +130,7 @@ jobs:
           test "$(sql -c "select usuario_actual_id||'|'||km_actual||'|'||uso_actual_id from zx_vehiculos_prueba.vehiculos where id='$v'")" = "a|100|$a"
           echo 'OK caso 3: desconexión real antes del commit; rollback completo'
       - name: Pruebas JavaScript reales de identidad, permisos y transferencia
-        run: node --test tests/informes/identidad.test.mjs tests/informes/vehiculos_identidad.test.mjs tests/informes/vehiculos_autorizacion.test.mjs tests/informes/vehiculos_servicio_transferencia.test.mjs tests/informes/webpush_vehiculos.test.mjs
+        run: node --test tests/informes/identidad.test.mjs tests/informes/vehiculos_identidad.test.mjs tests/informes/vehiculos_autorizacion.test.mjs tests/informes/vehiculos_servicio_transferencia.test.mjs tests/informes/webpush_vehiculos.test.mjs tests/informes/vehiculos_avisos.test.mjs
       - run: npm install --no-save --no-package-lock --ignore-scripts pg@8.16.3
       - name: Servicio con PostgreSQL y rol restringido
         run: |
