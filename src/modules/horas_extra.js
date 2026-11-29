@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - HORAS EXTRA
+// V3090 - Copia local de Horas extra vinculada a empresa, usuario y modo de acceso.
 // V3089 - INTERFAZ PC/TABLET: ACTIVA EL ESTILO DESKTOP EN LA PANTALLA PRINCIPAL, RESUMEN COMPACTO Y REGISTROS EN DOS COLUMNAS. IPHONE NO CAMBIA.
 // V3088 - INTERFAZ PC/TABLET: CONTENIDO CENTRADO, CABECERA DIFERENCIADA Y REGISTROS EN DOS COLUMNAS EN ESCRITORIO. IPHONE NO CAMBIA.
 // V3087 - UN SOLO FLUJO PARA VER, COMPARTIR E IMPRIMIR PDF
@@ -8,23 +9,66 @@
 "use strict";
 
 let ZX_HX_CACHE=[];
+let ZX_HX_SCOPE=null;
+const ZX_HX_CACHE_KEY="zentryx_cache_horas_extra_pro_v2:";
 
-const ZX_HX_CACHE_KEY="zentryx_cache_horas_extra_pro";
-
-function leerCacheHoras(){
+function identidadHoras(){
   try{
-    const raw=localStorage.getItem(ZX_HX_CACHE_KEY);
-    const data=raw ? JSON.parse(raw) : [];
-    return Array.isArray(data) ? data : [];
-  }catch(e){
-    return [];
-  }
+    if(typeof window.ZENTRYX_sessionValid!=="function"||window.ZENTRYX_sessionValid()!==true||
+       typeof window.ZENTRYX_readSession!=="function"||
+       typeof window.ZENTRYX?.puede!=="function"||window.ZENTRYX.puede("ver","horas_extra")!==true)return null;
+    const s=window.ZENTRYX_readSession();
+    if(!s||![s.id,s.empresa_id,s.session_id].every(v=>v!=null&&String(v).trim()))return null;
+    const admin=String(s.rol||"").toLowerCase()==="administrador"||String(s.usuario||"").toLowerCase()==="admin";
+    return {id:String(s.id),empresa:String(s.empresa_id),sesion:String(s.session_id),admin};
+  }catch(e){return null}
 }
 
-function guardarCacheHoras(datos){
+function mismaSesionHoras(i){
+  const a=identidadHoras();
+  return !!a&&!!i&&a.id===i.id&&a.empresa===i.empresa&&a.sesion===i.sesion&&a.admin===i.admin;
+}
+
+function claveHoras(i){
+  return ZX_HX_CACHE_KEY+JSON.stringify([i.empresa,i.id,i.admin?"administrador":"propias"]);
+}
+
+function filtrarHoras(datos,i){
+  return Array.isArray(datos)?datos.filter(h=>h&&typeof h==="object"&&!Array.isArray(h)&&
+    (i.admin||String(h.usuario_id??"")===i.id)):[];
+}
+
+function limpiarMemoriaHoras(){
+  ZX_HX_CACHE=[];ZX_HX_SCOPE=null;
+  const vista=document.getElementById("zx_hx_preview");
+  if(vista){vista.remove();document.body.style.overflow="";}
+}
+
+function leerCacheHoras(i=identidadHoras()){
+  if(!mismaSesionHoras(i))return [];
   try{
-    localStorage.setItem(ZX_HX_CACHE_KEY,JSON.stringify(Array.isArray(datos) ? datos : []));
-  }catch(e){}
+    const raw=localStorage.getItem(claveHoras(i));
+    const data=raw?JSON.parse(raw):null;
+    if(data?.empresa!==i.empresa||data?.id!==i.id||data?.admin!==i.admin)return [];
+    return filtrarHoras(data.datos,i);
+  }catch(e){return []}
+}
+
+function guardarCacheHoras(datos,i=identidadHoras()){
+  if(!mismaSesionHoras(i))return false;
+  try{
+    localStorage.setItem(claveHoras(i),JSON.stringify({empresa:i.empresa,id:i.id,admin:i.admin,datos:filtrarHoras(datos,i)}));
+    return true;
+  }catch(e){return false}
+}
+
+function cacheActualHoras(){
+  const i=identidadHoras();
+  if(!i){limpiarMemoriaHoras();return [];}
+  if(!mismaSesionHoras(ZX_HX_SCOPE)){
+    limpiarMemoriaHoras();ZX_HX_SCOPE=i;ZX_HX_CACHE=leerCacheHoras(i);
+  }
+  return filtrarHoras(ZX_HX_CACHE,i);
 }
 
 function esOffline(){
@@ -38,8 +82,10 @@ function esErrorRed(e){
     /offline|sin conexión|timeout|network|fetch|failed/i.test(msg);
 }
 
-function datosOfflineHoras(){
-  ZX_HX_CACHE=leerCacheHoras();
+function datosOfflineHoras(i=identidadHoras()){
+  if(!mismaSesionHoras(i))return [];
+  if(!mismaSesionHoras(ZX_HX_SCOPE))limpiarMemoriaHoras();
+  ZX_HX_SCOPE=i;ZX_HX_CACHE=leerCacheHoras(i);
   return ZX_HX_CACHE;
 }
 
@@ -97,7 +143,7 @@ function textoTipo(tipo){
 }
 
 function registroPorId(id){
-  return (ZX_HX_CACHE||[]).find(h=>String(h.id)===String(id)) || null;
+  return cacheActualHoras().find(h=>String(h.id)===String(id)) || null;
 }
 
 function esPropietario(h){
@@ -206,12 +252,12 @@ function textoEstado(e){
   return m[e] || e || "-";
 }
 
-async function sincronizarDesdeJornadas(){
-  if(esOffline()){
+async function sincronizarDesdeJornadas(i=identidadHoras()){
+  if(!mismaSesionHoras(i)||esOffline()){
     return;
   }
 
-  const s=sesion();
+  const s={id:i.id};
 
   try{
     let q=sb()
@@ -220,11 +266,12 @@ async function sincronizarDesdeJornadas(){
       .gt("minutos_extra",0)
       .order("created_at",{ascending:false});
 
-    if(!esAdmin()){
+    if(!i.admin){
       q=q.eq("usuario_id",String(s.id));
     }
 
     const r=await q;
+    if(!mismaSesionHoras(i))return;
 
     if(r.error){
       if(esErrorRed(r.error)) return;
@@ -235,7 +282,8 @@ async function sincronizarDesdeJornadas(){
     const jornadas=r.data || [];
 
     for(const j of jornadas){
-      if(esOffline()) return;
+      if(!mismaSesionHoras(i)||esOffline()) return;
+      if(!i.admin&&String(j.usuario_id??"")!==i.id)continue;
 
       const minutos=Number(j.minutos_extra || j.horas_extra || 0);
       if(minutos<=0) continue;
@@ -248,6 +296,7 @@ async function sincronizarDesdeJornadas(){
         .eq("jornada_id",jornadaId)
         .limit(1);
 
+      if(!mismaSesionHoras(i))return;
       if(existe.error){
         if(esErrorRed(existe.error)) return;
         continue;
@@ -266,6 +315,7 @@ async function sincronizarDesdeJornadas(){
         precio=snapshot!==null ? snapshot : await precioHoraExtra(j.usuario_id,tipo);
       }
 
+      if(!mismaSesionHoras(i)||esOffline())return;
       const horasDecimal=Number((minutos/60).toFixed(4));
       const importe=Number(((minutos*precio)/60).toFixed(2));
 
@@ -322,14 +372,16 @@ async function sincronizarDesdeJornadas(){
   }
 }
 
-async function cargarHoras(){
+async function cargarHoras(i=identidadHoras()){
+  if(!mismaSesionHoras(i))return [];
   if(esOffline()){
-    return datosOfflineHoras();
+    return datosOfflineHoras(i);
   }
 
-  await sincronizarDesdeJornadas();
+  await sincronizarDesdeJornadas(i);
+  if(!mismaSesionHoras(i))return [];
 
-  const s=sesion();
+  const s={id:i.id};
 
   try{
     let q=sb()
@@ -338,33 +390,36 @@ async function cargarHoras(){
       .order("fecha",{ascending:false})
       .order("created_at",{ascending:false});
 
-    if(!esAdmin()){
+    if(!i.admin){
       q=q.eq("usuario_id",String(s.id));
     }
 
     const r=await q;
+    if(!mismaSesionHoras(i))return [];
 
     if(r.error){
       if(esErrorRed(r.error)){
-        return datosOfflineHoras();
+        return datosOfflineHoras(i);
       }
       console.warn("Horas extra: error cargando",r.error);
-      return datosOfflineHoras();
+      return datosOfflineHoras(i);
     }
 
-    ZX_HX_CACHE=r.data || [];
-    guardarCacheHoras(ZX_HX_CACHE);
+    ZX_HX_SCOPE=i;ZX_HX_CACHE=filtrarHoras(r.data,i);
+    guardarCacheHoras(ZX_HX_CACHE,i);
     return ZX_HX_CACHE;
   }catch(e){
     if(esErrorRed(e)){
-      return datosOfflineHoras();
+      return datosOfflineHoras(i);
     }
     console.warn("Horas extra: carga no completada",e);
-    return datosOfflineHoras();
+    return datosOfflineHoras(i);
   }
 }
 
 async function actualizarEstado(id,estado){
+  const i=identidadHoras();
+  if(!i){limpiarMemoriaHoras();return;}
   if(esOffline()){
     alert("Sin conexión. No se puede cambiar el estado de horas extra ahora.");
     return;
@@ -458,7 +513,7 @@ async function actualizarEstado(id,estado){
     return;
   }
 
-  ZX_horas_extra();
+  if(mismaSesionHoras(i))ZX_horas_extra();
 }
 
 function confirmarCambioHoras(id,estado,mensaje){
@@ -969,11 +1024,11 @@ window.ZX_cerrarVistaHorasExtra=function(){
 };
 
 window.ZX_compartirVistaHorasExtra=function(){
-  compartirPDFHoras(ZX_HX_CACHE||[],false);
+  compartirPDFHoras(cacheActualHoras(),false);
 };
 
 window.ZX_imprimirHorasExtra=function(){
-  const datos=ZX_HX_CACHE || [];
+  const datos=cacheActualHoras();
 
   if(!datos.length){
     alert("No hay horas extra para imprimir.");
@@ -1033,15 +1088,17 @@ window.ZX_horas_extra=async function(){
     b.classList.remove("zx_activo");
   });
 
+  const i=identidadHoras();
+  if(!i){limpiarMemoriaHoras();renderHoras([]);return;}
   if(esOffline()){
-    renderHoras(datosOfflineHoras());
+    renderHoras(datosOfflineHoras(i));
     return;
   }
 
-  renderHoras(ZX_HX_CACHE.length ? ZX_HX_CACHE : leerCacheHoras());
+  renderHoras(cacheActualHoras());
 
-  const datos=await cargarHoras();
-  renderHoras(datos);
+  const datos=await cargarHoras(i);
+  if(mismaSesionHoras(i))renderHoras(datos);
 };
 
 })();
