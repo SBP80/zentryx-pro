@@ -1,0 +1,116 @@
+name: Vehículos - transacciones concurrentes y desconexión
+on:
+  push:
+    branches: [pruebas-transferencia-atomica-v1001]
+    paths:
+      - 'tests/informes/vehiculos_transferencia_atomica_v1001.sql'
+      - '.github/workflows/test-vehiculos-concurrencia.yml'
+permissions:
+  contents: read
+jobs:
+  concurrencia:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: zx_prueba
+          POSTGRES_PASSWORD: zx_prueba_local
+          POSTGRES_DB: zx_prueba
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U zx_prueba -d zx_prueba"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: zx_prueba
+      PGDATABASE: zx_prueba
+      PGPASSWORD: zx_prueba_local
+      PGSSLMODE: disable
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: PostgreSQL local desechable y tres pruebas entre sesiones
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          # Sin URL, datos ni credenciales de Supabase Cloud.
+          sql() { psql -X -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose "$@"; }
+          test "$(sql -c 'select current_database()')" = zx_prueba
+          test "$(sql -c "select inet_server_addr()::text")" = 127.0.0.1/32
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          fixture=tests/informes/vehiculos_transferencia_atomica_v1001.sql
+          sql -c 'create role anon nologin; create role authenticated nologin;'
+          test "$(sql -f "$fixture")" = '13|t'
+          # Reusar la misma función SQL, sin cambiar el código del ensayo V1001.
+          awk '/^do [$][$]$/{exit} {print}' "$fixture" > "$tmp/setup.sql"
+          grep -q '^create function zx_vehiculos_prueba.transferir(' "$tmp/setup.sql"
+          printf '\ncommit;\n' >> "$tmp/setup.sql"
+          sql -f "$tmp/setup.sql"
+          uuid() { printf '10000000-0000-4000-8000-%012d' "$1"; }
+          for i in 1 2 3; do
+            v="$(uuid "$i")"; a="$(uuid "$((i+10))")"
+            sql -c "insert into zx_vehiculos_prueba.vehiculos(id,empresa_id,matricula,km_actual,uso_actual_id,usuario_actual_id,usuario_actual_nombre,estado_flota,en_uso) values('$v','e','0000ZZZ',100,'$a','a','A','en_uso',true); insert into zx_vehiculos_prueba.usos_vehiculos(id,empresa_id,vehiculo_id,usuario_id,usuario,nombre_usuario,km_inicio,tipo_uso) values('$a','e','$v','a','usuario-a','A',90,'laboral');"
+          done
+          # Exigir un bloqueo observado en PostgreSQL, no solo lanzar dos
+          # promesas. La primera sesión conserva la transacción abierta.
+          esperar() {
+            local consulta="$1" salida
+            for _ in $(seq 1 100); do
+              salida="$(sql -c "$consulta")"
+              if [[ -n "$salida" ]]; then printf '%s\n' "$salida"; return 0; fi
+              sleep 0.05
+            done
+            echo "No se observó el estado concurrente esperado" >&2
+            return 1
+          }
+          for i in 1 2; do
+            v="$(uuid "$i")"; a="$(uuid "$((i+10))")"; op="$(uuid "$((100+i))")"
+            app_a="zx-transferencia-a-$i"; app_b="zx-transferencia-b-$i"
+            primera="select zx_vehiculos_prueba.transferir('$op','$v','$a','e','a','b','B','usuario-b',110,'entrega')"
+            PGAPPNAME="$app_a" sql -c "begin; $primera; select pg_sleep(10); commit;" > "$tmp/a-$i" 2>&1 &
+            proceso_a=$!
+            pid_a="$(esperar "select pid from pg_stat_activity where application_name='$app_a' and datname=current_database() and wait_event='PgSleep'")"
+            if [[ "$i" = 1 ]]; then
+              segunda="$primera"
+            else
+              otra="$(uuid 202)"
+              segunda="select zx_vehiculos_prueba.transferir('$otra','$v','$a','e','a','c','C','usuario-c',120,'entrega')"
+            fi
+            PGAPPNAME="$app_b" sql -c "$segunda" > "$tmp/b-$i" 2>&1 &
+            proceso_b=$!
+            pid_b="$(esperar "select pid from pg_stat_activity where application_name='$app_b' and datname=current_database() and wait_event_type='Lock' and $pid_a=any(pg_blocking_pids(pid))")"
+            test "$pid_a" != "$pid_b"
+            wait "$proceso_a"
+            uso="$(sql -c "select uso_actual_id from zx_vehiculos_prueba.vehiculos where id='$v'")"
+            if [[ "$i" = 1 ]]; then
+              wait "$proceso_b"
+              test "$(cat "$tmp/b-$i")" = "$uso"
+            else
+              if wait "$proceso_b"; then echo 'Se aceptó una transferencia incompatible' >&2; exit 1; fi
+              grep -q '42501' "$tmp/b-$i"
+            fi
+            test "$(sql -c "select count(*) from zx_vehiculos_prueba.transferencias_vehiculos where vehiculo_id='$v'")" = 1
+            test "$(sql -c "select count(*) from zx_vehiculos_prueba.usos_vehiculos where vehiculo_id='$v' and estado in ('en_uso','pendiente_devolucion')")" = 1
+            test "$(sql -c "select usuario_actual_id||'|'||km_actual from zx_vehiculos_prueba.vehiculos where id='$v'")" = 'b|110'
+            echo "OK caso $i: bloqueo real entre dos conexiones, sin duplicados"
+          done
+          # Cerrar la conexión de prueba antes del COMMIT. Las cuatro
+          # escrituras deben desaparecer, aunque ya se ejecutó la función.
+          v="$(uuid 3)"; a="$(uuid 13)"; op="$(uuid 103)"
+          PGAPPNAME=zx-transferencia-corte sql -c "begin; select zx_vehiculos_prueba.transferir('$op','$v','$a','e','a','b','B','usuario-b',110,'entrega'); select pg_sleep(20); commit;" > "$tmp/corte" 2>&1 &
+          proceso=$!
+          pid="$(esperar "select pid from pg_stat_activity where application_name='zx-transferencia-corte' and datname=current_database() and wait_event='PgSleep'")"
+          test "$(sql -c "select pg_terminate_backend(pid) from pg_stat_activity where pid=$pid and application_name='zx-transferencia-corte' and datname=current_database()")" = t
+          if wait "$proceso"; then echo 'La conexión no se interrumpió' >&2; exit 1; fi
+          test "$(sql -c "select count(*) from zx_vehiculos_prueba.transferencias_vehiculos where vehiculo_id='$v'")" = 0
+          test "$(sql -c "select count(*) from zx_vehiculos_prueba.usos_vehiculos where vehiculo_id='$v' and estado='en_uso' and fin_at is null and id='$a'")" = 1
+          test "$(sql -c "select usuario_actual_id||'|'||km_actual||'|'||uso_actual_id from zx_vehiculos_prueba.vehiculos where id='$v'")" = "a|100|$a"
+          echo 'OK caso 3: desconexión real antes del commit; rollback completo'
