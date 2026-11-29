@@ -5,12 +5,16 @@ on:
     paths:
       - 'tests/informes/vehiculos_transferencia_atomica_v1001.sql'
       - '.github/workflows/test-vehiculos-concurrencia.yml'
+      - 'server/vehiculos/**'
+      - 'server/informes/identidad.mjs'
+      - 'sql/pruebas/SQL_VEHICULOS_TRANSFERENCIA_PRIVADA_V1.sql'
+      - 'tests/informes/vehiculos_*'
 permissions:
   contents: read
 jobs:
   concurrencia:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     services:
       postgres:
         image: postgres:17
@@ -115,3 +119,10 @@ jobs:
           test "$(sql -c "select count(*) from zx_vehiculos_prueba.usos_vehiculos where vehiculo_id='$v' and estado='en_uso' and fin_at is null and id='$a'")" = 1
           test "$(sql -c "select usuario_actual_id||'|'||km_actual||'|'||uso_actual_id from zx_vehiculos_prueba.vehiculos where id='$v'")" = "a|100|$a"
           echo 'OK caso 3: desconexión real antes del commit; rollback completo'
+      - name: Pruebas JavaScript reales de identidad, permisos y transferencia
+        run: node --test tests/informes/identidad.test.mjs tests/informes/vehiculos_identidad.test.mjs tests/informes/vehiculos_autorizacion.test.mjs tests/informes/vehiculos_servicio_transferencia.test.mjs
+      - run: npm install --no-save --no-package-lock --ignore-scripts pg@8.16.3
+      - name: Servicio con PostgreSQL y rol restringido
+        run: |
+          createdb -h 127.0.0.1 -p 5432 -U zx_prueba zx_vehiculos_fixture
+          node tests/informes/vehiculos_servicio_postgres.mjs
