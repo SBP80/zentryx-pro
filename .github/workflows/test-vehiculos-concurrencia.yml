@@ -7,6 +7,10 @@ on:
       - '.github/workflows/test-vehiculos-concurrencia.yml'
       - 'server/vehiculos/**'
       - 'server/informes/identidad.mjs'
+      - 'server/informes/webpush.mjs'
+      - 'server/informes/avisos.mjs'
+      - 'server/informes/dispositivos.mjs'
+      - 'tests/informes/webpush_vehiculos.test.mjs'
       - 'sql/pruebas/SQL_VEHICULOS_TRANSFERENCIA_PRIVADA_V1.sql'
       - 'sql/pruebas/SQL_VEHICULOS_TRANSFERENCIA_PRIVADA_V2.sql'
       - 'tests/informes/vehiculos_*'
@@ -122,7 +126,7 @@ jobs:
           test "$(sql -c "select usuario_actual_id||'|'||km_actual||'|'||uso_actual_id from zx_vehiculos_prueba.vehiculos where id='$v'")" = "a|100|$a"
           echo 'OK caso 3: desconexión real antes del commit; rollback completo'
       - name: Pruebas JavaScript reales de identidad, permisos y transferencia
-        run: node --test tests/informes/identidad.test.mjs tests/informes/vehiculos_identidad.test.mjs tests/informes/vehiculos_autorizacion.test.mjs tests/informes/vehiculos_servicio_transferencia.test.mjs
+        run: node --test tests/informes/identidad.test.mjs tests/informes/vehiculos_identidad.test.mjs tests/informes/vehiculos_autorizacion.test.mjs tests/informes/vehiculos_servicio_transferencia.test.mjs tests/informes/webpush_vehiculos.test.mjs
       - run: npm install --no-save --no-package-lock --ignore-scripts pg@8.16.3
       - name: Servicio con PostgreSQL y rol restringido
         run: |
