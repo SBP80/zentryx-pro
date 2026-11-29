@@ -56,3 +56,4 @@ jobs:
           test "$(sql -f tests/informes/fichaje_lectura_importacion_local_v1001.sql)" = '13|t'
           test "$(sql -f tests/informes/fichaje_lectura_importacion_local_rol_v1001.sql)" = '21|t'
           test "$(sql -f tests/informes/fichaje_escritura_importacion_local_v1001.sql)" = '10|t'
+          test "$(sql -f tests/informes/fichaje_escritura_importacion_local_v1002.sql)" = '19|t'
