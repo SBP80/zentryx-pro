@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - HORAS EXTRA
+// V3091 - Sincronización de horas extra: protege estado y propietario frente a cambios simultáneos.
 // V3090 - Copia local de Horas extra vinculada a empresa, usuario y modo de acceso.
 // V3089 - INTERFAZ PC/TABLET: ACTIVA EL ESTILO DESKTOP EN LA PANTALLA PRINCIPAL, RESUMEN COMPACTO Y REGISTROS EN DOS COLUMNAS. IPHONE NO CAMBIA.
 // V3088 - INTERFAZ PC/TABLET: CONTENIDO CENTRADO, CABECERA DIFERENCIADA Y REGISTROS EN DOS COLUMNAS EN ESCRITORIO. IPHONE NO CAMBIA.
@@ -286,7 +287,7 @@ async function sincronizarDesdeJornadas(i=identidadHoras()){
       if(!i.admin&&String(j.usuario_id??"")!==i.id)continue;
 
       const minutos=Number(j.minutos_extra || j.horas_extra || 0);
-      if(minutos<=0) continue;
+      if(!Number.isSafeInteger(minutos)||minutos<=0||!j.id||!String(j.usuario_id??"").trim()) continue;
 
       const jornadaId=String(j.id);
 
@@ -294,7 +295,7 @@ async function sincronizarDesdeJornadas(i=identidadHoras()){
         .from("horas_extra_pro")
         .select("*")
         .eq("jornada_id",jornadaId)
-        .limit(1);
+        .limit(2);
 
       if(!mismaSesionHoras(i))return;
       if(existe.error){
@@ -302,8 +303,14 @@ async function sincronizarDesdeJornadas(i=identidadHoras()){
         continue;
       }
 
+      if(!Array.isArray(existe.data)||existe.data.length>1)continue;
       const tipo=detectarTipoHoraExtra(j);
-      const reg=existe.data && existe.data.length ? existe.data[0] : null;
+      const reg=existe.data[0] || null;
+      // Una jornada no puede cambiar de propietario por una sincronización.
+      // Solo se permite actualizar registros en los estados conocidos no liquidados.
+      if(reg&&(!reg.id||String(reg.usuario_id??"")!==String(j.usuario_id)||
+        String(reg.jornada_id??"")!==jornadaId||
+        !["pendiente","validada_usuario","validada_admin","rechazada"].includes(reg.estado)))continue;
 
       // El precio de un registro existente es histórico. No se sustituye al abrir
       // Horas extra ni al cambiar posteriormente la tarifa del trabajador.
@@ -320,10 +327,6 @@ async function sincronizarDesdeJornadas(i=identidadHoras()){
       const importe=Number(((minutos*precio)/60).toFixed(2));
 
       if(reg){
-        if(["pagada","cobrada","cobrada_trabajador"].includes(reg.estado)){
-          continue;
-        }
-
         const upd=await sb()
           .from("horas_extra_pro")
           .update({
@@ -341,7 +344,12 @@ async function sincronizarDesdeJornadas(i=identidadHoras()){
             observacion:j.observacion_laboral || "",
             updated_at:new Date().toISOString()
           })
-          .eq("id",reg.id);
+          .eq("id",reg.id)
+          .eq("jornada_id",jornadaId)
+          .eq("usuario_id",String(j.usuario_id))
+          // PostgreSQL evalúa el estado actual al ejecutar el UPDATE.
+          // Si otro dispositivo lo ha pagado o cambiado, no se escribe.
+          .eq("estado",reg.estado);
 
         if(upd.error && esErrorRed(upd.error)) return;
         continue;
@@ -364,6 +372,9 @@ async function sincronizarDesdeJornadas(i=identidadHoras()){
           observacion:j.observacion_laboral || ""
         }]);
 
+      // El índice único instalado de jornada_id arbitra inserciones simultáneas.
+      // No usar upsert: podría sobrescribir un registro ya validado o pagado.
+      if(ins.error?.code==="23505")continue;
       if(ins.error && esErrorRed(ins.error)) return;
     }
   }catch(e){
