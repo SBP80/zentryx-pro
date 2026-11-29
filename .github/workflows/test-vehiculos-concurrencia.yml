@@ -8,6 +8,7 @@ on:
       - 'server/vehiculos/**'
       - 'server/informes/identidad.mjs'
       - 'sql/pruebas/SQL_VEHICULOS_TRANSFERENCIA_PRIVADA_V1.sql'
+      - 'sql/pruebas/SQL_VEHICULOS_TRANSFERENCIA_PRIVADA_V2.sql'
       - 'tests/informes/vehiculos_*'
 permissions:
   contents: read
@@ -54,6 +55,7 @@ jobs:
           fixture=tests/informes/vehiculos_transferencia_atomica_v1001.sql
           sql -c 'create role anon nologin; create role authenticated nologin;'
           test "$(sql -f "$fixture")" = '13|t'
+          test "$(sql -f tests/informes/vehiculos_transferencia_mandos_v1002.sql)" = '14|t'
           # Reusar la misma función SQL, sin cambiar el código del ensayo V1001.
           awk '/^do [$][$]$/{exit} {print}' "$fixture" > "$tmp/setup.sql"
           grep -q '^create function zx_vehiculos_prueba.transferir(' "$tmp/setup.sql"
