@@ -3,6 +3,8 @@ on:
   push:
     branches: [pruebas-transferencia-atomica-v1001]
     paths:
+      - 'src/modules/fichaje.js'
+      - 'tests/informes/fichaje_objetivo_cero.test.mjs'
       - 'src/core/fichaje_importacion_local.mjs'
       - 'src/core/fichaje_offline_estado.mjs'
       - 'server/fichaje/*importacion_local.mjs'
@@ -41,7 +43,7 @@ jobs:
       - name: Node - codigo real
         run: |
           node --version
-          node --test tests/informes/fichaje_importacion_local.test.mjs tests/informes/fichaje_plan_importacion_local.test.mjs tests/informes/fichaje_lectura_importacion_local.test.mjs tests/informes/fichaje_revision_servidor.test.mjs tests/informes/fichaje_preparar_escritura_local.test.mjs tests/informes/fichaje_importar_local.test.mjs
+          node --test tests/informes/fichaje_objetivo_cero.test.mjs tests/informes/fichaje_importacion_local.test.mjs tests/informes/fichaje_plan_importacion_local.test.mjs tests/informes/fichaje_lectura_importacion_local.test.mjs tests/informes/fichaje_revision_servidor.test.mjs tests/informes/fichaje_preparar_escritura_local.test.mjs tests/informes/fichaje_importar_local.test.mjs
       - name: PostgreSQL desechable
         env:
           PGPASSWORD: zx-fixture-local-solamente

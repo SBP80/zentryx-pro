@@ -1,0 +1,24 @@
+// V1001 - Regresión de objetivo efectivo: ejecuta el módulo real, sin backend.
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {runInNewContext} from "node:vm";
+const src=readFileSync(new URL("../../src/modules/fichaje.js",import.meta.url),"utf8");
+const marca="window.ZX_fichaje=window.ZX_fichaje_real;";
+assert.equal(src.split(marca).length,2);
+const window={addEventListener(){}};
+runInNewContext(src.replace(marca,marca+"window.__prueba={laboralDesdeJornada,objetivoJornadaSeg,objetivoVisualSeg};"),{window,document:{addEventListener(){},getElementById(){return null}},localStorage:{getItem(){return null}},navigator:{onLine:false},console:{log(){},warn(){},error(){}},setTimeout(){},setInterval(){}});
+const p=window.__prueba;
+const base={config_origen:"snapshot_jornada_v1",config_copiada_en:"2026-11-30T07:00:00Z",config_minutos_dia:480,segundos_objetivo:0,minutos_objetivo:0,estado:"abierta"};
+const verificar=(j,n)=>{const l=p.laboralDesdeJornada(j);assert.equal(l.objetivoSeg,n);assert.equal(p.objetivoJornadaSeg(j,l),n);};
+test("continuación abierta con objetivo cero",()=>{verificar(base,0);assert.equal(p.objetivoVisualSeg(base,28800),0);});
+test("continuación cerrada con objetivo cero",()=>verificar({...base,estado:"cerrada"},0));
+test("el texto libre no decide el objetivo",()=>{verificar({...base,observacion_laboral:""},0);verificar({...base,segundos_objetivo:14400,minutos_objetivo:240,observacion_laboral:"Jornada adicional"},14400);});
+test("contexto anterior no restaura el objetivo base",()=>{for(const estado of ["abierta","cerrada"])assert.equal(p.objetivoJornadaSeg({...base,estado},{objetivoSeg:28800}),0);});
+test("datos numéricos de texto conservan cero",()=>verificar({...base,segundos_objetivo:"0",minutos_objetivo:"0"},0));
+test("registro antiguo con segundos cero y minutos positivos conserva compatibilidad",()=>verificar({...base,minutos_objetivo:480},28800));
+test("registro incompleto no se interpreta como cero confirmado",()=>{for(const v of [null,undefined,""])verificar({...base,minutos_objetivo:v},28800);});
+test("sin marca de snapshot exacta se mantiene tratamiento histórico",()=>verificar({...base,config_origen:null},28800));
+test("festivo y ausencia completa conservan cero",()=>{verificar({...base,minutos_objetivo:480,es_festivo:true},0);verificar({...base,minutos_objetivo:480,tipo_ausencia:"vacaciones"},0);});
+test("objetivo positivo parcial conservado",()=>verificar({...base,segundos_objetivo:7200,minutos_objetivo:120},7200));
+test("dos horas adicionales computan dos horas extra",()=>{const l=p.laboralDesdeJornada(base);assert.equal(Math.max(0,7200-p.objetivoJornadaSeg(base,l)),7200);});

@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - FICHAJE PRO
+// V3170 - Conservar objetivo efectivo cero explícito en jornadas adicionales.
 // V3169 - Compartir validación de odómetro con Vehículos; no convertir lecturas ausentes a cero.
 // V3168 - PILOTO AISLADO DE AVISOS SOBRE V3154; SIN CAMBIOS EN LOS FICHAJES.
 // V3154 - INTERFAZ PC/TABLET: PANTALLA PRINCIPAL EN DOS COLUMNAS, TARJETAS MÁS CLARAS Y MODALES MÁS ANCHOS EN ESCRITORIO. IPHONE NO CAMBIA.
@@ -1343,6 +1344,15 @@ function jornadaTieneSnapshot(j){
   return !!(j && (j.config_copiada_en || j.config_origen==="snapshot_jornada_v1"));
 }
 
+// Cero explícito en ambas magnitudes, con la configuración guardada.
+// No interpretar un NULL ni el cero por defecto de un registro antiguo como
+// confirmación de objetivo cero cuando sus minutos son positivos o faltan.
+function objetivoCeroConfirmado(j){
+  const cero=v=>v===0 || v==="0";
+  return j?.config_origen==="snapshot_jornada_v1" &&
+    cero(j.segundos_objetivo) && cero(j.minutos_objetivo);
+}
+
 function valorSnapshotComparable(v){
   if(v===null || v===undefined || v==="") return null;
   if(typeof v==="boolean") return v;
@@ -1455,6 +1465,7 @@ function laboralDesdeJornada(j){
     objetivoSeg=0;
   }else if(
     !ausenciaGuardada &&
+    !objetivoCeroConfirmado(j) &&
     jornadaTieneSnapshot(j) &&
     numeroSeguro(j?.config_minutos_dia,0)>0 &&
     objetivoSeg<=0
@@ -1803,19 +1814,20 @@ function objetivoJornadaSeg(j,laboral){
       ? Number(j.segundos_objetivo||0)
       : Math.round(Number(j.minutos_objetivo||0)*60);
 
-    if(guardadoSeg>0) objetivoSeg=guardadoSeg;
+    if(guardadoSeg>0 || objetivoCeroConfirmado(j)) objetivoSeg=guardadoSeg;
   }
 
   // Los festivos tienen objetivo efectivo 0 aunque la jornada semanal base
   // del trabajador sea mayor que cero. Las ausencias usan el objetivo efectivo
   // que quedó guardado, que puede ser 0 o una reducción parcial.
-  if(j?.es_festivo || j?.tipo_festivo){
+  if(j?.es_festivo || j?.tipo_festivo || objetivoCeroConfirmado(j)){
     return 0;
   }
 
   if(
     objetivoSeg<=0 &&
     !j?.tipo_ausencia &&
+    !objetivoCeroConfirmado(j) &&
     jornadaTieneSnapshot(j) &&
     Number(j?.config_minutos_dia||0)>0
   ){

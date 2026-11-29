@@ -95,7 +95,7 @@ test("16 transferencias distintas tienen tags distintos y el reintento conserva 
  assert.equal(e.notificaciones[0].options.tag,e.notificaciones[2].options.tag);
 });
 test("17 tocar aviso de vehículo no modifica módulo, ficha ni evita el inicio de sesión",async()=>{
- const url=scope+"app.html?v=3688",e=entorno([url]),cerrada=entorno();
+ const url=scope+"app.html?v=3689",e=entorno([url]),cerrada=entorno();
  await e.click({tipo:"vehiculo_transferido",url:"https://otro.invalid"});
  assert.deepEqual(e.foco,[url]);assert.equal(e.mensajes.length,0);assert.equal(e.abiertas.length,0);
  await cerrada.click({tipo:"vehiculo_transferido"});
