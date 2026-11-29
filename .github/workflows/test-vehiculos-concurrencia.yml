@@ -41,9 +41,10 @@ jobs:
         run: |
           set -Eeuo pipefail
           # Sin URL, datos ni credenciales de Supabase Cloud.
-          sql() { psql -X -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose "$@"; }
+          sql() { psql -h 127.0.0.1 -p 5432 -U zx_prueba -d zx_prueba -X -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose "$@"; }
           test "$(sql -c 'select current_database()')" = zx_prueba
-          test "$(sql -c "select inet_server_addr()::text")" = 127.0.0.1/32
+          # El contenedor puede tener una IP interna distinta del puerto local publicado.
+          test "$PGHOST:$PGPORT:$PGDATABASE" = 127.0.0.1:5432:zx_prueba
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
           fixture=tests/informes/vehiculos_transferencia_atomica_v1001.sql
