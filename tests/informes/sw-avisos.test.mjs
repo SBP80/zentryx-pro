@@ -80,3 +80,24 @@ test("13 avisa a ventana app abierta solo para tipos de fichaje",async()=>{
 test("14 acceso de inicio no recibe orden de navegación",async()=>{
  const e=entorno([scope+"index.html"]);await e.click({tipo:"entrada"});assert.equal(e.mensajes.length,0);
 });
+
+test("15 aviso de vehículo muestra texto fijo sin matrícula ni datos personales",async()=>{
+ const e=entorno();await e.push({tipo:"vehiculo_transferido",id:"transferencia-1",matricula:"0000ZZZ",nombre:"Persona privada",body:"Otro texto",url:"https://otro.invalid"});
+ const n=e.notificaciones[0];
+ assert.equal(n.options.body,"Tienes una nueva asignación de vehículo. Consulta Zentryx PRO.");
+ assert.equal(n.options.data.tipo,"vehiculo_transferido");
+ assert.equal(n.options.tag,"zx-aviso-transferencia-1");
+ assert.doesNotMatch(JSON.stringify(n),/0000ZZZ|Persona privada|Otro texto|otro.invalid/);
+});
+test("16 transferencias distintas tienen tags distintos y el reintento conserva el suyo",async()=>{
+ const e=entorno();for(const id of ["op-1","op-2","op-1"])await e.push({tipo:"vehiculo_transferido",id});
+ assert.notEqual(e.notificaciones[0].options.tag,e.notificaciones[1].options.tag);
+ assert.equal(e.notificaciones[0].options.tag,e.notificaciones[2].options.tag);
+});
+test("17 tocar aviso de vehículo no modifica módulo, ficha ni evita el inicio de sesión",async()=>{
+ const url=scope+"app.html?v=3688",e=entorno([url]),cerrada=entorno();
+ await e.click({tipo:"vehiculo_transferido",url:"https://otro.invalid"});
+ assert.deepEqual(e.foco,[url]);assert.equal(e.mensajes.length,0);assert.equal(e.abiertas.length,0);
+ await cerrada.click({tipo:"vehiculo_transferido"});
+ assert.deepEqual(cerrada.abiertas,[scope+"index.html"]);
+});
