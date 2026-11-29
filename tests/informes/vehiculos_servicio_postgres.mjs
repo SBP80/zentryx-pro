@@ -1,4 +1,4 @@
-// V1001. PostgreSQL desechable de CI; sin URL ni credenciales externas.
+// V1002. PostgreSQL desechable de CI; sin URL ni credenciales externas.
 // Ejecuta el servicio real, la función SQL privada y el autorizador real.
 // Auth se simula; no valida todavía un token emitido por Supabase Cloud.
 import assert from "node:assert/strict";
@@ -45,19 +45,22 @@ async function preparar(){
  await consulta(`
  create table public.usuarios(id uuid primary key,empresa_id text not null,nombre text,usuario text,activo boolean,estado text,rol text,permisos jsonb);
  create table public.config_empresa(empresa_id text primary key,modulos jsonb);
+ create table public.vehiculos_auditoria(id uuid primary key default gen_random_uuid(),vehiculo_id text,matricula text,accion text,usuario_id text,usuario text,fecha timestamptz default now(),datos jsonb);
+ alter table public.vehiculos_auditoria enable row level security;
+ revoke all on public.vehiculos_auditoria from public,anon,authenticated;
  alter table public.usuarios enable row level security;
  alter table public.config_empresa enable row level security;
  revoke all on public.usuarios,public.config_empresa from public,anon,authenticated;
  `);
- const candidato=await readFile(new URL("../../sql/pruebas/SQL_VEHICULOS_TRANSFERENCIA_PRIVADA_V1.sql",import.meta.url),"utf8");
+ const candidato=await readFile(new URL("../../sql/pruebas/SQL_VEHICULOS_TRANSFERENCIA_PRIVADA_V2.sql",import.meta.url),"utf8");
  await consulta(candidato);
  // Rol exclusivo del servidor ficticio; no se concede a roles del navegador.
  await consulta(`
  create role zx_vehiculos_servidor_fixture nologin noinherit;
  grant usage on schema public,zx_vehiculos_privado to zx_vehiculos_servidor_fixture;
- grant select on public.usuarios,public.config_empresa,public.vehiculos,public.usos_vehiculos,public.transferencias_vehiculos to zx_vehiculos_servidor_fixture;
+ grant select on public.usuarios,public.config_empresa,public.vehiculos,public.usos_vehiculos,public.transferencias_vehiculos,public.vehiculos_auditoria to zx_vehiculos_servidor_fixture;
  grant update on public.vehiculos,public.usos_vehiculos to zx_vehiculos_servidor_fixture;
- grant insert on public.usos_vehiculos,public.transferencias_vehiculos to zx_vehiculos_servidor_fixture;
+ grant insert on public.usos_vehiculos,public.transferencias_vehiculos,public.vehiculos_auditoria to zx_vehiculos_servidor_fixture;
  grant execute on function zx_vehiculos_privado.transferir(uuid,uuid,uuid,text,text,text,text,text,numeric,text,double precision,double precision,text) to zx_vehiculos_servidor_fixture;
  create policy zx_vehiculos_ci_select on public.usuarios for select to zx_vehiculos_servidor_fixture using(true);
  create policy zx_vehiculos_ci_config on public.config_empresa for select to zx_vehiculos_servidor_fixture using(true);
@@ -65,6 +68,10 @@ async function preparar(){
  -- Conceder únicamente la columna id y permitir el bloqueo de la fila.
  -- El WITH CHECK false debe impedir toda modificación real.
  grant update(id) on public.usuarios to zx_vehiculos_servidor_fixture;
+ grant update(empresa_id) on public.config_empresa to zx_vehiculos_servidor_fixture;
+ create policy zx_config_ci_bloqueo on public.config_empresa for update to zx_vehiculos_servidor_fixture using(true) with check(false);
+ create policy zx_auditoria_ci_select on public.vehiculos_auditoria for select to zx_vehiculos_servidor_fixture using(true);
+ create policy zx_auditoria_ci_insert on public.vehiculos_auditoria for insert to zx_vehiculos_servidor_fixture with check(true);
  create policy zx_vehiculos_ci_bloqueo on public.usuarios for update to zx_vehiculos_servidor_fixture using(true) with check(false);
  create policy zx_vehiculos_ci_operaciones on public.vehiculos for all to zx_vehiculos_servidor_fixture using(true) with check(true);
  create policy zx_usos_ci_operaciones on public.usos_vehiculos for all to zx_vehiculos_servidor_fixture using(true) with check(true);
@@ -98,7 +105,8 @@ try{
  await consulta("update public.usuarios set nombre='Nuevo nombre' where id=$1",[p.usuario_nuevo_id]);
  assert.deepEqual(await servicio("token-ficticio",p),r);
  await assert.rejects(servicio("token-ficticio",{...p,km:120}),e=>e.codigo==="ZX_CONFLICTO_REMOTO");
- console.log("OK transferencia real y recibo estable aunque cambie el nombre");
+ assert.equal((await consulta("select usuario_id from public.vehiculos_auditoria where id=$1",[p.operacion_id])).rows[0].usuario_id,i.usuario_id);
+ console.log("OK transferencia real, auditoría y recibo estable aunque cambie el nombre");
  const p2={...p,operacion_id:id(13),vehiculo_id:id(14),uso_anterior_id:id(15)};
  await semilla(p2.vehiculo_id,p2.uso_anterior_id);
  const dobles=await Promise.all([servicio("token-ficticio",p2),servicio("token-ficticio",p2)]);
@@ -110,6 +118,7 @@ try{
  const revocar=crearServicioTransferencia({pool,autenticar:async t=>++n===1?autenticar(t):null});
  await assert.rejects(revocar("token-ficticio",p3),e=>e.codigo==="ZX_ACCESO_DENEGADO");
  assert.deepEqual(await estado(p3.vehiculo_id),{usuario_actual_id:i.usuario_id,km_actual:100,uso_actual_id:p3.uso_anterior_id,abiertos:1,transferencias:0});
+ assert.equal((await consulta("select count(*)::int as n from public.vehiculos_auditoria where id=$1",[p3.operacion_id])).rows[0].n,0);
  vigente=false;await assert.rejects(servicio("token-ficticio",p3),e=>e.codigo==="ZX_ACCESO_DENEGADO");
  console.log("OK revocación antes del commit: rollback completo");
 }finally{
