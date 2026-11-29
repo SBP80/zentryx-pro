@@ -64,6 +64,7 @@ jobs:
           test "$(sql -f tests/informes/vehiculos_transferencia_mandos_v1002.sql)" = '14|t'
           test "$(sql -f tests/informes/avisos_transferencias_reserva_v1001.sql)" = '13|t'
           test "$(sql -f tests/informes/avisos_transferencias_coordinador_v1001.sql)" = '17|t'
+          test "$(sql -f tests/informes/avisos_transferencias_recuperacion_v1002.sql)" = '10|t'
           # Reusar la misma función SQL, sin cambiar el código del ensayo V1001.
           awk '/^do [$][$]$/{exit} {print}' "$fixture" > "$tmp/setup.sql"
           grep -q '^create function zx_vehiculos_prueba.transferir(' "$tmp/setup.sql"
