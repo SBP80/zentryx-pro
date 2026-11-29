@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - FICHAJE PRO
+// V3169 - Compartir validación de odómetro con Vehículos; no convertir lecturas ausentes a cero.
 // V3168 - PILOTO AISLADO DE AVISOS SOBRE V3154; SIN CAMBIOS EN LOS FICHAJES.
 // V3154 - INTERFAZ PC/TABLET: PANTALLA PRINCIPAL EN DOS COLUMNAS, TARJETAS MÁS CLARAS Y MODALES MÁS ANCHOS EN ESCRITORIO. IPHONE NO CAMBIA.
 // V3153 - DURACIONES CON FORMATO h:min:s VISIBLE + km NORMALIZADO EN RESÚMENES
@@ -511,9 +512,14 @@ function esAsignacionHabitualRapido(v){
   return !!v && tipoAsignacionVehiculoRapido(v)==="habitual";
 }
 
+function lecturaOdometro(v){
+  const o=window.ZENTRYX_ODOMETRO;
+  return o?.version==="1001"&&typeof o.leer==="function"?o.leer(v):null;
+}
+
 function vehiculoSnapshotRapido(v){
   if(!v) return null;
-  return {id:String(v.id||""),matricula:v.matricula||null,km:Number(v.km_actual||0)};
+  return {id:String(v.id||""),matricula:v.matricula||null,km:lecturaOdometro(v.km_actual)};
 }
 
 function nombreVehiculoRapido(v){
@@ -629,9 +635,10 @@ async function posicionVehiculoRapido(){
 }
 
 async function asignarVehiculoRapido(v,info,km,ocupado,motivo){
-  const kmBase=Number(v.km_actual||0);
-  const kmFinal=Number(km);
-  if(!Number.isFinite(kmFinal) || kmFinal<kmBase) throw new Error("Los kilómetros no pueden ser inferiores a los registrados.");
+  const kmBase=lecturaOdometro(v.km_actual);
+  const kmFinal=lecturaOdometro(km);
+  if(kmFinal===null) throw new Error("Indica una lectura válida del cuentakilómetros, en km enteros y no negativos.");
+  if(kmBase!==null && kmFinal<kmBase) throw new Error("Los kilómetros no pueden ser inferiores a los registrados.");
 
   const u=identidadVehiculoRapido();
   const pos=await posicionVehiculoRapido();
@@ -689,7 +696,7 @@ async function usarVehiculoRapido(id,info,onSuccess){
     const ok=confirm(`Este vehículo lo está utilizando ${responsableVehiculoRapido(v)||"otro usuario"}.\n\n¿Quieres asumir su uso?`);
     if(!ok) return;
   }
-  const kmBase=Number(v.km_actual||0);
+  const kmBase=lecturaOdometro(v.km_actual);
   insertarModalVehiculoRapido(`
     <h2>${ocupado ? "🔄 Asumir vehículo" : "🚗 Coger vehículo"}</h2>
     <div class="zx_vehicle_modal_card">
@@ -705,7 +712,8 @@ async function usarVehiculoRapido(id,info,onSuccess){
   document.getElementById("zx_vehicle_use_ok").onclick=async function(){
     const btn=this;btn.disabled=true;btn.textContent="Guardando...";
     try{
-      const km=Number(document.getElementById("zx_vehicle_km_start").value||0);
+      const km=lecturaOdometro(document.getElementById("zx_vehicle_km_start")?.value);
+      if(km===null)throw new Error("Indica una lectura válida del cuentakilómetros, en km enteros y no negativos.");
       await asignarVehiculoRapido(v,info,km,ocupado,"Uso rápido desde Fichaje");
       cerrarModalVehiculoRapido();
       if(typeof onSuccess==="function") await onSuccess(v,km);
@@ -739,7 +747,7 @@ async function devolverVehiculoRapido(info){
   const v=info?.actual;
   if(!v) return;
   const habitual=esAsignacionHabitualRapido(v);
-  const kmBase=Number(v.km_actual||0);
+  const kmBase=lecturaOdometro(v.km_actual);
   const textoAccion=habitual ? "✅ Finalizar uso" : "✅ Confirmar devolución";
   insertarModalVehiculoRapido(`
     <h2>${habitual ? "📤 Finalizar uso" : "📤 Devolver vehículo"}</h2>
@@ -754,8 +762,9 @@ async function devolverVehiculoRapido(info){
   `);
   document.getElementById("zx_vehicle_return_cancel").onclick=cerrarModalVehiculoRapido;
   document.getElementById("zx_vehicle_return_ok").onclick=async function(){
-    const km=Number(document.getElementById("zx_vehicle_km_end").value||0);
-    if(km<kmBase){alert("Los kilómetros finales no pueden ser inferiores a los actuales.");return;}
+    const km=lecturaOdometro(document.getElementById("zx_vehicle_km_end")?.value);
+    if(km===null){alert("Indica una lectura válida del cuentakilómetros, en km enteros y no negativos.");return;}
+    if(kmBase!==null&&km<kmBase){alert("Los kilómetros finales no pueden ser inferiores a los actuales.");return;}
     const btn=this;btn.disabled=true;btn.textContent="Guardando...";
     try{
       const u=identidadVehiculoRapido(); const pos=await posicionVehiculoRapido(); const now=ahora();
@@ -813,7 +822,7 @@ function abrirGestionVehiculoRapido(info){
 function abrirInicioJornadaSimple(info){
   const libres=(info?.vehiculos||[]).filter(v=>estadoFlotaRapido(v)==="libre");
   const rec=info?.recomendado && estadoFlotaRapido(info.recomendado)==="libre" ? info.recomendado : (libres[0]||null);
-  const kmBase=Number(rec?.km_actual||0);
+  const kmBase=lecturaOdometro(rec?.km_actual);
 
   insertarModalVehiculoRapido(`
     <h2>▶️ Empezar jornada</h2>
@@ -839,7 +848,8 @@ function abrirInicioJornadaSimple(info){
   if(withVeh) withVeh.onclick=async function(){
     const btn=this;btn.disabled=true;btn.textContent="Iniciando...";
     try{
-      const km=Number(document.getElementById("zx_start_vehicle_km").value||0);
+      const km=lecturaOdometro(document.getElementById("zx_start_vehicle_km")?.value);
+      if(km===null)throw new Error("Indica una lectura válida del cuentakilómetros, en km enteros y no negativos.");
       await asignarVehiculoRapido(rec,info,km,false,"Vehículo elegido al iniciar jornada");
       cerrarModalVehiculoRapido();
       await registrar("entrada",{vehiculo:{id:String(rec.id),matricula:rec.matricula||null,km}});
@@ -2819,8 +2829,8 @@ async function editarFichaje(id){
         alert("Indica los kilómetros del vehículo.");
         return;
       }
-      kmValor=Number(kmTxt);
-      if(!Number.isFinite(kmValor) || kmValor<0){
+      kmValor=lecturaOdometro(kmTxt);
+      if(kmValor===null){
         alert("Kilómetros inválidos.");
         return;
       }

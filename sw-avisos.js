@@ -1,4 +1,4 @@
-// ZENTRYX PRO - Service worker de avisos y arranque local V20.
+// ZENTRYX PRO - Service worker de avisos y arranque local V21.
 // Solo conserva archivos estáticos de esta versión. No guarda sesiones ni datos de trabajo.
 // Los mensajes de pantalla bloqueada no incluyen nombres, horarios ni importes.
 "use strict";
@@ -52,7 +52,7 @@ self.addEventListener("notificationclick",event=>{
 const version="3688";
 const prefijo="zx-shell:"+base.href+":";
 // Revisión de archivos independiente del número de HTML mientras no se publique.
-const cacheNombre=prefijo+version+"-r10-transferencia";
+const cacheNombre=prefijo+version+"-r11-odometro";
 const paginas=["index.html","app.html"].map(p=>new URL(p,base).href);
 const recursos=[
  "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2",
@@ -70,6 +70,7 @@ const recursos=[
  "src/core/security.js?v=3152&build=20260829a",
  "src/core/session.js?v=3159&build=20261128pestanas",
  "src/core/store.js?v=3110&build=20260829a",
+ "src/core/vehiculos_odometro.js?v=1001",
  "src/modules/agenda.js?v=3159&build=20261004f",
  "src/modules/almacen.js?v=1013&build=20261004f",
  "src/modules/asistente.js?v=1010&build=20260827d",
@@ -80,7 +81,7 @@ const recursos=[
  "src/modules/desarrollador_diagnostico.js?v=1003&build=20260829a",
  "src/modules/desarrollador_patch.js?v=1003&build=20260829a",
  "src/modules/desarrollador_salud.js?v=1001&build=20260805a",
- "src/modules/fichaje.js?v=3168&build=20261128piloto",
+ "src/modules/fichaje.js?v=3169&build=20261129km",
  "src/modules/horas_extra.js?v=3089&build=20261004g",
  "src/modules/inicio.js?v=3164&build=20261004e",
  "src/modules/manual.js?v=1174&build=20261004j",
@@ -88,7 +89,7 @@ const recursos=[
  "src/modules/proyectos.js?v=1169&build=20261004j",
  "src/modules/trabajos.js?v=3245&build=20261004f",
  "src/modules/usuarios.js?v=3175&build=20261004i",
- "src/modules/vehiculos.js?v=3228&build=20261128transferencia",
+ "src/modules/vehiculos.js?v=3229&build=20261129km",
  "src/ui/avisos_navegacion.js?v=1001",
  "src/ui/layout.js?v=3163&build=20261128avisos"
 ].map(p=>new URL(p,base).href);

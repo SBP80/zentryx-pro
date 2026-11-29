@@ -1,10 +1,10 @@
-// V1002 - Reintentos de transferencia usando el manejador real V3228.
+// V1002 - Reintentos de transferencia usando el manejador real V3229.
 // Datos y transporte ficticios.
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {runInNewContext} from "node:vm";
-const src=readFileSync(new URL("../../src/modules/vehiculos.js",import.meta.url),"utf8");
+const src=readFileSync(new URL("../../src/core/vehiculos_odometro.js",import.meta.url),"utf8")+"\n"+readFileSync(new URL("../../src/modules/vehiculos.js",import.meta.url),"utf8");
 function entorno(){
  const avisos=[],escrituras=[],campos=new Map(),e={avisos,escrituras,campos,falloConsulta:null,transferenciaExistente:false};
  const v={id:"veh-ficticio",matricula:"0000ZZZ",km_actual:80,activo:true,estado_flota:"en_uso",usuario_actual_id:"u-a",usuario_actual_nombre:"A",uso_actual_id:"uso-a"};

@@ -1,5 +1,6 @@
 // ===============================
 // ZENTRYX PRO - VEHÍCULOS
+// V3229 - Usar la validación común de odómetro.
 // V3228 - No completar transferencias recuperadas con datos distintos ni interpretar una consulta fallida como vacía.
 // V3227 - Validar lecturas de odómetro antes de guardar; no convertir vacíos o texto a cero.
 // V3226 - INTERFAZ PC/TABLET: CONTENIDO CENTRADO, CABECERA MÁS CLARA Y LISTADO MENOS DENSO EN ESCRITORIO. IPHONE NO CAMBIA.
@@ -10,7 +11,7 @@
 (function(){
 "use strict";
 
-const ZX_VERSION="3228";
+const ZX_VERSION="3229";
 const TABLA="vehiculos";
 const CACHE_KEY="zentryx_cache_vehiculos_v3154";
 const ASISTENCIA_KEY="zentryx_vehiculos_asistencia_v3154";
@@ -172,11 +173,8 @@ function numero(v){
 // vehiculos.km_actual es integer en PostgreSQL. Cero es válido solo si se indica.
 // No cambiar numero(): también se usa para otros campos de presentación.
 function lecturaOdometro(v){
-  if(typeof v!=="string"&&typeof v!=="number")return null;
-  const texto=String(v).trim();
-  if(!/^\d+(?:[.,]0+)?$/.test(texto))return null;
-  const n=Number(texto.replace(",","."));
-  return Number.isSafeInteger(n)&&n>=0&&n<=2147483647?n:null;
+  const o=window.ZENTRYX_ODOMETRO;
+  return o?.version==="1001"&&typeof o.leer==="function"?o.leer(v):null;
 }
 function validarOdometro(v){
   const n=lecturaOdometro(v);

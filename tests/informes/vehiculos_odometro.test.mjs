@@ -1,9 +1,9 @@
-// V1001 - Ejecuta el módulo real V3228 en un entorno ficticio, sin red ni GPS.
+// V1001 - Ejecuta el módulo real V3229 en un entorno ficticio, sin red ni GPS.
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {runInNewContext} from "node:vm";
-const src=readFileSync(new URL("../../src/modules/vehiculos.js",import.meta.url),"utf8");
+const src=readFileSync(new URL("../../src/core/vehiculos_odometro.js",import.meta.url),"utf8")+"\n"+readFileSync(new URL("../../src/modules/vehiculos.js",import.meta.url),"utf8");
 function entorno(){
  const avisos=[],campos=new Map(),escrituras=[];
  const window={ZX_GPS_GLOBAL_VEHICULOS_INSTALADO:true};
@@ -34,8 +34,8 @@ function entorno(){
  runInNewContext(codigo,{window,document,localStorage:{getItem:()=>null},navigator:{onLine:false},alert:m=>avisos.push(m),prompt:()=>respuestaPrompt,console:{log(){},warn(){}},setTimeout(){},setInterval(){}});
  return {p:window.__prueba,avisos,escrituras,poner,campos,v,prompt:x=>respuestaPrompt=x};
 }
-test("Vehículos V3227: cero explícito y km enteros válidos",()=>{
- const e=entorno();assert.equal(e.p.version,"3228");
+test("Vehículos V3229: cero explícito y km enteros válidos",()=>{
+ const e=entorno();assert.equal(e.p.version,"3229");
  for(const [x,n] of [["0",0],[0,0],["000123",123],[" 123 ",123],["123.0",123],["123,00",123],["2147483647",2147483647]])assert.equal(e.p.lecturaOdometro(x),n);
 });
 test("Vehículos: lectura ausente, no numérica, fraccionaria o fuera de rango no es cero",()=>{
