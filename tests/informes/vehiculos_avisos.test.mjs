@@ -6,10 +6,11 @@ const uuid=n=>"10000000-0000-4000-8000-"+String(n).padStart(12,"0");
 const p={propietario:uuid(1),usuario_id:uuid(2),empresa_id:"empresa-ficticia",huella:"a".repeat(64)};
 const op=uuid(3),fecha="2026-11-29",s={endpoint:"https://fcm.googleapis.com/fcm/send/zx-ficticio",keys:{p256dh:"ficticia",auth:"ficticia"}};
 function entorno(cambio={}){
- const e={seguridad:{total:18,cerradas:true},cuenta:{propietario:p.propietario,usuario_id:p.usuario_id,empresa_id:p.empresa_id,fecha},permitido:true,reservado:false,estado:null,suscripcion:true,resultado:{aceptado:true},consultas:[],envios:0,fallo:"",antes:null};
+ const e={seguridad:{total:18,cerradas:true},cuenta:{propietario:p.propietario,usuario_id:p.usuario_id,empresa_id:p.empresa_id,fecha},permitido:true,reservado:false,estado:null,suscripcion:true,pendientes:[{operacion_id:op}],resultado:{aceptado:true},consultas:[],envios:0,fallo:"",antes:null};
  const pool={async query(q,args=[]){
   e.consultas.push([q,args]);
   if(q.includes("has_table_privilege"))return {rows:[e.seguridad]};
+  if(q.includes("select t.id::text as operacion_id"))return {rows:e.pendientes};
   if(q.includes("join auth.users"))return {rows:e.cuenta?[e.cuenta]:[]};
   if(q.includes("reservar_transferencia(")){
    if(e.fallo==="reserva")throw Error("Error simulado");
@@ -70,3 +71,38 @@ test("desactivado por defecto y operación inválida sin consultas",async()=>{
  const activo=entorno();assert.equal((await activo.coordinador.ejecutar("x")).estado,"invalido");assert.equal(activo.e.consultas.length,0);
 });
 test("piloto y permiso privado obligatorios",()=>{for(const cambio of [{piloto:null},{piloto:{...p,huella:"x"}},{permitirEnvio:null}])assert.throws(()=>entorno(cambio),/sin configurar/);});
+
+test("recuperación: entrega confirmada pendiente se procesa sin solicitar otra transferencia",async()=>{
+ const {e,coordinador}=entorno();
+ const r=await coordinador.ejecutarPendientes();
+ assert.deepEqual(r,{estado:"completado",procesadas:1,aceptados:1,fallidos:0,inciertos:0,omitidos:0,errores:0});
+ assert.deepEqual(e.consultas.find(x=>x[0].includes("select t.id::text as operacion_id"))[1],[p.empresa_id,p.usuario_id,10]);
+ assert.equal(e.envios,1);
+ e.pendientes=[];assert.equal((await coordinador.ejecutarPendientes()).procesadas,0);assert.equal(e.envios,1);
+});
+test("recuperación no empieza si el piloto está apagado o las tablas no están protegidas",async()=>{
+ for(const cambio of [{permitido:false},{seguridad:{total:18,cerradas:false}}]){
+ const {e,coordinador}=entorno();Object.assign(e,cambio);
+ const r=await coordinador.ejecutarPendientes();assert.ok(["desactivado","bloqueado"].includes(r.estado));assert.equal(e.envios,0);assert.equal(e.reservado,false);
+ assert.equal(e.consultas.some(x=>x[0].includes("select t.id::text as operacion_id")),false);}
+});
+test("no procesa una lista inválida, duplicada o superior al límite",async()=>{
+ for(const pendientes of [null,[{operacion_id:"x"}],[{operacion_id:op},{operacion_id:op}],Array.from({length:11},(_,n)=>({operacion_id:uuid(20+n)}))]){
+ const {e,coordinador}=entorno();e.pendientes=pendientes;assert.equal((await coordinador.ejecutarPendientes()).estado,"error");assert.equal(e.reservado,false);}
+});
+test("dos ciclos del mismo proceso no se solapan",async()=>{
+ const {e,coordinador}=entorno();
+ const a=coordinador.ejecutarPendientes();const b=await coordinador.ejecutarPendientes();assert.equal(b.estado,"en_curso");assert.equal((await a).aceptados,1);assert.equal(e.envios,1);
+});
+test("recuperación respeta límite de tiempo y no reserva al vencer",async()=>{
+ let n=0;const {e,coordinador}=entorno({reloj:()=>n++===0?0:1000,maxDuracionMs:1000});
+ const r=await coordinador.ejecutarPendientes();assert.equal(r.estado,"limite_tiempo");assert.equal(r.procesadas,0);assert.equal(e.reservado,false);
+});
+test("fallo de envío o de confirmación no convierte el ciclo en un segundo envío",async()=>{
+ const {e,coordinador}=entorno();e.fallo="resultado";const a=await coordinador.ejecutarPendientes();assert.equal(a.errores,1);
+ const b=await coordinador.ejecutarPendientes();assert.equal(b.omitidos,1);assert.equal(e.envios,1);
+});
+test("límites de recuperación y estado desactivado",async()=>{
+ for(const cambio of [{maxOperaciones:0},{maxOperaciones:21},{maxDuracionMs:999},{maxDuracionMs:60001},{reloj:null}])assert.throws(()=>entorno(cambio),/Límites/);
+ const {e,coordinador}=entorno({habilitado:false});assert.equal((await coordinador.ejecutarPendientes()).estado,"desactivado");assert.equal(e.consultas.length,0);
+});
