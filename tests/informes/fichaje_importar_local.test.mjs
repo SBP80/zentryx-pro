@@ -15,9 +15,9 @@ const copia=JSON.stringify({version:1,zona:"Europe/Madrid",origen:"zx_fichaje_lo
 const empty={jornadas:[],fichajes:[],horas_extra_pro:[],agenda_eventos:[]};
 const clone=x=>JSON.parse(JSON.stringify(x));
 const lectura=d=>({completo:true,colisionExterna:false,jornadas:clone(d.jornadas),fichajes:clone(d.fichajes),horasExtra:clone(d.horas_extra_pro)});
-async function solicitud(){
- const p=await planImportacionLocal([copia],{identidad,inicio:fecha,ahora,condiciones:()=>({festivo:false,objetivoSeg:28800,precioCentimos:1500}),leerDia:async()=>({...lectura(empty),usuario_id:identidad.usuario_id,empresa_id:identidad.empresa_id,fecha})});
- return {copias:[copia],fecha,esperado:clone(p.dias[0])};
+async function solicitud(archivo=copia){
+ const p=await planImportacionLocal([archivo],{identidad,inicio:fecha,ahora,condiciones:()=>({festivo:false,objetivoSeg:28800,precioCentimos:1500}),leerDia:async()=>({...lectura(empty),usuario_id:identidad.usuario_id,empresa_id:identidad.empresa_id,fecha})});
+ return {copias:[archivo],fecha,esperado:clone(p.dias[0])};
 }
 function entorno(cambio={},config={}){
  const e={db:clone(empty),tmp:null,consultas:[],auth:0,conexiones:0,liberadas:0,identidad,historico,proteccion:{rol:rolPrivado,cerradas:true,limitado:true,operaciones_unicas:true},fallar:null,perderCommit:false,revocar:false,...cambio};
@@ -33,7 +33,7 @@ function entorno(cambio={},config={}){
   if(sql===Q_DIA)return {rows:[lectura(e.tmp)]};
   const m=sql.match(/^insert into public\.(\w+)\(([^)]+)\)/);
   if(m){
-   if(m[1]===e.fallar)throw Error("inserción interrumpida");
+   if(m[1]===e.fallar||(e.fallarEn&&e.fallarEn.tabla===m[1]&&e.tmp[m[1]].length===e.fallarEn.indice))throw Error("inserción interrumpida");
    const id=["jornadas","fichajes"].includes(m[1])?String(++n):uuid(++n);
    const fila={id,...Object.fromEntries(m[2].split(",").map((k,i)=>[k,args[i]]))};
    e.tmp[m[1]].push(fila);return {rowCount:1,rows:[{id}]};
@@ -59,3 +59,11 @@ test("condiciones laborales no verificadas",async()=>{const {e,importar}=entorno
 test("evento de agenda ausente bloquea recuperación",async()=>{const {e,importar}=entorno();const s=await solicitud();await importar("token",s);e.db.agenda_eventos=[];const antes=clone(e.db);await assert.rejects(()=>importar("token",s));assert.deepEqual(e.db,antes);});
 test("jornada de otra procedencia no se sobrescribe",async()=>{const {e,importar}=entorno();const s=await solicitud();await importar("token",s);e.db.jornadas[0].operacion_id=null;const antes=clone(e.db);await assert.rejects(()=>importar("token",s));assert.deepEqual(e.db,antes);});
 test("desactivado no consulta ni autentica",async()=>{const {e,importar}=entorno({}, {habilitado:false});await assert.rejects(async()=>importar("token",await solicitud()));assert.equal(e.conexiones,0);assert.equal(e.auth,0);});
+
+const multi=JSON.stringify({...JSON.parse(copia),jornadas:[[10,"07:00:00","11:00:00"],[20,"12:00:00","16:00:00"],[30,"17:00:00","19:00:00"]].map(([n,a,b])=>({id:uuid(n),fecha,festivo:false,eventos:[{id:uuid(n+1),tipo:"entrada",fecha:fecha+"T"+a+".000Z"},{id:uuid(n+2),tipo:"salida",fecha:fecha+"T"+b+".000Z"}]}))});
+test("varias jornadas se confirman conjuntamente",async()=>{const {e,importar}=entorno();const r=await importar("token",await solicitud(multi));assert.equal(r.jornadas.length,3);assert.equal(r.jornada_id,undefined);assert.deepEqual(e.db.jornadas.map(j=>j.segundos_objetivo),[28800,14400,0]);assert.equal(e.db.fichajes.length,6);assert.equal(e.db.horas_extra_pro.length,1);assert.equal(e.db.horas_extra_pro[0].importe,30);assert.equal(e.db.horas_extra_pro[0].jornada_id,e.db.jornadas[2].id);assert.equal(e.db.agenda_eventos[0].origen_id,e.db.jornadas[2].id);assert.equal(e.consultas.filter(q=>q==="COMMIT").length,1);});
+test("fallo en segunda jornada revierte también la primera",async()=>{const {e,importar}=entorno({fallarEn:{tabla:"jornadas",indice:1}});await assert.rejects(async()=>importar("token",await solicitud(multi)));assert.deepEqual(e.db,empty);});
+test("fallo en movimiento de la última jornada revierte todo",async()=>{const {e,importar}=entorno({fallarEn:{tabla:"fichajes",indice:5}});await assert.rejects(async()=>importar("token",await solicitud(multi)));assert.deepEqual(e.db,empty);});
+test("respuesta perdida del lote completo y repetición sin duplicar",async()=>{const {e,importar}=entorno({perderCommit:true});const s=await solicitud(multi);await assert.rejects(()=>importar("token",s),{codigo:"ZX_RESULTADO_INCIERTO"});const antes=clone(e.db);const r=await importar("token",s);assert.equal(r.estado,"ya_registrada");assert.equal(r.jornadas.length,3);assert.deepEqual(e.db,antes);});
+test("no completa parcialmente un día ya registrado",async()=>{const {e,importar}=entorno();const s=await solicitud(multi);await importar("token",s);e.db.jornadas.pop();const antes=clone(e.db);await assert.rejects(()=>importar("token",s));assert.deepEqual(e.db,antes);});
+test("reintento múltiple conserva liquidación pagada",async()=>{const {e,importar}=entorno();const s=await solicitud(multi);await importar("token",s);e.db.horas_extra_pro[0].estado="pagada";const antes=clone(e.db);assert.equal((await importar("token",s)).estado,"ya_registrada");assert.deepEqual(e.db,antes);});

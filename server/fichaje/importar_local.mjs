@@ -1,13 +1,14 @@
+// V1002 - Guardar todas las jornadas del día en una única transacción.
 // V1001 - Candidato de importación atómica de UN día de ZX Fichaje local.
 // Exclusivamente servidor. No ruta HTTP, no permisos, no instalación.
 // Desactivado por defecto. Requiere un rol privado de inserción (sin UPDATE/DELETE),
 // autenticación desde una conexión distinta y condiciones históricas verificadas
 // dentro de la misma transacción. No acepta una identidad o tarifa del navegador.
 import {planImportacionLocal} from "./plan_importacion_local.mjs";
-import {prepararEscrituraLocal} from "./preparar_escritura_local.mjs";
+import {prepararEscrituraDiaLocal} from "./preparar_escritura_local.mjs";
 import {crearLecturaImportacionLocal} from "./leer_importacion_local.mjs";
 import {instanteFichaje} from "../../src/core/fichaje_offline_estado.mjs";
-export const ZX_VERSION="1001";
+export const ZX_VERSION="1002";
 const UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const texto=v=>typeof v==="string"&&v.length>0&&v.length<=200&&v.trim()===v;
 const objeto=v=>v&&typeof v==="object"&&!Array.isArray(v);
@@ -107,7 +108,7 @@ export function crearImportacionLocal({habilitado=false,piloto,rolPrivado,pool,a
   const original=Object.freeze({verificado:true,usuario_id:p.usuario_id,empresa_id:p.empresa_id,propietario:p.propietario});
   // Guardar una copia de la confirmación antes de cualquier operación asíncrona.
   const fecha=solicitud.fecha,copias=solicitud.copias.slice(),esperado=JSON.parse(JSON.stringify(solicitud.esperado));
-  exigir(esperado.fecha===fecha&&esperado.accion==="preparar"&&esperado.motivos?.length===0&&esperado.jornadas?.length===1,"ZX_CONFIRMACION_INVALIDA");
+  exigir(esperado.fecha===fecha&&esperado.accion==="preparar"&&esperado.motivos?.length===0&&Array.isArray(esperado.jornadas)&&esperado.jornadas.length>0&&esperado.jornadas.length<=32,"ZX_CONFIRMACION_INVALIDA");
   const c=await pool.connect();let transaccion=false,confirmando=false;
   try{
    await c.query("BEGIN ISOLATION LEVEL SERIALIZABLE");transaccion=true;
@@ -128,26 +129,34 @@ export function crearImportacionLocal({habilitado=false,piloto,rolPrivado,pool,a
    const plan=await planImportacionLocal(copias,{identidad:original,inicio:p.inicio,ahora,condiciones,leerDia});
    const d=plan.dias.find(x=>x.fecha===fecha);
    exigir(d&&["preparar","ya_registrada"].includes(d.accion)&&igual({...d,accion:"preparar"},esperado),"ZX_CONFIRMACION_CAMBIADA");
-   const filas=prepararEscrituraLocal({dia:{...d,accion:"preparar"},identidad:original,trabajador,historico:h,ahora});
-   const ops=[filas.jornada.operacion_id,...filas.fichajes.map(f=>f.operacion_id)];
-   let jid,idsF;
-   if(d.accion==="ya_registrada"){
-    const r=await leerDia({identidad:original,fecha,operaciones:ops});
-    exigir(r.completo===true&&!r.colisionExterna&&r.jornadas.length===1,"ZX_INSERCION_NO_CONFIRMADA");
-    jid=r.jornadas[0].id;idsF=filas.fichajes.map(f=>r.fichajes.find(x=>x.operacion_id===f.operacion_id)?.id);
-    exigir(id(jid)&&idsF.every(id),"ZX_INSERCION_NO_CONFIRMADA");
-   }else{
-    jid=await insertar(c,"jornadas",filas.jornada);
-    idsF=[];for(const f of filas.fichajes)idsF.push(await insertar(c,"fichajes",{...f,jornada_id:jid}));
-    if(filas.extra)await insertar(c,"horas_extra_pro",{...filas.extra,jornada_id:jid});
-    if(filas.agenda)await insertar(c,"agenda_eventos",{...filas.agenda,origen_id:jid});
+   const grupos=prepararEscrituraDiaLocal({dia:{...d,accion:"preparar"},identidad:original,trabajador,historico:h,ahora});
+   const ops=grupos.flatMap(filas=>[filas.jornada.operacion_id,...filas.fichajes.map(f=>f.operacion_id)]);
+   const recibos=[];
+   const repetida=d.accion==="ya_registrada";
+   const remota=repetida?await leerDia({identidad:original,fecha,operaciones:ops}):null;
+   if(repetida)exigir(remota.completo===true&&!remota.colisionExterna&&remota.jornadas.length===grupos.length,"ZX_INSERCION_NO_CONFIRMADA");
+   for(const filas of grupos){
+    let jid,idsF;
+    if(repetida){
+     const coincidencias=remota.jornadas.filter(j=>j.operacion_id===filas.jornada.operacion_id);
+     exigir(coincidencias.length===1,"ZX_INSERCION_NO_CONFIRMADA");
+     jid=coincidencias[0].id;
+     idsF=filas.fichajes.map(f=>remota.fichajes.find(x=>x.operacion_id===f.operacion_id&&x.jornada_id===jid)?.id);
+     exigir(id(jid)&&idsF.every(id),"ZX_INSERCION_NO_CONFIRMADA");
+    }else{
+     jid=await insertar(c,"jornadas",filas.jornada);
+     idsF=[];for(const f of filas.fichajes)idsF.push(await insertar(c,"fichajes",{...f,jornada_id:jid}));
+     if(filas.extra)await insertar(c,"horas_extra_pro",{...filas.extra,jornada_id:jid});
+     if(filas.agenda)await insertar(c,"agenda_eventos",{...filas.agenda,origen_id:jid});
+    }
+    await verificarVinculos(c,jid,filas,{fichajes:idsF},{repetida});
+    recibos.push(Object.freeze({jornada_id:jid,operacion_id:filas.jornada.operacion_id}));
    }
-   await verificarVinculos(c,jid,filas,{fichajes:idsF},{repetida:d.accion==="ya_registrada"});
    const despues=await planImportacionLocal(copias,{identidad:original,inicio:p.inicio,ahora,condiciones,leerDia});
    exigir(despues.dias.find(x=>x.fecha===fecha)?.accion==="ya_registrada","ZX_INSERCION_NO_CONFIRMADA");
    exigir(igualIdentidad(await autenticar(credencial),p),"ZX_ACCESO_DENEGADO");
    confirmando=true;await c.query("COMMIT");transaccion=false;confirmando=false;
-   return Object.freeze({ok:true,fecha,jornada_id:jid,estado:d.accion==="ya_registrada"?"ya_registrada":"importada"});
+   return Object.freeze({ok:true,fecha,...(recibos.length===1?{jornada_id:recibos[0].jornada_id}:{}),jornadas:Object.freeze(recibos),estado:repetida?"ya_registrada":"importada"});
   }catch(e){
    if(transaccion)try{await c.query("ROLLBACK");}catch(_){}
    if(["40001","23505","40P01","55P03"].includes(e?.code))throw error("ZX_CONFLICTO_REMOTO");
