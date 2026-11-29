@@ -28,3 +28,5 @@ test("día abierto no consulta servidor",async()=>{let n=0;const r=await plan(va
 test("faltan extras en copia ya registrada",async()=>assert.equal((await plan({...base,horasExtra:[]})).dias[0].accion,"revisar"));
 test("identificadores de todas las operaciones se consultan",async()=>{let ids;await plan(vacio,[a],{leerDia:async x=>{ids=x.operaciones;return vacio}});assert.equal(ids.join(","),[u(1),u(2),u(3)].join(","));});
 test("resultado congelado y sin filas remotas",async()=>{const r=await plan(base);assert.ok(Object.isFrozen(r.dias[0].jornadas[0].fichajes[0]));assert.equal(JSON.stringify(r).includes("pagada"),false);});
+
+test("conserva clasificación del día verificado",async()=>{const r=await plan();assert.equal(r.dias[0].festivo,false);const festiva={...a,festivo:true};const r2=await plan(vacio,[festiva],{condiciones:()=>({festivo:true,objetivoSeg:0,precioCentimos:2000})});assert.equal(r2.dias[0].festivo,true);assert.equal(r2.dias[0].accion,"preparar");});
