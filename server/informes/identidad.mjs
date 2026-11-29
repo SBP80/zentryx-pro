@@ -1,4 +1,5 @@
-// Zentryx PRO - Identidad de servidor V4: verificación específica de Vehículos.
+// Zentryx PRO - Identidad de servidor V5: sesión de la aplicación principal.
+// V4: verificación específica de Vehículos.
 // V3: lectura privada de sesiones para Cloud.
 // V2: verificación común para informes y fichaje.
 // V1 conservada como comportamiento por defecto de informes. Candidato no desplegado.
@@ -60,6 +61,11 @@ function crearIdentidad({auth,issuer,sesionVigente,leerTrabajador,reloj=Date.now
 // Mantiene exactamente la interfaz y permiso V1 de informes.
 export function crearIdentidadInformes(opciones){
   return crearIdentidad(opciones,"zentryx_informes_habilitado");
+}
+// La aplicación principal exige su propia autorización administrativa.
+export function crearIdentidadAplicacion(opciones){
+  if(typeof opciones?.autorizarAplicacion!=="function")throw Error("Autorización de aplicación sin configurar.");
+  return crearIdentidad(opciones,"zentryx_app_habilitado",opciones.autorizarAplicacion);
 }
 // No activa permisos ni crea cuentas. La marca de fichaje debe ser concedida
 // por administración de confianza, y no sustituye al permiso actual del módulo.
