@@ -8,7 +8,7 @@ const p={verificado:true,propietario:uuid(1),usuario_id:uuid(2),empresa_id:"empr
 const op=uuid(3);
 const veh={tipo:"vehiculo_transferido",empresa_id:p.empresa_id,usuario_id:p.usuario_id,fecha:"2026-11-29",intento:1,operacion_id:op,clave:JSON.stringify([p.empresa_id,p.usuario_id,"vehiculo_transferido",op])};
 const laboral={tipo:"entrada",empresa_id:p.empresa_id,usuario_id:p.usuario_id,fecha:"2026-11-29",intento:2,clave:JSON.stringify([p.empresa_id,p.usuario_id,"2026-11-29","entrada",2])};
-const ec=createECDH("prime256v1");ec.generateKeys();
+const ec=createECDH("prime256v1");ec.setPrivateKey(Buffer.alloc(32,7));
 const pub=ec.getPublicKey().toString("base64url"),priv=ec.getPrivateKey().toString("base64url");
 // Clave de suscripción ficticia, independiente de cualquier dispositivo real.
 const sub={endpoint:"https://fcm.googleapis.com/fcm/send/zx-ficticio",keys:{p256dh:pub,auth:Buffer.alloc(16,7).toString("base64url")}};
