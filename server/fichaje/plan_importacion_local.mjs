@@ -1,10 +1,11 @@
+// V1002 - Conservar clasificación festiva verificada en el resultado.
 // V1001 - Plan de revisión de importaciones; no ejecuta INSERT, UPDATE ni DELETE.
 // El llamador servidor debe autenticar al titular y leer todos los registros del día,
 // incluidos movimientos por jornada y por fecha, extras y colisiones globales de UUID.
 // Antes de cualquier escritura será obligatorio repetir las comprobaciones bajo bloqueo.
 import {prepararRevisionLocal} from "../../src/core/fichaje_importacion_local.mjs";
 import {instanteFichaje} from "../../src/core/fichaje_offline_estado.mjs";
-export const ZX_VERSION="1001";
+export const ZX_VERSION="1002";
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const texto=v=>typeof v==="string"&&v.length>0&&v.length<=200&&v.trim()===v;
 const entero=v=>Number.isSafeInteger(v)&&v>=0;
@@ -90,7 +91,7 @@ export async function planImportacionLocal(textos,{identidad,inicio,ahora,condic
    else if(coincide(d,jornadas,r))accion="ya_registrada";
    else motivos.push("ZX_REGISTROS_EXISTENTES");
   }
-  dias.push({fecha:d.fecha,accion,motivos,jornadas,trabajoSeg:d.trabajoSeg,minutosExtra:d.minutosExtra,importeCentimos:d.importeCentimos});
+  dias.push({fecha:d.fecha,festivo:d.festivo,accion,motivos,jornadas,trabajoSeg:d.trabajoSeg,minutosExtra:d.minutosExtra,importeCentimos:d.importeCentimos});
  }
  return congelar({soloRevision:true,usuario_id:i.usuario_id,empresa_id:i.empresa_id,dias});
 }
