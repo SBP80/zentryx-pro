@@ -1,0 +1,44 @@
+name: Apertura transaccional candidata V1001
+on:
+  push:
+    branches: [pruebas-archivo-transporte-v1001]
+    paths:
+      - '.github/workflows/test-apertura-transaccional.yml'
+      - 'server/fichaje/apertura_transaccional_candidato_v1001.mjs'
+      - 'server/fichaje/plan_apertura_candidato_v1001.mjs'
+      - 'tests/fichaje/fixture_apertura_transaccional_v1.sql'
+      - 'tests/fichaje/apertura_transaccional_candidata.test.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: local_fixture_only
+          POSTGRES_DB: zx_apertura_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d zx_apertura_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGPASSWORD: local_fixture_only
+      ZX_TEST_DATABASE_URL: postgresql://postgres:local_fixture_only@127.0.0.1:5432/zx_apertura_test
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: |
+          set -eu
+          npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false pg@8.16.3
+          psql "$ZX_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/fichaje/fixture_pausas_v1.sql
+          psql "$ZX_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/fichaje/fixture_cierre_transaccional_v1.sql
+          psql "$ZX_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/fichaje/fixture_apertura_transaccional_v1.sql
+          node tests/fichaje/apertura_transaccional_candidata.test.mjs
