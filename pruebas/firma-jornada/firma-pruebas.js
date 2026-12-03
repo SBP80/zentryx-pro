@@ -1,7 +1,7 @@
-// ZX Firma de jornada Pruebas V1004. Entorno aislado, sin firma definitiva ni envíos.
+// ZX Firma de jornada Pruebas V1005. Entorno aislado, sin firma definitiva ni envíos.
 (function(){
 "use strict";
-const ZX_VERSION="1004",url="https://vgjojudvojnhmnmmlhnz.supabase.co",fecha="2026-11-30";
+const ZX_VERSION="1005",url="https://vgjojudvojnhmnmmlhnz.supabase.co",fecha="2026-11-30";
 const e=id=>document.getElementById(id);
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 let sesion=null,contexto=null,revision=0,ocupado=false,pendiente=null;
@@ -125,7 +125,7 @@ e("revisar").addEventListener("click",async()=>{
   for(const copia of dias){
    if(m!==revision||!vigente()||sesion.token!==token)throw Error("La sesión ha cambiado.");
    const fecha=copia.jornadas[0].fecha;
-   const r=await fetch("/api/fichaje/recuperacion-v1001",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({accion:"revisar",copia}),cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
+   const r=await fetch("/api/fichaje/recuperacion-v1001",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({accion:"revisar",copia}),cache:"no-store",credentials:"same-origin",redirect:"error",referrerPolicy:"no-referrer"});
    if(m!==revision||!vigente()||sesion.token!==token)throw Error("La sesión ha cambiado.");
    const v=window.ZX_REVISION_COPIAS.interpretar(await r.json(),fecha);
    if(m!==revision||!vigente()||sesion.token!==token)throw Error("La sesión ha cambiado.");
