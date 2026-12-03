@@ -1,7 +1,7 @@
-// ZX Firma de jornada Pruebas V1003. Entorno aislado, sin firma definitiva ni envíos.
+// ZX Firma de jornada Pruebas V1004. Entorno aislado, sin firma definitiva ni envíos.
 (function(){
 "use strict";
-const ZX_VERSION="1003",url="https://vgjojudvojnhmnmmlhnz.supabase.co",fecha="2026-11-30";
+const ZX_VERSION="1004",url="https://vgjojudvojnhmnmmlhnz.supabase.co",fecha="2026-11-30";
 const e=id=>document.getElementById(id);
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 let sesion=null,contexto=null,revision=0,ocupado=false,pendiente=null;
@@ -12,7 +12,7 @@ function estado(s){e("estado").textContent=s;}
 function vigente(){return !!(sesion&&Date.now()<sesion.vence);}
 function botones(){e("guardar").disabled=ocupado||!vigente()||!contexto||(!pendiente&&longitud<15);e("borrar").disabled=ocupado||!!pendiente;}
 function limpiarLienzo(){ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.strokeStyle="#172e48";ctx.lineWidth=7;ctx.lineCap="round";ctx.lineJoin="round";longitud=0;trazo=null;botones();}
-function cerrar(){revision++;sesion=null;contexto=null;pendiente=null;ocupado=false;e("clave").value="";e("jornada").hidden=true;e("acceso").hidden=false;e("captura").hidden=true;e("totales").replaceChildren();e("eventos").replaceChildren();limpiarLienzo();}
+function cerrar(){revision++;sesion=null;contexto=null;pendiente=null;ocupado=false;e("clave").value="";e("jornada").hidden=true;e("acceso").hidden=false;e("captura").hidden=true;e("totales").replaceChildren();e("eventos").replaceChildren();e("copia").value="";e("copia").disabled=false;e("revisar").disabled=false;e("resultadosCopia").replaceChildren();e("revisionCopias").open=false;limpiarLienzo();}
 function key(){const v=window.ZX_FIRMA_PRUEBAS_CONFIG?.clavePublica;if(typeof v!=="string"||!v.startsWith("sb_publishable_"))throw Error("Conexión no configurada.");return v;}
 async function rpc(nombre,body){
  if(!vigente()||!["zx_firma_contexto_v2","zx_firma_estado_v2","zx_firma_guardar_v2","zx_parte_semanal_v2","zx_horas_extra_semanal_v2"].includes(nombre))throw Error("Vuelve a iniciar sesión.");
@@ -110,6 +110,32 @@ e("extras").addEventListener("click",async()=>{
   estado("Borrador semanal preparado. Envío bloqueado.");
  }catch(err){if(enlace)URL.revokeObjectURL(enlace);ventana.close();estado(err?.message||"No se pudo abrir el PDF.");}
  finally{ocupado=false;e("extras").disabled=false;botones();}
+});
+
+e("revisar").addEventListener("click",async()=>{
+ if(!vigente()||ocupado)return;
+ const archivo=e("copia").files?.[0];
+ if(!archivo||archivo.size<1||archivo.size>262144){estado("Selecciona una copia JSON de hasta 256 KB.");return;}
+ const m=revision,token=sesion.token;
+ ocupado=true;e("revisar").disabled=true;e("copia").disabled=true;botones();e("resultadosCopia").replaceChildren();estado("Comprobando copia...");
+ try{
+  const c=JSON.parse(await archivo.text());
+  const dias=window.ZX_REVISION_COPIAS.separar(c);
+  let correctas=0;
+  for(const copia of dias){
+   if(m!==revision||!vigente()||sesion.token!==token)throw Error("La sesión ha cambiado.");
+   const fecha=copia.jornadas[0].fecha;
+   const r=await fetch("/api/fichaje/recuperacion-v1001",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({accion:"revisar",copia}),cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
+   if(m!==revision||!vigente()||sesion.token!==token)throw Error("La sesión ha cambiado.");
+   const v=window.ZX_REVISION_COPIAS.interpretar(await r.json(),fecha);
+   if(m!==revision||!vigente()||sesion.token!==token)throw Error("La sesión ha cambiado.");
+   const p=document.createElement("p");p.textContent=fecha.split("-").reverse().join("/")+" · "+v.texto;e("resultadosCopia").append(p);
+   if(v.correcto)correctas++;
+   if(r.status===401||r.status===403||r.status>=500)throw Error("Revisión detenida. No se ha guardado ningún registro.");
+  }
+  estado(correctas+" de "+dias.length+" jornadas aptas para revisión. Ninguna guardada.");
+ }catch(err){if(m===revision)estado(err?.message||"No se pudo revisar la copia.");}
+ finally{if(m===revision){ocupado=false;e("revisar").disabled=false;e("copia").disabled=false;botones();}}
 });
 e("salir").addEventListener("click",()=>{cerrar();estado("Sesión local cerrada.");});
 window.addEventListener("pagehide",ev=>{if(!ev.persisted)cerrar();});
