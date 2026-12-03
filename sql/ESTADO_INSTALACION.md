@@ -211,3 +211,10 @@ No activar avisos ni vincular cuentas reales sin comprobar la autorización y lo
 - tests/fichaje/cola_cotejo.test.mjs y .github/workflows/test-cola-cotejo.yml, commits 1fd6d9b24ba410b8e54ad8e20e55157ff9183e81 y 646abc83b7a172406109d0547af8d7e57965d274, comprueban el adaptador IndexedDB con emulador y dos conexiones. No son pruebas en Safari real. Pendiente conectar a la aplicación local completa V1001 (no localizada), captura de fichajes nuevos y transporte de escritura autorizado. No desplegado. Sin SQL nuevo ni cambios en datos, sin avisos ni envíos.
 
 - CI 47217227156, job 144649813703, concluido correctamente: siete pruebas de almacenamiento y cola con fake-indexeddb. Se confirma persistencia al reabrir conexiones, duplicados concurrentes y rechazo de modificación, aislamiento y recuperación tras caída de red. No se acredita persistencia en Safari ni escritura remota automática.
+
+
+## Cotejo local desde V1008 — 03/12/2026
+
+- src/core/fichaje_cotejo_controlador_pruebas.mjs V1001, commit 468f7b9f50f7fc41aa5fc67d3604f4b403d533fd: siete comprobaciones simuladas correctas de conservación explícita, reconexión, sesión cambiada y solicitudes concurrentes. Conecta IndexedDB con RPC de solo lectura existente.
+- index.html y firma-pruebas.js V1008, commit ff1eedbc4cde5a002dbd973dc929a6ff763da182: ocho comprobaciones estructurales correctas. Botón de conservación local explícita, cotejo al entrar y al volver la conexión, separación por identidad autenticada y limpieza visual al cerrar sesión. Conserva los archivos originales. Las copias quedan en ese origen de navegador incluso tras cerrar sesión; no acredita sincronización del dispositivo ni escribe jornadas automáticamente. No se ha modificado la app local V1001.
+- Preview dpl_6XdA9R11tzrRjHzYYVdcBrT33fXp READY, target null y sin alias; archivos de cola y controlador presentes. V1007 conservada. Pendiente comprobar almacenamiento y reconexión en Safari real; la versión nueva tiene un origen distinto y no comparte el almacenamiento local de otros previews. No hay cambios SQL ni de Producción.
