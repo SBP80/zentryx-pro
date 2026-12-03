@@ -117,3 +117,10 @@ No activar avisos ni vincular cuentas reales sin comprobar la autorización y lo
 - src/core/extras_semanal_pruebas.js V1001, commit f4e459eaabc0cd85ce9931874fbdab7fa7ddd7ab. Reutiliza cálculo de horas_extra.js con hora de Madrid y días sin registros pendientes. 12 pruebas automáticas superadas. Lectura autenticada posterior: periodo 27/11–03/12, 139 minutos, 34,75 EUR, tramo 16:00:27–18:19:37 del lunes, seis días sin registros por revisar. No genera ni envía documentos definitivos. Producción sin cambios.
 
 - PDF de horas extra V1003 validado manualmente en Safari iPhone el 03/12/2026 a las 21:13: periodo 27/11–03/12, 2 h 19 min, 34,75 EUR, tramo 16:00:27–18:19:37, seis días sin registros y aviso de borrador visible. Commit 29d291caee25c2cff16313dc42f54949c39edda7. V1002 conservada; sin envíos reales.
+
+
+## Recuperación del importador — 03/12/2026
+
+- V1030 conserva la confirmación definitiva del piloto original; no se ha ampliado su alcance. El conector de Vercel sigue entregando incompleto el código de confirmación. No sustituirlo con una copia parcial ni saltar sus controles con escrituras administrativas.
+- Nuevo candidato de revisión local en server/fichaje/revision_copia_recuperacion_v1001.mjs, commit f95642ca52cae7c93920f79e3fc1f5608ef538a1. Once comprobaciones de cálculo y rechazo con dependencias simuladas correctas. Las huellas diarias SHA256 de las copias originales del 1 y 2 de diciembre se recalcularon independientemente y coinciden con las condiciones verificadas. No se han publicado datos personales ni importado jornadas adicionales.
+- Se mantiene el rol servidor de importación existente, sin conceder permisos nuevos. El horario actual de Pruebas sigue coincidiendo con las condiciones verificadas. El nuevo candidato es solo lectura y aún no está desplegado. Falta completar y validar el transporte de confirmación con el rol restringido.
