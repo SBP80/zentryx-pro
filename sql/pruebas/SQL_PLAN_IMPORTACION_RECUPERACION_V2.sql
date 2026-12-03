@@ -1,0 +1,35 @@
+-- Plan de importacion recuperado V2. Solo lectura; exclusivamente Pruebas.
+-- Invocador: rol servidor existente. No se publica en la API ni escribe datos.
+CREATE FUNCTION zx_fichaje_privado.plan_recuperacion_v2(p_usuario uuid,p_copia jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' SET timezone='UTC' AS $f$
+DECLARE u record; ci record; j jsonb; a jsonb; b jsonb; d date; v_ini timestamptz; v_fin timestamptz; v_exportada timestamptz; canon text; huella text; seg int; objetivo int; extra int; mins int; tarifa numeric;
+BEGIN
+ IF current_user<>'zx_fichaje_importacion_prueba' OR p_usuario IS NULL OR zx_fichaje_privado.identidad_importacion(p_usuario::text) IS DISTINCT FROM true THEN RAISE EXCEPTION 'ZX_SESION_INVALIDA' USING ERRCODE='42501';END IF;
+ SELECT id,empresa_id,rol INTO u FROM public.usuarios WHERE id=p_usuario AND activo AND lower(estado)='activo' AND empresa_id='allcalor-pruebas' AND lower(rol) IN ('desarrollador','developer','dev');
+ IF NOT FOUND THEN RAISE EXCEPTION 'ZX_ALCANCE_NO_AUTORIZADO' USING ERRCODE='42501';END IF;
+ IF jsonb_typeof(p_copia) IS DISTINCT FROM 'object' OR NOT (p_copia ?& ARRAY['exportado_en','version','zona','origen','jornadas']) OR (SELECT count(*) FROM jsonb_object_keys(p_copia))<>5 OR p_copia->'version' IS DISTINCT FROM '1'::jsonb OR p_copia->>'zona' IS DISTINCT FROM 'Europe/Madrid' OR p_copia->>'origen' IS DISTINCT FROM 'zx_fichaje_local_provisional' OR jsonb_typeof(p_copia->'jornadas') IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'ZX_COPIA_INVALIDA' USING ERRCODE='22023';END IF;
+ IF jsonb_array_length(p_copia->'jornadas')<>1 THEN RAISE EXCEPTION 'ZX_MULTIJORNADA_PENDIENTE' USING ERRCODE='22023';END IF;
+ j:=p_copia->'jornadas'->0;
+ IF jsonb_typeof(j) IS DISTINCT FROM 'object' OR NOT (j ?& ARRAY['id','fecha','festivo','eventos']) OR (SELECT count(*) FROM jsonb_object_keys(j))<>4 OR j->'festivo' IS DISTINCT FROM 'false'::jsonb OR jsonb_typeof(j->'eventos') IS DISTINCT FROM 'array' OR coalesce(j->>'fecha','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN RAISE EXCEPTION 'ZX_JORNADA_INVALIDA' USING ERRCODE='22023';END IF;
+ IF jsonb_array_length(j->'eventos')<>2 THEN RAISE EXCEPTION 'ZX_JORNADA_INVALIDA' USING ERRCODE='22023';END IF;
+ a:=j->'eventos'->0;b:=j->'eventos'->1;
+ IF jsonb_typeof(a) IS DISTINCT FROM 'object' OR jsonb_typeof(b) IS DISTINCT FROM 'object' OR NOT (a ?& ARRAY['id','tipo','fecha']) OR NOT (b ?& ARRAY['id','tipo','fecha']) OR (SELECT count(*) FROM jsonb_object_keys(a))<>3 OR (SELECT count(*) FROM jsonb_object_keys(b))<>3 OR a->>'tipo' IS DISTINCT FROM 'entrada' OR b->>'tipo' IS DISTINCT FROM 'salida' THEN RAISE EXCEPTION 'ZX_COPIA_INVALIDA' USING ERRCODE='22023';END IF;
+ IF EXISTS(SELECT 1 FROM unnest(ARRAY[j->>'id',a->>'id',b->>'id']) x WHERE x IS NULL OR x !~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$') OR (SELECT count(DISTINCT x) FROM unnest(ARRAY[j->>'id',a->>'id',b->>'id']) x)<>3 THEN RAISE EXCEPTION 'ZX_COPIA_INVALIDA' USING ERRCODE='22023';END IF;
+ IF EXISTS(SELECT 1 FROM unnest(ARRAY[a->>'fecha',b->>'fecha',p_copia->>'exportado_en']) x WHERE x IS NULL OR x !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$') THEN RAISE EXCEPTION 'ZX_COPIA_INVALIDA' USING ERRCODE='22023';END IF;
+ d:=(j->>'fecha')::date;v_ini:=(a->>'fecha')::timestamptz;v_fin:=(b->>'fecha')::timestamptz;v_exportada:=(p_copia->>'exportado_en')::timestamptz;
+ IF to_char(v_ini,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')<>a->>'fecha' OR to_char(v_fin,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')<>b->>'fecha' OR to_char(v_exportada,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')<>p_copia->>'exportado_en' OR d::text<>j->>'fecha' OR d>=(clock_timestamp() AT TIME ZONE 'Europe/Madrid')::date OR v_fin<=v_ini OR v_exportada<v_fin OR (v_ini AT TIME ZONE 'Europe/Madrid')::date<>d OR (v_fin AT TIME ZONE 'Europe/Madrid')::date<>d THEN RAISE EXCEPTION 'ZX_JORNADA_INVALIDA' USING ERRCODE='22023';END IF;
+ IF (v_ini AT TIME ZONE 'Europe/Madrid')::time<time '06:00' OR (v_fin AT TIME ZONE 'Europe/Madrid')::time>=time '22:00' THEN RAISE EXCEPTION 'ZX_TRAMO_NOCTURNO_PENDIENTE' USING ERRCODE='22023';END IF;
+ SELECT * INTO ci FROM zx_fichaje_privado.condiciones_importacion WHERE usuario_id=p_usuario AND empresa_id=u.empresa_id AND fecha=d ORDER BY revision DESC LIMIT 1;
+ IF NOT FOUND OR ci.verificado IS DISTINCT FROM true OR ci.sin_ausencias IS DISTINCT FROM true OR ci.festivo IS DISTINCT FROM false THEN RAISE EXCEPTION 'ZX_CONDICIONES_NO_VERIFICADAS' USING ERRCODE='22023';END IF;
+ canon:=replace(json_build_object('version',1,'zona','Europe/Madrid','origen','zx_fichaje_local_provisional','fecha',j->>'fecha','jornadas',json_build_array(json_build_object('id',j->>'id','fecha',j->>'fecha','festivo',false,'eventos',json_build_array(json_build_object('id',a->>'id','tipo','entrada','fecha',a->>'fecha'),json_build_object('id',b->>'id','tipo','salida','fecha',b->>'fecha')))))::text,' ','');
+ huella:=encode(sha256(convert_to(canon,'UTF8')),'hex');
+ IF substring(ci.evidencia from 'ZX_SHA256_DIA_V1=([a-f0-9]{64})') IS DISTINCT FROM huella THEN RAISE EXCEPTION 'ZX_HUELLA_NO_CONFIRMADA' USING ERRCODE='22023';END IF;
+ IF ci.snapshot->'config_es_dia_laborable' IS DISTINCT FROM 'true'::jsonb OR coalesce(ci.snapshot->>'config_minutos_dia','') !~ '^[0-9]{1,4}$' OR coalesce(ci.snapshot->>'config_precio_extra','') !~ '^[0-9]{1,6}(\.[0-9]{1,2})?$' THEN RAISE EXCEPTION 'ZX_CONFIG_INVALIDA' USING ERRCODE='22023';END IF;
+ objetivo:=(ci.snapshot->>'config_minutos_dia')::int*60;tarifa:=(ci.snapshot->>'config_precio_extra')::numeric;
+ IF objetivo NOT BETWEEN 60 AND 86400 THEN RAISE EXCEPTION 'ZX_CONFIG_INVALIDA' USING ERRCODE='22023';END IF;
+ IF EXISTS(SELECT 1 FROM public.jornadas x WHERE x.usuario_id=p_usuario::text AND x.empresa_id=u.empresa_id AND (x.fecha=d OR x.estado IS DISTINCT FROM 'cerrada' OR x.operacion_id=(j->>'id')::uuid OR (x.entrada<v_fin AND x.salida>v_ini))) OR EXISTS(SELECT 1 FROM public.fichajes x WHERE x.usuario_id=p_usuario::text AND x.empresa_id=u.empresa_id AND (x.operacion_id IN ((a->>'id')::uuid,(b->>'id')::uuid) OR (x.created_at AT TIME ZONE 'Europe/Madrid')::date=d)) OR EXISTS(SELECT 1 FROM public.horas_extra_pro x WHERE x.usuario_id=p_usuario::text AND x.empresa_id=u.empresa_id AND x.fecha=d) THEN RAISE EXCEPTION 'ZX_COINCIDENCIAS' USING ERRCODE='22023';END IF;
+ seg:=floor(extract(epoch FROM v_fin-v_ini))::int;extra:=greatest(0,seg-objetivo);mins:=extra/60;
+ RETURN jsonb_build_object('version',2,'fecha',d,'revision',ci.revision,'huella',huella,'segundos_trabajados',seg,'segundos_objetivo',objetivo,'segundos_extra',extra,'minutos_extra',mins,'importe',round(mins*tarifa/60,2),'escritura_permitida',false);
+END $f$;
+REVOKE ALL ON FUNCTION zx_fichaje_privado.plan_recuperacion_v2(uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION zx_fichaje_privado.plan_recuperacion_v2(uuid,jsonb) TO zx_fichaje_importacion_prueba;
