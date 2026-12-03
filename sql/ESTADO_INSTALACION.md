@@ -70,3 +70,14 @@ No activar avisos ni vincular cuentas reales sin comprobar la autorización y lo
 - Activación del piloto no realizada: operación bloqueada por controles de seguridad de la herramienta. Consulta posterior confirmó cero tareas activas, cero empresas habilitadas y cero reservas. No intentar eludir el bloqueo.
 - Producción app/index V3677, Fichaje V3168, receptor `sw-avisos.js` V1. Receptor idéntico en main y Desarrollo. Se revisan cuatro textos de fichaje, tags independientes y acceso normal al tocar la notificación.
 - Limitación: si la aplicación está abierta en otro módulo, el receptor V1 enfoca la ventana existente sin garantizar la navegación a Fichaje. Pendiente tratar en un cambio separado y probar en iPhone. No se ha modificado el receptor ni la aplicación de Producción.
+
+
+## Archivo semanal de Pruebas — 03/12/2026
+
+- Exclusivamente base de Pruebas. Producción mantiene app/index V3677 y no tiene la tabla de archivo semanal.
+- Migraciones aplicadas: zx_pruebas_archivo_informes_v1_servidor_privado; zx_pruebas_archivo_reserva_unica_periodo; zx_pruebas_archivo_lectura_propia_sesion_v1.
+- 28 comprobaciones SQL superadas. Lectura autenticada limitada a documentos enviados del propietario, trabajador, empresa y sesión vigentes, con módulo autorizado. Sin escrituras de navegador. Se conserva el PDF exacto y no se permiten dos reservas de envío del mismo trabajador, tipo y periodo.
+- Transporte de lectura V1001 en src/core/informes_archivo_transporte.js (14 comprobaciones automatizadas). Pantalla aislada V1001 en pruebas/archivo-semanal, publicada desde el commit 800781a34af8ba31cb0698621a51d0da9fb14ff0. Acceso y apertura del PDF de horas normales validados manualmente en Safari iPhone el 03/12/2026.
+- Dos registros de demostración exclusivamente en Pruebas, identificados por comprobantes ZX-PRUEBA-ARCHIVO-normales y ZX-PRUEBA-ARCHIVO-extras. Son simulaciones; no son comprobantes de proveedores. No migrar a Producción.
+- El archivo semanal no está instalado en Producción. No modificar la autorización del piloto de avisos ni activar los envíos reales. Falta validar documentos contra datos laborales y configurar proveedores y destinatarios autorizados. No aceptar el PDF de horas normales con firmas locales como documento definitivo.
+- Prueba de servicio de envío con PostgreSQL desechable y proveedores ficticios añadida en tests/informes/envio_postgres.test.mjs y .github/workflows/test-envio-postgres.yml. Resultado de esta ejecución pendiente de verificar.
