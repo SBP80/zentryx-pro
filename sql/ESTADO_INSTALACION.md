@@ -115,3 +115,5 @@ No activar avisos ni vincular cuentas reales sin comprobar la autorización y lo
 
 - SQL_EXTRAS_SEMANAL_V2.sql en sql/pruebas, commit da9070915b4e8278deffd8144cb609711ef0729a. Migración zx_pruebas_extras_semanal_v2 aplicada en Pruebas. Nueve pruebas reversibles superadas.
 - src/core/extras_semanal_pruebas.js V1001, commit f4e459eaabc0cd85ce9931874fbdab7fa7ddd7ab. Reutiliza cálculo de horas_extra.js con hora de Madrid y días sin registros pendientes. 12 pruebas automáticas superadas. Lectura autenticada posterior: periodo 27/11–03/12, 139 minutos, 34,75 EUR, tramo 16:00:27–18:19:37 del lunes, seis días sin registros por revisar. No genera ni envía documentos definitivos. Producción sin cambios.
+
+- PDF de horas extra V1003 validado manualmente en Safari iPhone el 03/12/2026 a las 21:13: periodo 27/11–03/12, 2 h 19 min, 34,75 EUR, tramo 16:00:27–18:19:37, seis días sin registros y aviso de borrador visible. Commit 29d291caee25c2cff16313dc42f54949c39edda7. V1002 conservada; sin envíos reales.
