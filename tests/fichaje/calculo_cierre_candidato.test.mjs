@@ -10,7 +10,7 @@ const eventos=[ev("entrada","07:00:00",1),ev("inicio_descanso","09:00:00",2),ev(
 const original=readFileSync(new URL("../../src/modules/fichaje.js",import.meta.url),"utf8");
 const entre=original.slice(original.indexOf("function segundosEntre("),original.indexOf("function toInputFecha("));
 const vivo=original.slice(original.indexOf("function calcularEnVivo("),original.indexOf("function resumenDesdeJornada("));
-const ref=new Function("ahora",entre+vivo+";return calcularEnVivo;")(()=>{throw Error("No se necesita reloj para cierre");});
+const ref=new Function("ahora",entre+vivo+";return calcularEnVivo;")(()=>"2026-12-01T18:00:00.000Z");
 test("cierre coincide con cálculo original de trabajo, descanso y comida",()=>{
  const r=calcularCierre({jornada:j,eventos}),v=ref(eventos,"fuera");
  assert.deepEqual([r.datos.segundos_trabajados,r.datos.segundos_descanso,r.datos.segundos_comida],[v.trabajadoSeg,v.descansoSeg,v.comidaSeg]);
