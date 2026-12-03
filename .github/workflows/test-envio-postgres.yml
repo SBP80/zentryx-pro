@@ -1,0 +1,52 @@
+name: Archivo y envio de informes con PostgreSQL
+on:
+  push:
+    branches: [pruebas-archivo-transporte-v1001]
+    paths:
+      - 'tests/informes/envio_postgres.test.mjs'
+      - 'server/informes/envio.mjs'
+      - '.github/workflows/test-envio-postgres.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: zx_archivo_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d zx_archivo_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGPASSWORD: local_test_only
+      ZX_TEST_DATABASE_URL: postgresql://postgres:local_test_only@127.0.0.1:5432/zx_archivo_test
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Preparar base local y archivo
+        run: |
+          psql "$ZX_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE anon NOLOGIN;
+          CREATE ROLE authenticated NOLOGIN;
+          CREATE ROLE service_role NOLOGIN BYPASSRLS;
+          CREATE SCHEMA auth;
+          CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULL::uuid $$;
+          CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT '{}'::jsonb $$;
+          SQL
+          psql "$ZX_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/pendientes/SQL_ARCHIVO_INFORMES_V1.sql
+          psql "$ZX_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE UNIQUE INDEX zx_archivo_reserva_unica_periodo ON public.informes_semanales_archivo(empresa_id,usuario_id,tipo,desde,hasta) WHERE estado IN ('enviando','incierto','enviado','fallido')"
+      - name: Instalar cliente PostgreSQL solo para pruebas
+        run: npm install --prefix "$RUNNER_TEMP/zx-pg" --no-save --ignore-scripts pg@8.16.3
+      - name: Ejecutar pruebas sin proveedores reales
+        run: NODE_PATH="$RUNNER_TEMP/zx-pg/node_modules" node --test tests/informes/envio_postgres.test.mjs tests/informes/envio.test.mjs tests/informes/proveedores.test.mjs tests/informes/destinatarios.test.mjs
