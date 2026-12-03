@@ -1,4 +1,4 @@
-// ZX revisión de copias acumulativas V1001. Solo lectura; no modifica el original.
+// ZX revisión de copias acumulativas V1002. Revisión y confirmación limitada; conserva la copia original.
 (function(){
 "use strict";
 const dia=/^\d{4}-\d{2}-\d{2}$/;
@@ -27,5 +27,18 @@ function interpretar(r,fecha){
  const s=a.segundos_trabajados,tiempo=[Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(n=>String(n).padStart(2,"0")).join(":");
  return {fecha,correcto:true,texto:"Revisión correcta · "+tiempo+" trabajadas · "+Math.floor(a.minutos_extra/60)+" h "+String(a.minutos_extra%60).padStart(2,"0")+" min extra · "+a.importe.toLocaleString("es-ES",{style:"currency",currency:"EUR"})+" · Sin guardar."};
 }
-window.ZX_REVISION_COPIAS=Object.freeze({separar,interpretar});
+const piloto=new Set(["2026-12-01","2026-12-02"]);
+function preparar(r,copia){
+ const fecha=copia?.jornadas?.[0]?.fecha;
+ if(!piloto.has(fecha)||copia.jornadas.length!==1||!interpretar(r,fecha).correcto)return null;
+ const a=r.resultado;
+ if(a.revision<1)return null;
+ return {accion:"confirmar",copia:JSON.parse(JSON.stringify(copia)),huella:a.huella,revision:a.revision,esperado:{fecha,segundos_trabajados:a.segundos_trabajados,minutos_extra:a.minutos_extra,importe:a.importe}};
+}
+function confirmar(r,p){
+ const a=r?.resultado;
+ if(r?.version!=="1001"||r.codigo!=="ZX_IMPORTACION_GUARDADA"||r.guardado!==true||a?.version!==2||a.pendiente_commit!==undefined||a.fecha!==p.esperado.fecha||a.huella!==p.huella||a.revision!==p.revision||a.segundos_trabajados!==p.esperado.segundos_trabajados||a.minutos_extra!==p.esperado.minutos_extra||a.importe!==p.esperado.importe||a.fichajes!==2||!Number.isSafeInteger(a.jornada_id)||a.jornada_id<1||a.extra_registros!==(a.minutos_extra>0?1:0))throw Error("Guardado no confirmado. Revisa las jornadas antes de repetir.");
+ return true;
+}
+window.ZX_REVISION_COPIAS=Object.freeze({separar,interpretar,preparar,confirmar});
 })();
