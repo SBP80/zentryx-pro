@@ -1,0 +1,23 @@
+name: Cola de cotejo fichaje V1001
+on:
+  push:
+    branches: [pruebas-archivo-transporte-v1001]
+    paths:
+      - '.github/workflows/test-cola-cotejo.yml'
+      - 'src/core/fichaje_cola_cotejo_pruebas.mjs'
+      - 'tests/fichaje/cola_cotejo.test.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cola:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Instalar emulador IndexedDB aislado
+        run: npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false fake-indexeddb@6.0.0
+      - name: Pruebas de cola
+        run: node --test tests/fichaje/cola_cotejo.test.mjs
