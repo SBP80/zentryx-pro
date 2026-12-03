@@ -81,3 +81,12 @@ No activar avisos ni vincular cuentas reales sin comprobar la autorización y lo
 - Dos registros de demostración exclusivamente en Pruebas, identificados por comprobantes ZX-PRUEBA-ARCHIVO-normales y ZX-PRUEBA-ARCHIVO-extras. Son simulaciones; no son comprobantes de proveedores. No migrar a Producción.
 - El archivo semanal no está instalado en Producción. No modificar la autorización del piloto de avisos ni activar los envíos reales. Falta validar documentos contra datos laborales y configurar proveedores y destinatarios autorizados. No aceptar el PDF de horas normales con firmas locales como documento definitivo.
 - Prueba de servicio de envío con PostgreSQL desechable y proveedores ficticios añadida en tests/informes/envio_postgres.test.mjs y .github/workflows/test-envio-postgres.yml. Ejecución GitHub Actions 47186619756, job 144540249878: 56 pruebas correctas, 0 fallos. PostgreSQL local real; proveedores ficticios. Incluye confirmaciones simultáneas, preservación del PDF, aislamiento y bloqueo de reenvíos ante resultado incierto.
+
+
+## Contexto de firma V2 — 03/12/2026
+
+- SQL_CONTEXTO_FIRMA_V2.sql en sql/pruebas, commit bb7a84824273ec75f374313d0091520b990408f7.
+- Migración zx_pruebas_contexto_firma_v2 aplicada únicamente en Pruebas, tras nueve comprobaciones SQL reversibles. No ejecutar de nuevo.
+- RPC public.zx_firma_contexto_v2(date) de solo lectura, con función privada que verifica vínculo de trabajador, sesión vigente, empresa y módulo Fichaje. Devuelve los datos laborales del día sin coordenadas ni direcciones. Rechaza días futuros, fines de semana, jornadas incompletas e identidades no autorizadas.
+- Comprobación posterior: 30/11/2026, 1 jornada, 2 fichajes, 37149 segundos trabajados, 28800 de objetivo, 8349 extra. Permisos anónimos denegados, 2 PDF de prueba y registros anteriores conservados.
+- No se ha instalado la tabla de firmas ni se guardan firmas todavía. No considerar este contexto una firma definitiva ni un informe listo para envío. Producción sin cambios.
