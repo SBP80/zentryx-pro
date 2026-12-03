@@ -1,0 +1,21 @@
+name: Plan de movimientos local V1001
+on:
+  push:
+    branches: [pruebas-archivo-transporte-v1001]
+    paths:
+      - '.github/workflows/test-plan-movimientos.yml'
+      - 'pruebas/fichaje-local/src/core/plan_movimientos_v1001.mjs'
+      - 'pruebas/fichaje-local/original-v1001/**'
+      - 'tests/fichaje/plan_movimientos.test.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: node --test tests/fichaje/plan_movimientos.test.mjs
