@@ -1,0 +1,80 @@
+// ZX Firma de jornada Pruebas V1001. Entorno aislado, sin firma definitiva ni envíos.
+(function(){
+"use strict";
+const ZX_VERSION="1001",url="https://vgjojudvojnhmnmmlhnz.supabase.co",fecha="2026-11-30";
+const e=id=>document.getElementById(id);
+const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+let sesion=null,contexto=null,revision=0,ocupado=false,pendiente=null;
+const canvas=e("lienzo"),ctx=canvas.getContext("2d");
+if(!ctx)throw Error("Dibujo no disponible.");
+let trazo=null,longitud=0;
+function estado(s){e("estado").textContent=s;}
+function vigente(){return !!(sesion&&Date.now()<sesion.vence);}
+function botones(){e("guardar").disabled=ocupado||!vigente()||!contexto||(!pendiente&&longitud<15);e("borrar").disabled=ocupado||!!pendiente;}
+function limpiarLienzo(){ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.strokeStyle="#172e48";ctx.lineWidth=7;ctx.lineCap="round";ctx.lineJoin="round";longitud=0;trazo=null;botones();}
+function cerrar(){revision++;sesion=null;contexto=null;pendiente=null;ocupado=false;e("clave").value="";e("jornada").hidden=true;e("acceso").hidden=false;e("captura").hidden=true;e("totales").replaceChildren();e("eventos").replaceChildren();limpiarLienzo();}
+function key(){const v=window.ZX_FIRMA_PRUEBAS_CONFIG?.clavePublica;if(typeof v!=="string"||!v.startsWith("sb_publishable_"))throw Error("Conexión no configurada.");return v;}
+async function rpc(nombre,body){
+ if(!vigente()||!["zx_firma_contexto_v2","zx_firma_estado_v2","zx_firma_guardar_v2"].includes(nombre))throw Error("Vuelve a iniciar sesión.");
+ const m=revision,token=sesion.token;
+ const r=await fetch(url+"/rest/v1/rpc/"+nombre,{method:"POST",headers:{apikey:key(),Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify(body),cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
+ if(m!==revision||!vigente()||sesion.token!==token)throw Error("La sesión ha cambiado.");
+ if(!r.ok)throw Error(r.status===401||r.status===403?"Sesión o permiso no válido.":"No se pudo completar la operación. Revisa antes de repetir.");
+ const datos=await r.json();if(m!==revision||!vigente()||sesion.token!==token)throw Error("La sesión ha cambiado.");return datos;
+}
+function tiempo(s){if(!Number.isInteger(s)||s<0)throw Error("Tiempo no válido.");return [Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(n=>String(n).padStart(2,"0")).join(":");}
+function validar(c){
+ if(c?.version!==2||c.fecha!==fecha||!Array.isArray(c.jornadas)||c.jornadas.length!==1||!Array.isArray(c.fichajes)||c.fichajes.length!==2)throw Error("Jornada de prueba no disponible.");
+ const j=c.jornadas[0];
+ if(j.estado!=="cerrada"||c.fichajes[0].tipo!=="entrada"||c.fichajes[1].tipo!=="salida"||c.fichajes.some(f=>f.jornada_id!==j.id||!Number.isFinite(Date.parse(f.created_at))))throw Error("Jornada incompleta.");
+ for(const n of ["segundos_trabajados","segundos_objetivo","segundos_extra"])tiempo(j[n]);
+ return c;
+}
+function pintar(c){
+ const j=c.jornadas[0],grid=e("totales");grid.replaceChildren();
+ for(const [label,n] of [["Trabajado",j.segundos_trabajados],["Objetivo",j.segundos_objetivo],["Horas extra",j.segundos_extra]]){
+  const card=document.createElement("div"),s=document.createElement("span"),b=document.createElement("b");card.className="metric";s.textContent=label+" (h:min:s)";b.textContent=tiempo(n);card.append(s,b);grid.append(card);
+ }
+ e("eventos").textContent=c.fichajes.map(f=>(f.tipo==="entrada"?"Entrada: ":"Salida: ")+new Date(f.created_at).toLocaleTimeString("es-ES",{timeZone:"Europe/Madrid",hour:"2-digit",minute:"2-digit",second:"2-digit"})).join(" · ");
+}
+function mostrarFirma(s){
+ if(s?.fecha!==fecha||!["sin_firma","vigente","revisar"].includes(s.estado))throw Error("Estado de firma no válido.");
+ if(s.estado!=="sin_firma"&&(!uuid.test(String(s.id||""))||!Number.isFinite(Date.parse(s.firmada_en))))throw Error("Confirmación no válida.");
+ const ok=s.estado==="vigente";
+ e("estadoFirma").textContent=ok?"Marca de prueba guardada y comprobada":s.estado==="revisar"?"Los datos han cambiado. Revisa y dibuja otra X.":"Sin marca de prueba guardada";
+ e("estadoFirma").className=ok?"notice ok":"notice";e("captura").hidden=ok;botones();
+}
+async function entrar(correo,clave){
+ const m=++revision,r=await fetch(url+"/auth/v1/token?grant_type=password",{method:"POST",headers:{apikey:key(),"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({email:correo,password:clave}),cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
+ if(!r.ok)throw Error("Comprueba tu cuenta de Pruebas.");
+ const s=await r.json();if(m!==revision)return;
+ if(!uuid.test(String(s.user?.id||""))||s.user.is_anonymous!==false||s.user.role!=="authenticated"||typeof s.access_token!=="string"||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(s.access_token)||!Number.isFinite(s.expires_in)||s.expires_in<=0)throw Error("Cuenta no autorizada.");
+ sesion={token:s.access_token,vence:Date.now()+s.expires_in*1000};
+ contexto=validar(await rpc("zx_firma_contexto_v2",{p_fecha:fecha}));
+ const f=await rpc("zx_firma_estado_v2",{p_fecha:fecha});
+ if(m!==revision)return;
+ pintar(contexto);e("acceso").hidden=true;e("jornada").hidden=false;mostrarFirma(f);estado("");
+}
+function punto(ev){const b=canvas.getBoundingClientRect();return{x:Math.max(0,Math.min(canvas.width,(ev.clientX-b.left)*canvas.width/b.width)),y:Math.max(0,Math.min(canvas.height,(ev.clientY-b.top)*canvas.height/b.height))};}
+canvas.addEventListener("pointerdown",ev=>{if(ocupado||pendiente||trazo||!vigente())return;ev.preventDefault();canvas.setPointerCapture(ev.pointerId);trazo={...punto(ev),id:ev.pointerId};});
+canvas.addEventListener("pointermove",ev=>{if(!trazo||trazo.id!==ev.pointerId||ocupado||pendiente)return;ev.preventDefault();const p=punto(ev);ctx.beginPath();ctx.moveTo(trazo.x,trazo.y);ctx.lineTo(p.x,p.y);ctx.stroke();longitud+=Math.hypot(p.x-trazo.x,p.y-trazo.y);trazo={...p,id:ev.pointerId};botones();});
+for(const tipo of ["pointerup","pointercancel","lostpointercapture"])canvas.addEventListener(tipo,ev=>{if(trazo?.id===ev.pointerId)trazo=null;});
+e("borrar").addEventListener("click",()=>{if(!ocupado&&!pendiente)limpiarLienzo();});
+e("guardar").addEventListener("click",async()=>{
+ if(ocupado||!vigente()||!contexto||(!pendiente&&longitud<15))return;
+ ocupado=true;botones();estado("Guardando marca de prueba...");
+ try{
+  if(!pendiente){const png=canvas.toDataURL("image/png");if(png.length>350000)throw Error("Dibujo demasiado grande.");pendiente={p_fecha:fecha,p_firma_png:png,p_contexto:contexto,p_solicitud:crypto.randomUUID()};}
+  const r=await rpc("zx_firma_guardar_v2",pendiente);
+  if(r?.estado!=="vigente"||r.fecha!==fecha||!uuid.test(String(r.id||"")))throw Error("Guardado no confirmado.");
+  const f=await rpc("zx_firma_estado_v2",{p_fecha:fecha});
+  if(f?.id!==r.id||f.estado!=="vigente")throw Error("Estado pendiente de comprobar.");
+  pendiente=null;mostrarFirma(f);estado("Guardado confirmado por el servidor. Prueba completada.");
+ }catch(err){estado((err?.message||"Resultado pendiente.")+" Si reintentas, se usará la misma solicitud.");}
+ finally{ocupado=false;botones();}
+});
+e("login").addEventListener("submit",async ev=>{ev.preventDefault();e("entrar").disabled=true;estado("Comprobando acceso...");const correo=e("correo").value.trim(),clave=e("clave").value;e("clave").value="";try{await entrar(correo,clave);}catch(err){cerrar();estado(err?.message||"No se pudo entrar.");}finally{e("entrar").disabled=false;}});
+e("salir").addEventListener("click",()=>{cerrar();estado("Sesión local cerrada.");});
+window.addEventListener("pagehide",ev=>{if(!ev.persisted)cerrar();});
+cerrar();
+})();
