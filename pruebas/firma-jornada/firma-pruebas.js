@@ -1,23 +1,23 @@
-// ZX Firma de jornada Pruebas V1007. Entorno aislado, sin firma definitiva ni envíos.
+// ZX Firma de jornada Pruebas V1008. Entorno aislado, sin firma definitiva ni envíos.
 (function(){
 "use strict";
-const ZX_VERSION="1007",url="https://vgjojudvojnhmnmmlhnz.supabase.co",semana="2026-11-30";
+const ZX_VERSION="1008",url="https://vgjojudvojnhmnmmlhnz.supabase.co",semana="2026-11-30";
 const diasFirma=new Set([semana,"2026-12-01","2026-12-02"]);let fecha=semana;
 const e=id=>document.getElementById(id);
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 let sesion=null,contexto=null,revision=0,ocupado=false,pendiente=null,candidatas=[];
 const canvas=e("lienzo"),ctx=canvas.getContext("2d");
 if(!ctx)throw Error("Dibujo no disponible.");
-let trazo=null,longitud=0;
+let trazo=null,longitud=0,controladorCotejo=null;
 function limpiarRevision(){candidatas=[];e("confirmarCopia").hidden=true;e("confirmarCopia").disabled=true;}
 function estado(s){e("estado").textContent=s;}
 function vigente(){return !!(sesion&&Date.now()<sesion.vence);}
 function botones(){e("diaFirma").disabled=ocupado||!!pendiente||!vigente();e("guardar").disabled=ocupado||!vigente()||!contexto||(!pendiente&&longitud<15);e("borrar").disabled=ocupado||!!pendiente;}
 function limpiarLienzo(){ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.strokeStyle="#172e48";ctx.lineWidth=7;ctx.lineCap="round";ctx.lineJoin="round";longitud=0;trazo=null;botones();}
-function cerrar(){fecha=semana;e("diaFirma").value=semana;revision++;sesion=null;contexto=null;pendiente=null;ocupado=false;e("clave").value="";e("jornada").hidden=true;e("acceso").hidden=false;e("captura").hidden=true;e("totales").replaceChildren();e("eventos").replaceChildren();limpiarRevision();e("salir").disabled=false;e("copia").value="";e("copia").disabled=false;e("revisar").disabled=false;e("resultadosCopia").replaceChildren();e("revisionCopias").open=false;limpiarLienzo();}
+function cerrar(){fecha=semana;e("diaFirma").value=semana;revision++;sesion=null;contexto=null;pendiente=null;ocupado=false;e("clave").value="";e("jornada").hidden=true;e("acceso").hidden=false;e("captura").hidden=true;e("totales").replaceChildren();e("eventos").replaceChildren();limpiarRevision();e("salir").disabled=false;e("copia").value="";e("copia").disabled=false;e("revisar").disabled=false;e("resultadosCopia").replaceChildren();e("revisionCopias").open=false;e("estadoCotejo").replaceChildren();e("conservarCotejo").disabled=false;controladorCotejo=null;limpiarLienzo();}
 function key(){const v=window.ZX_FIRMA_PRUEBAS_CONFIG?.clavePublica;if(typeof v!=="string"||!v.startsWith("sb_publishable_"))throw Error("Conexión no configurada.");return v;}
 async function rpc(nombre,body){
- if(!vigente()||!["zx_firma_contexto_v2","zx_firma_estado_v2","zx_firma_guardar_v2","zx_parte_semanal_v2","zx_horas_extra_semanal_v2"].includes(nombre))throw Error("Vuelve a iniciar sesión.");
+ if(!vigente()||!["zx_firma_contexto_v2","zx_firma_estado_v2","zx_firma_guardar_v2","zx_parte_semanal_v2","zx_horas_extra_semanal_v2","zx_cotejo_jornada_pruebas_v1"].includes(nombre))throw Error("Vuelve a iniciar sesión.");
  const m=revision,token=sesion.token;
  const r=await fetch(url+"/rest/v1/rpc/"+nombre,{method:"POST",headers:{apikey:key(),Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify(body),cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
  if(m!==revision||!vigente()||sesion.token!==token)throw Error("La sesión ha cambiado.");
@@ -51,10 +51,10 @@ async function entrar(correo,clave){
  if(!r.ok)throw Error("Comprueba tu cuenta de Pruebas.");
  const s=await r.json();if(m!==revision)return;
  if(!uuid.test(String(s.user?.id||""))||s.user.is_anonymous!==false||s.user.role!=="authenticated"||typeof s.access_token!=="string"||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(s.access_token)||!Number.isFinite(s.expires_in)||s.expires_in<=0)throw Error("Cuenta no autorizada.");
- sesion={token:s.access_token,vence:Date.now()+s.expires_in*1000};
+ sesion={token:s.access_token,propietario:s.user.id,vence:Date.now()+s.expires_in*1000};
  await cargarJornada(fecha);
  if(m!==revision)return;
- e("acceso").hidden=true;e("jornada").hidden=false;estado("");
+ e("acceso").hidden=true;e("jornada").hidden=false;estado("");void cotejarLocal();
 }
 async function cargarJornada(dia){
  if(!diasFirma.has(dia)||ocupado||pendiente||!vigente())throw Error("No se puede cambiar de jornada.");
@@ -182,6 +182,41 @@ e("confirmarCopia").addEventListener("click",async()=>{
  }catch(err){if(m===revision)estado(guardadas+" guardada(s) confirmada(s). "+(err?.message||"Resultado pendiente. Revisa las jornadas antes de repetir."));}
  finally{if(m===revision){ocupado=false;e("revisar").disabled=false;e("copia").disabled=false;e("salir").disabled=false;botones();}}
 });
+
+function sesionCotejo(){return vigente()?{propietario:sesion.propietario,generacion:String(revision),entorno:"pruebas"}:null;}
+function pintarCotejo(r,err){
+ const box=e("estadoCotejo");box.replaceChildren();
+ const titulo=document.createElement("p");
+ if(err){titulo.textContent=err;box.append(titulo);return;}
+ const filas=r?.resultados||[];
+ titulo.textContent=filas.length?filas.filter(f=>f.estado==="coincide").length+" de "+filas.length+" jornadas coinciden con el servidor. Copias locales conservadas.":"No hay copias guardadas para cotejar en este navegador.";
+ box.append(titulo);
+ const textos={coincide:"Coincidencia exacta",sin_registro:"Pendiente de importación",revisar:"Revisar diferencias",sin_conexion:"Sin conexión · conservada",pendiente_cotejo:"Cotejo pendiente"};
+ for(const f of filas.slice().sort((a,b)=>a.fecha.localeCompare(b.fecha))){
+  const p=document.createElement("p");p.textContent=f.fecha.split("-").reverse().join("/")+" · "+(textos[f.estado]||"Pendiente");if(f.estado==="coincide")p.style.color="#185a2d";box.append(p);
+ }
+}
+async function cotejarLocal(archivo){
+ if(!vigente())return;
+ const m=revision;
+ try{
+  if(!controladorCotejo){
+   const mod=await import("./src/core/fichaje_cotejo_controlador_pruebas.mjs?v=1001");
+   if(m!==revision||!vigente())return;
+   if(!controladorCotejo)controladorCotejo=mod.crearControlador({indexedDB:window.indexedDB,sesion:sesionCotejo,rpc,online:()=>navigator.onLine!==false,separar:window.ZX_REVISION_COPIAS.separar,mostrar:pintarCotejo});
+  }
+  await controladorCotejo.ejecutar(archivo);
+ }catch{if(m===revision&&vigente())pintarCotejo(null,"Cotejo no disponible. Conserva el JSON original.");}
+}
+e("conservarCotejo").addEventListener("click",async()=>{
+ if(!vigente()||ocupado)return;
+ const archivo=e("copia").files?.[0];
+ if(!archivo){pintarCotejo(null,"Selecciona primero la copia JSON.");return;}
+ const m=revision;e("conservarCotejo").disabled=true;
+ try{await cotejarLocal(archivo);}finally{if(m===revision)e("conservarCotejo").disabled=false;}
+});
+window.addEventListener("online",()=>{void cotejarLocal();});
+window.addEventListener("offline",()=>{if(vigente())pintarCotejo(null,"Sin conexión. Las copias locales se conservan.");});
 e("salir").addEventListener("click",()=>{cerrar();estado("Sesión local cerrada.");});
 window.addEventListener("pagehide",ev=>{if(!ev.persisted)cerrar();});
 cerrar();
