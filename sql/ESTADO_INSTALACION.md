@@ -107,3 +107,11 @@ No activar avisos ni vincular cuentas reales sin comprobar la autorización y lo
 - SQL_PARTE_SEMANAL_V2.sql en sql/pruebas, commit 69c65f32cccf00d4b2e294c8e77eaa0d91b2269e. Migración zx_pruebas_parte_semanal_v2 aplicada únicamente en Pruebas. 10 comprobaciones reversibles y consulta posterior correctas.
 - Vista previa de lunes a viernes, solo identidad y empresa propias, con imagen de marca vigente, horas ordinarias y estado de cada día. No acepta semanas futuras ni accesos anónimos. No permite enviar ni declarar definitivo ningún documento. Jornadas múltiples, festivos y ausencias requieren revisión adicional; no se presume ausencia justificada por falta de registros.
 - Semana 30/11–04/12: 1 marca vigente, 8 horas ordinarias, 3 días sin registros y 1 futuro en el momento de la prueba. Producción sin cambios. Falta conectar renderizado de PDF y calendario completo.
+
+
+- PDF semanal V1002 validado manualmente en Safari iPhone el 03/12/2026 a las 21:06: marca recuperada del servidor, entrada/salida reales, 8 horas ordinarias y días pendientes visibles. Commit f7f3f9a6f50ab8b8be10a1fd781892b04b6bf52c. V1001 conservada. No es documento definitivo.
+
+## Horas extra semanal V2 — 03/12/2026
+
+- SQL_EXTRAS_SEMANAL_V2.sql en sql/pruebas, commit da9070915b4e8278deffd8144cb609711ef0729a. Migración zx_pruebas_extras_semanal_v2 aplicada en Pruebas. Nueve pruebas reversibles superadas.
+- src/core/extras_semanal_pruebas.js V1001, commit f4e459eaabc0cd85ce9931874fbdab7fa7ddd7ab. Reutiliza cálculo de horas_extra.js con hora de Madrid y días sin registros pendientes. 12 pruebas automáticas superadas. Lectura autenticada posterior: periodo 27/11–03/12, 139 minutos, 34,75 EUR, tramo 16:00:27–18:19:37 del lunes, seis días sin registros por revisar. No genera ni envía documentos definitivos. Producción sin cambios.
