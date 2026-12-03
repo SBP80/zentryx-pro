@@ -1,7 +1,8 @@
-// ZX Firma de jornada Pruebas V1006. Entorno aislado, sin firma definitiva ni envíos.
+// ZX Firma de jornada Pruebas V1007. Entorno aislado, sin firma definitiva ni envíos.
 (function(){
 "use strict";
-const ZX_VERSION="1006",url="https://vgjojudvojnhmnmmlhnz.supabase.co",fecha="2026-11-30";
+const ZX_VERSION="1007",url="https://vgjojudvojnhmnmmlhnz.supabase.co",semana="2026-11-30";
+const diasFirma=new Set([semana,"2026-12-01","2026-12-02"]);let fecha=semana;
 const e=id=>document.getElementById(id);
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 let sesion=null,contexto=null,revision=0,ocupado=false,pendiente=null,candidatas=[];
@@ -11,9 +12,9 @@ let trazo=null,longitud=0;
 function limpiarRevision(){candidatas=[];e("confirmarCopia").hidden=true;e("confirmarCopia").disabled=true;}
 function estado(s){e("estado").textContent=s;}
 function vigente(){return !!(sesion&&Date.now()<sesion.vence);}
-function botones(){e("guardar").disabled=ocupado||!vigente()||!contexto||(!pendiente&&longitud<15);e("borrar").disabled=ocupado||!!pendiente;}
+function botones(){e("diaFirma").disabled=ocupado||!!pendiente||!vigente();e("guardar").disabled=ocupado||!vigente()||!contexto||(!pendiente&&longitud<15);e("borrar").disabled=ocupado||!!pendiente;}
 function limpiarLienzo(){ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.strokeStyle="#172e48";ctx.lineWidth=7;ctx.lineCap="round";ctx.lineJoin="round";longitud=0;trazo=null;botones();}
-function cerrar(){revision++;sesion=null;contexto=null;pendiente=null;ocupado=false;e("clave").value="";e("jornada").hidden=true;e("acceso").hidden=false;e("captura").hidden=true;e("totales").replaceChildren();e("eventos").replaceChildren();limpiarRevision();e("salir").disabled=false;e("copia").value="";e("copia").disabled=false;e("revisar").disabled=false;e("resultadosCopia").replaceChildren();e("revisionCopias").open=false;limpiarLienzo();}
+function cerrar(){fecha=semana;e("diaFirma").value=semana;revision++;sesion=null;contexto=null;pendiente=null;ocupado=false;e("clave").value="";e("jornada").hidden=true;e("acceso").hidden=false;e("captura").hidden=true;e("totales").replaceChildren();e("eventos").replaceChildren();limpiarRevision();e("salir").disabled=false;e("copia").value="";e("copia").disabled=false;e("revisar").disabled=false;e("resultadosCopia").replaceChildren();e("revisionCopias").open=false;limpiarLienzo();}
 function key(){const v=window.ZX_FIRMA_PRUEBAS_CONFIG?.clavePublica;if(typeof v!=="string"||!v.startsWith("sb_publishable_"))throw Error("Conexión no configurada.");return v;}
 async function rpc(nombre,body){
  if(!vigente()||!["zx_firma_contexto_v2","zx_firma_estado_v2","zx_firma_guardar_v2","zx_parte_semanal_v2","zx_horas_extra_semanal_v2"].includes(nombre))throw Error("Vuelve a iniciar sesión.");
@@ -51,19 +52,38 @@ async function entrar(correo,clave){
  const s=await r.json();if(m!==revision)return;
  if(!uuid.test(String(s.user?.id||""))||s.user.is_anonymous!==false||s.user.role!=="authenticated"||typeof s.access_token!=="string"||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(s.access_token)||!Number.isFinite(s.expires_in)||s.expires_in<=0)throw Error("Cuenta no autorizada.");
  sesion={token:s.access_token,vence:Date.now()+s.expires_in*1000};
- contexto=validar(await rpc("zx_firma_contexto_v2",{p_fecha:fecha}));
- const f=await rpc("zx_firma_estado_v2",{p_fecha:fecha});
+ await cargarJornada(fecha);
  if(m!==revision)return;
- pintar(contexto);e("acceso").hidden=true;e("jornada").hidden=false;mostrarFirma(f);estado("");
+ e("acceso").hidden=true;e("jornada").hidden=false;estado("");
 }
+async function cargarJornada(dia){
+ if(!diasFirma.has(dia)||ocupado||pendiente||!vigente())throw Error("No se puede cambiar de jornada.");
+ const m=revision;
+ ocupado=true;fecha=dia;e("diaFirma").value=dia;contexto=null;e("captura").hidden=true;e("totales").replaceChildren();e("eventos").replaceChildren();e("estadoFirma").className="notice";e("estadoFirma").textContent="Consultando jornada...";limpiarLienzo();
+ try{
+  const c=validar(await rpc("zx_firma_contexto_v2",{p_fecha:dia}));
+  const f=await rpc("zx_firma_estado_v2",{p_fecha:dia});
+  if(m!==revision||fecha!==dia||!vigente())throw Error("La sesión ha cambiado.");
+  contexto=c;pintar(c);mostrarFirma(f);
+ }catch(err){
+  if(m===revision){contexto=null;e("captura").hidden=true;e("estadoFirma").textContent="Jornada no disponible. Selecciona otra fecha.";}
+  throw err;
+ }finally{if(m===revision){ocupado=false;botones();}}
+}
+e("diaFirma").addEventListener("change",async()=>{
+ const dia=e("diaFirma").value;
+ if(ocupado||pendiente||!vigente()){e("diaFirma").value=fecha;return;}
+ const m=revision;
+ try{await cargarJornada(dia);if(m===revision)estado("");}catch(err){if(m===revision)estado(err?.message||"No se pudo consultar la jornada.");}
+});
 function punto(ev){const b=canvas.getBoundingClientRect();return{x:Math.max(0,Math.min(canvas.width,(ev.clientX-b.left)*canvas.width/b.width)),y:Math.max(0,Math.min(canvas.height,(ev.clientY-b.top)*canvas.height/b.height))};}
-canvas.addEventListener("pointerdown",ev=>{if(ocupado||pendiente||trazo||!vigente())return;ev.preventDefault();canvas.setPointerCapture(ev.pointerId);trazo={...punto(ev),id:ev.pointerId};});
+canvas.addEventListener("pointerdown",ev=>{if(ocupado||pendiente||trazo||!vigente()||!contexto||e("captura").hidden)return;ev.preventDefault();canvas.setPointerCapture(ev.pointerId);trazo={...punto(ev),id:ev.pointerId};});
 canvas.addEventListener("pointermove",ev=>{if(!trazo||trazo.id!==ev.pointerId||ocupado||pendiente)return;ev.preventDefault();const p=punto(ev);ctx.beginPath();ctx.moveTo(trazo.x,trazo.y);ctx.lineTo(p.x,p.y);ctx.stroke();longitud+=Math.hypot(p.x-trazo.x,p.y-trazo.y);trazo={...p,id:ev.pointerId};botones();});
 for(const tipo of ["pointerup","pointercancel","lostpointercapture"])canvas.addEventListener(tipo,ev=>{if(trazo?.id===ev.pointerId)trazo=null;});
 e("borrar").addEventListener("click",()=>{if(!ocupado&&!pendiente)limpiarLienzo();});
 e("guardar").addEventListener("click",async()=>{
  if(ocupado||!vigente()||!contexto||(!pendiente&&longitud<15))return;
- ocupado=true;botones();estado("Guardando marca de prueba...");
+ const m=revision;ocupado=true;botones();estado("Guardando marca de prueba...");
  try{
   if(!pendiente){const png=canvas.toDataURL("image/png");if(png.length>350000)throw Error("Dibujo demasiado grande.");pendiente={p_fecha:fecha,p_firma_png:png,p_contexto:contexto,p_solicitud:crypto.randomUUID()};}
   const r=await rpc("zx_firma_guardar_v2",pendiente);
@@ -71,8 +91,8 @@ e("guardar").addEventListener("click",async()=>{
   const f=await rpc("zx_firma_estado_v2",{p_fecha:fecha});
   if(f?.id!==r.id||f.estado!=="vigente")throw Error("Estado pendiente de comprobar.");
   pendiente=null;mostrarFirma(f);estado("Guardado confirmado por el servidor. Prueba completada.");
- }catch(err){estado((err?.message||"Resultado pendiente.")+" Si reintentas, se usará la misma solicitud.");}
- finally{ocupado=false;botones();}
+ }catch(err){if(m===revision)estado((err?.message||"Resultado pendiente.")+" Si reintentas, se usará la misma solicitud.");}
+ finally{if(m===revision){ocupado=false;botones();}}
 });
 e("login").addEventListener("submit",async ev=>{ev.preventDefault();e("entrar").disabled=true;estado("Comprobando acceso...");const correo=e("correo").value.trim(),clave=e("clave").value;e("clave").value="";try{await entrar(correo,clave);}catch(err){cerrar();estado(err?.message||"No se pudo entrar.");}finally{e("entrar").disabled=false;}});
 
@@ -84,8 +104,8 @@ e("parte").addEventListener("click",async()=>{
  const m=revision;ocupado=true;e("parte").disabled=true;botones();estado("Preparando borrador semanal...");
  let enlace=null;
  try{
-  const modelo=await rpc("zx_parte_semanal_v2",{p_desde:fecha});
-  if(modelo?.desde!==fecha)throw Error("Periodo no válido.");
+  const modelo=await rpc("zx_parte_semanal_v2",{p_desde:semana});
+  if(modelo?.desde!==semana)throw Error("Periodo no válido.");
   const blob=await window.ZX_PARTE_SEMANAL_PRUEBAS.crear(modelo);
   if(m!==revision||!vigente())throw Error("La sesión ha cambiado.");
   enlace=URL.createObjectURL(blob);ventana.location.replace(enlace);
