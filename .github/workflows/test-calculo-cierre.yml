@@ -1,0 +1,21 @@
+name: Calculo de cierre candidato V1001
+on:
+  push:
+    branches: [pruebas-archivo-transporte-v1001]
+    paths:
+      - '.github/workflows/test-calculo-cierre.yml'
+      - 'server/fichaje/calculo_cierre_candidato_v1001.mjs'
+      - 'tests/fichaje/calculo_cierre_candidato.test.mjs'
+      - 'src/modules/fichaje.js'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  calculo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: node --test tests/fichaje/calculo_cierre_candidato.test.mjs
