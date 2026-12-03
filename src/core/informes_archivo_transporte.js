@@ -28,7 +28,7 @@ function crear({auth,leerSesion,validarSesion,url,clavePublica,fetcher,crearBlob
  }
  async function peticion(c,params){
   const q=Object.entries(params).map(([k,v])=>encodeURIComponent(k)+"="+encodeURIComponent(v)).join("&");
-  const res=await fetcher(base+"?"+q,{method:"GET",headers:{apikey:clavePublica,Authorization:"Bearer "+c.token,Accept:"application/json"},cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
+  const res=await fetcher(base+"?"+q,{method:"GET",headers:{apikey:clavePublica,Authorization:"Bearer "+c.token,Accept:"application/json",Prefer:"count=exact"},cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
   const despues=await contexto();
   if(JSON.stringify(despues.marca)!==JSON.stringify(c.marca)||despues.token!==c.token||despues.propietario!==c.propietario)throw Error("La sesión ha cambiado.");
   if(!res?.ok)throw Error("No se pudo consultar el archivo.");
@@ -36,6 +36,8 @@ function crear({auth,leerSesion,validarSesion,url,clavePublica,fetcher,crearBlob
   if(!Array.isArray(filas))throw Error("Respuesta de archivo no válida.");
   const final=await contexto();
   if(JSON.stringify(final.marca)!==JSON.stringify(c.marca)||final.token!==c.token||final.propietario!==c.propietario)throw Error("La sesión ha cambiado.");
+  const rango=res.headers?.get?.("content-range"),total=typeof rango==="string"&&/^(?:\d+-\d+|\*)\/\d+$/.test(rango)?Number(rango.split("/")[1]):NaN;
+  if(!Number.isSafeInteger(total)||total!==filas.length)throw Error("Listado incompleto. Acota las fechas y vuelve a consultar.");
   return filas;
  }
  function propia(r,c,tipo){
@@ -44,12 +46,12 @@ function crear({auth,leerSesion,validarSesion,url,clavePublica,fetcher,crearBlob
  return Object.freeze({
   async listar({tipo,desde="",hasta=""}={}){
    if(!tipoValido(tipo)||(desde&&!fecha(desde))||(hasta&&!fecha(hasta))||(desde&&hasta&&desde>hasta))throw Error("Filtro no válido.");
-   const c=await contexto(),p={select:"id,propietario,usuario_id,empresa_id,tipo,desde,hasta,enviado_en,comprobante,sha256,estado",tipo:"eq."+tipo,estado:"eq.enviado",order:"enviado_en.desc,id.desc",limit:"1001"};
+   const c=await contexto(),p={select:"id,propietario,usuario_id,empresa_id,tipo,desde,hasta,enviado_en,comprobante,sha256,estado",tipo:"eq."+tipo,estado:"eq.enviado",order:"enviado_en.desc,id.desc",limit:"1000"};
    if(desde)p.hasta="gte."+desde;
    if(hasta)p.desde="lte."+hasta;
    const filas=await peticion(c,p);
    if(filas.length>1000||filas.some(r=>!propia(r,c,tipo)))throw Error("Respuesta de archivo no válida o demasiado extensa.");
-   return filas.map(({propietario,empresa_id,...r})=>r);
+   return filas.map(({id,usuario_id,tipo,desde,hasta,enviado_en,comprobante,sha256,estado})=>({id,usuario_id,tipo,desde,hasta,enviado_en,comprobante,sha256,estado}));
   },
   async obtener({id,tipo}={}){
    if(!uuid.test(String(id||""))||!tipoValido(tipo))throw Error("Informe no válido.");
