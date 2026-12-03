@@ -1,0 +1,101 @@
+name: Concurrencia de importacion V2
+on:
+  push:
+    branches: [pruebas-archivo-transporte-v1001]
+    paths:
+      - '.github/workflows/test-importacion-concurrencia.yml'
+      - 'tests/fichaje/fixture_concurrencia_v2.sql'
+      - 'sql/pruebas/SQL_PLAN_IMPORTACION_RECUPERACION_V2.sql'
+      - 'sql/pruebas/SQL_CONFIRMAR_RECUPERACION_V2.sql'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local_fixture_only
+          POSTGRES_DB: zx_importacion_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d zx_importacion_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGPASSWORD: local_fixture_only
+      ZX_TEST_DATABASE_URL: postgresql://postgres:local_fixture_only@127.0.0.1:5432/zx_importacion_test
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Cargar funciones reales sobre esquema ficticio
+        run: |
+          set -eu
+          psql "$ZX_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/fichaje/fixture_concurrencia_v2.sql
+          psql "$ZX_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/pruebas/SQL_PLAN_IMPORTACION_RECUPERACION_V2.sql
+          psql "$ZX_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/pruebas/SQL_CONFIRMAR_RECUPERACION_V2.sql
+      - name: Dos conexiones concurrentes y verificacion posterior
+        run: |
+          set -euo pipefail
+          cat >"$RUNNER_TEMP/a.sql" <<'SQL'
+          BEGIN ISOLATION LEVEL SERIALIZABLE;
+          SET LOCAL ROLE zx_fichaje_importacion_prueba;
+          SELECT set_config('zx_test.usuario','10000000-0000-4000-8000-000000000001',true);
+          DO $$DECLARE r jsonb;BEGIN
+           r:=zx_fichaje_privado.confirmar_recuperacion_v2(current_setting('zx_test.usuario')::uuid,public.test_copia(),public.test_huella(),1);
+           IF r->>'fichajes'<>'2' OR (r->>'importe')::numeric<>30 THEN RAISE EXCEPTION 'escritura incorrecta'; END IF;
+          END$$;
+          SELECT pg_sleep(8);
+          COMMIT;
+          SQL
+          PGAPPNAME=zx_fixture_A psql "$ZX_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/a.sql" >"$RUNNER_TEMP/a.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          encontrado=0
+          for i in $(seq 1 50); do
+            n=$(psql "$ZX_TEST_DATABASE_URL" -At -c "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING(pid) WHERE a.application_name='zx_fixture_A' AND l.locktype='advisory' AND l.granted")
+            if [ "$n" = 1 ]; then encontrado=1; break; fi
+            sleep .1
+          done
+          test "$encontrado" = 1
+          PGAPPNAME=zx_fixture_B psql "$ZX_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN ISOLATION LEVEL SERIALIZABLE;
+          SET LOCAL ROLE zx_fichaje_importacion_prueba;
+          SELECT set_config('zx_test.usuario','10000000-0000-4000-8000-000000000001',true);
+          DO $$BEGIN
+           BEGIN
+            PERFORM zx_fichaje_privado.confirmar_recuperacion_v2(current_setting('zx_test.usuario')::uuid,public.test_copia(),public.test_huella(),1);
+            RAISE EXCEPTION 'segunda escritura aceptada';
+           EXCEPTION WHEN lock_not_available THEN
+            IF SQLERRM<>'ZX_IMPORTACION_EN_CURSO' THEN RAISE;END IF;
+           END;
+          END$$;
+          ROLLBACK;
+          \echo OK segunda conexion bloqueada
+          SQL
+          wait "$pid" || { cat "$RUNNER_TEMP/a.log"; exit 1; }
+          cat "$RUNNER_TEMP/a.log"
+          psql "$ZX_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN ISOLATION LEVEL SERIALIZABLE;
+          SET LOCAL ROLE zx_fichaje_importacion_prueba;
+          SELECT set_config('zx_test.usuario','10000000-0000-4000-8000-000000000001',true);
+          DO $$BEGIN
+           BEGIN
+            PERFORM zx_fichaje_privado.confirmar_recuperacion_v2(current_setting('zx_test.usuario')::uuid,public.test_copia(),public.test_huella(),1);
+            RAISE EXCEPTION 'duplicado aceptado';
+           EXCEPTION WHEN invalid_parameter_value THEN
+            IF SQLERRM<>'ZX_COINCIDENCIAS' THEN RAISE; END IF;
+           END;
+           IF (SELECT count(*) FROM public.jornadas)<>1 OR (SELECT count(*) FROM public.fichajes)<>2 OR (SELECT count(*) FROM public.horas_extra_pro)<>1 OR (SELECT sum(importe) FROM public.horas_extra_pro)<>30 THEN RAISE EXCEPTION 'persistencia incorrecta'; END IF;
+          END$$;
+          ROLLBACK;
+          \echo OK reintento bloqueado y registros unicos
+          SQL
+          trap - EXIT
