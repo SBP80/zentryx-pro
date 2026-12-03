@@ -1,0 +1,26 @@
+name: Verificar certificado publico Supabase
+on:
+  push:
+    branches: [pruebas-archivo-transporte-v1001]
+    paths: ['.github/workflows/test-ca-supabase.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ca:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Descargar CA publica oficial y comprobar huella
+        run: |
+          set -eu
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --max-time 25 -o "$RUNNER_TEMP/prod-ca-2021.crt" 'https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt'
+          sha256sum "$RUNNER_TEMP/prod-ca-2021.crt"
+          openssl x509 -in "$RUNNER_TEMP/prod-ca-2021.crt" -noout -subject -issuer -dates -fingerprint -sha256
+          openssl verify -CAfile "$RUNNER_TEMP/prod-ca-2021.crt" "$RUNNER_TEMP/prod-ca-2021.crt"
+          cat "$RUNNER_TEMP/prod-ca-2021.crt"
+      - name: Comprobar TLS del pooler sin usuario ni contrasena
+        run: |
+          set -eu
+          host=aws-1-eu-north-1.pooler.supabase.com
+          timeout 20 openssl s_client -starttls postgres -connect "$host:5432" -servername "$host" -verify_hostname "$host" -CAfile "$RUNNER_TEMP/prod-ca-2021.crt" -verify_return_error -brief </dev/null
