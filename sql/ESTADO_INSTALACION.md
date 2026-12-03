@@ -100,3 +100,10 @@ No activar avisos ni vincular cuentas reales sin comprobar la autorización y lo
 - Verificación posterior: tabla vacía, una jornada y dos fichajes intactos, 37149 segundos trabajados, dos PDF ficticios conservados. Producción sin cambios.
 
 - Validación manual en Safari iPhone: 03/12/2026, 20:57:56 (Madrid). Dibujo de una X y guardado correctos. Verificación directa de Supabase: exactamente una marca de prueba, trabajador y empresa correctos, tiempos de la jornada coincidentes, estado vigente mediante RPC autenticada. Pantalla de prueba V1001, commit 2ce07fb10149a63222a23b859201ed933904a0f5. No es una firma definitiva ni un documento enviado.
+
+
+## Parte semanal V2 — 03/12/2026
+
+- SQL_PARTE_SEMANAL_V2.sql en sql/pruebas, commit 69c65f32cccf00d4b2e294c8e77eaa0d91b2269e. Migración zx_pruebas_parte_semanal_v2 aplicada únicamente en Pruebas. 10 comprobaciones reversibles y consulta posterior correctas.
+- Vista previa de lunes a viernes, solo identidad y empresa propias, con imagen de marca vigente, horas ordinarias y estado de cada día. No acepta semanas futuras ni accesos anónimos. No permite enviar ni declarar definitivo ningún documento. Jornadas múltiples, festivos y ausencias requieren revisión adicional; no se presume ausencia justificada por falta de registros.
+- Semana 30/11–04/12: 1 marca vigente, 8 horas ordinarias, 3 días sin registros y 1 futuro en el momento de la prueba. Producción sin cambios. Falta conectar renderizado de PDF y calendario completo.
