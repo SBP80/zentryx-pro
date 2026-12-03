@@ -1,7 +1,7 @@
-// ZX Firma de jornada Pruebas V1002. Entorno aislado, sin firma definitiva ni envíos.
+// ZX Firma de jornada Pruebas V1003. Entorno aislado, sin firma definitiva ni envíos.
 (function(){
 "use strict";
-const ZX_VERSION="1002",url="https://vgjojudvojnhmnmmlhnz.supabase.co",fecha="2026-11-30";
+const ZX_VERSION="1003",url="https://vgjojudvojnhmnmmlhnz.supabase.co",fecha="2026-11-30";
 const e=id=>document.getElementById(id);
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 let sesion=null,contexto=null,revision=0,ocupado=false,pendiente=null;
@@ -15,7 +15,7 @@ function limpiarLienzo(){ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canv
 function cerrar(){revision++;sesion=null;contexto=null;pendiente=null;ocupado=false;e("clave").value="";e("jornada").hidden=true;e("acceso").hidden=false;e("captura").hidden=true;e("totales").replaceChildren();e("eventos").replaceChildren();limpiarLienzo();}
 function key(){const v=window.ZX_FIRMA_PRUEBAS_CONFIG?.clavePublica;if(typeof v!=="string"||!v.startsWith("sb_publishable_"))throw Error("Conexión no configurada.");return v;}
 async function rpc(nombre,body){
- if(!vigente()||!["zx_firma_contexto_v2","zx_firma_estado_v2","zx_firma_guardar_v2","zx_parte_semanal_v2"].includes(nombre))throw Error("Vuelve a iniciar sesión.");
+ if(!vigente()||!["zx_firma_contexto_v2","zx_firma_estado_v2","zx_firma_guardar_v2","zx_parte_semanal_v2","zx_horas_extra_semanal_v2"].includes(nombre))throw Error("Vuelve a iniciar sesión.");
  const m=revision,token=sesion.token;
  const r=await fetch(url+"/rest/v1/rpc/"+nombre,{method:"POST",headers:{apikey:key(),Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify(body),cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
  if(m!==revision||!vigente()||sesion.token!==token)throw Error("La sesión ha cambiado.");
@@ -92,6 +92,24 @@ e("parte").addEventListener("click",async()=>{
   estado("Borrador semanal preparado. Envío bloqueado.");
  }catch(err){if(enlace)URL.revokeObjectURL(enlace);ventana.close();estado(err?.message||"No se pudo abrir el PDF.");}
  finally{ocupado=false;e("parte").disabled=false;botones();}
+});
+e("extras").addEventListener("click",async()=>{
+ if(!vigente()||ocupado)return;
+ const ventana=window.open("about:blank","_blank");
+ if(!ventana){estado("Permite abrir la ventana del PDF.");return;}
+ ventana.opener=null;
+ const m=revision;ocupado=true;e("extras").disabled=true;botones();estado("Preparando borrador semanal...");
+ let enlace=null;
+ try{
+  const modelo=await rpc("zx_horas_extra_semanal_v2",{p_desde:"2026-11-27"});
+  if(modelo?.desde!=="2026-11-27")throw Error("Periodo no válido.");
+  const blob=await window.ZX_EXTRAS_PDF_PRUEBAS.crear(modelo);
+  if(m!==revision||!vigente())throw Error("La sesión ha cambiado.");
+  enlace=URL.createObjectURL(blob);ventana.location.replace(enlace);
+  const conservar=enlace;setTimeout(()=>URL.revokeObjectURL(conservar),600000);
+  estado("Borrador semanal preparado. Envío bloqueado.");
+ }catch(err){if(enlace)URL.revokeObjectURL(enlace);ventana.close();estado(err?.message||"No se pudo abrir el PDF.");}
+ finally{ocupado=false;e("extras").disabled=false;botones();}
 });
 e("salir").addEventListener("click",()=>{cerrar();estado("Sesión local cerrada.");});
 window.addEventListener("pagehide",ev=>{if(!ev.persisted)cerrar();});
