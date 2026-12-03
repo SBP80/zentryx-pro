@@ -159,3 +159,10 @@ No activar avisos ni vincular cuentas reales sin comprobar la autorización y lo
 
 - V1004: prueba Safari 22:41 devuelve «Respuesta de revisión no válida». Ruta API comprobada directamente: GET devuelve 405 y JSON ZX_METODO_INVALIDO; build y lambda correctos. No se encontraron logs de la petición fallida. Se detectó credentials:omit en el fetch interno, incompatible con la cookie de autenticación de Vercel. Hipótesis principal pendiente de prueba real.
 - V1005: cambio localizado a credentials:same-origin solo para /api/fichaje/recuperacion-v1001. Siete comprobaciones automáticas correctas; se conserva credentials:omit en las llamadas externas a Supabase, el token propio, el bloqueo de redirección y la revisión sin escritura. Versiones y query strings actualizadas. Commit 844fe5c5de1531e073fbcd2cdf74236258361863; preview dpl_9QnugYFLTVM2Axw3S71xqyNUtJ1L READY, target null. V1004 conservada. No se han modificado datos ni SQL. Pendiente repetir la revisión del JSON en Safari.
+
+- V1005 validada manualmente en Safari iPhone el 03/12/2026 a las 22:47. La copia acumulativa de cuatro jornadas responde: 30/11 coincidencia bloqueada, 01/12 revisión correcta 12:00:57 y 60 EUR, 02/12 revisión correcta 10:39:06 y 39,75 EUR, 03/12 día actual no admitido. Se confirma la comunicación autenticada y la corrección de la cookie. Ninguna jornada guardada.
+
+## Ensayo de concurrencia del importador V2
+
+- Dos ensayos con el rol de importación real en Pruebas ejecutaron la confirmación de 01/12 dentro de transacciones revertidas. Se comprobó que la base conserva 1 jornada, 2 fichajes, 1 extra y 1 marca. Las consultas del conector fueron secuenciales, por lo que no demuestran concurrencia.
+- Se añade fixture_concurrencia_v2.sql con datos ficticios (commit ba02e833e700082cf60be1e865b06fae4bf89fd6) y workflow test-importacion-concurrencia.yml (commit 3e9840ce23d8ae06f1d1665b6dbfa19068d346c0) que ejecuta las funciones SQL reales sobre PostgreSQL 17 aislado, dos conexiones simultáneas y reintento tras commit. No replica Auth/RLS completos ni otros escritores del piloto. Sin cambios en los datos ni despliegues.
