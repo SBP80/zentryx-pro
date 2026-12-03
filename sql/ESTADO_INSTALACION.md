@@ -90,3 +90,11 @@ No activar avisos ni vincular cuentas reales sin comprobar la autorización y lo
 - RPC public.zx_firma_contexto_v2(date) de solo lectura, con función privada que verifica vínculo de trabajador, sesión vigente, empresa y módulo Fichaje. Devuelve los datos laborales del día sin coordenadas ni direcciones. Rechaza días futuros, fines de semana, jornadas incompletas e identidades no autorizadas.
 - Comprobación posterior: 30/11/2026, 1 jornada, 2 fichajes, 37149 segundos trabajados, 28800 de objetivo, 8349 extra. Permisos anónimos denegados, 2 PDF de prueba y registros anteriores conservados.
 - No se ha instalado la tabla de firmas ni se guardan firmas todavía. No considerar este contexto una firma definitiva ni un informe listo para envío. Producción sin cambios.
+
+
+## Almacenamiento de firma V2 — 03/12/2026
+
+- SQL_FIRMAS_JORNADA_V2.sql en sql/pruebas, commit 143d996a6cb3990e290d03965cd154b3b6a2601a.
+- Migración zx_pruebas_firmas_jornada_v2 aplicada únicamente en Pruebas. 16 comprobaciones reversibles correctas: contexto exacto, reintento sin duplicado, acceso directo bloqueado, historial conservado, cambio de fichaje obliga a revisar, sesión obligatoria.
+- Tabla firmas_jornada_diaria con RLS y sin acceso directo de roles del navegador. RPC de guardar y consultar estado con identidad y sesión verificadas. Almacena imagen manuscrita y contexto; no es firma electrónica cualificada. Valida formato y dimensiones PNG, no descodifica íntegramente sus píxeles.
+- Verificación posterior: tabla vacía, una jornada y dos fichajes intactos, 37149 segundos trabajados, dos PDF ficticios conservados. Producción sin cambios.
