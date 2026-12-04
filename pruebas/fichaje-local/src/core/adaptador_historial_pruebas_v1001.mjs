@@ -11,7 +11,7 @@ const fallo=c=>Object.assign(Error(c),{codigo:c});
 const copia=x=>JSON.parse(JSON.stringify(x));
 export function crearAdaptadorHistorial({sesion,rpc,ahora=()=>new Date().toISOString()}){
  if([sesion,rpc,ahora].some(f=>typeof f!=="function"))throw fallo("ZX_DEPENDENCIAS_INVALIDAS");
- let vinculo=null,enCurso=null;
+ let vinculo=null,enCurso=null,bloqueado=null;
  function acceso(){
   const s=sesion();
   if(s?.entorno!=="pruebas"||!uuid.test(s.propietario||"")||typeof s.generacion!=="string"||!s.generacion||s.vigente!==true)throw fallo("ZX_SESION_INVALIDA");
@@ -30,7 +30,7 @@ export function crearAdaptadorHistorial({sesion,rpc,ahora=()=>new Date().toISOSt
   let t,l;try{t=instanteFichaje(ahora()).micro;l=instanteFichaje(r.leida_en).micro;}catch{throw fallo("ZX_LECTURA_NO_VERIFICADA");}
   if(l>t||t-l>30000000n)throw fallo("ZX_LECTURA_CADUCADA");
   const c={...s,usuario_id:r.usuario_id,empresa_id:r.empresa_id};
-  if(misma(s,vinculo)&&vinculo.usuario_id!==c.usuario_id){vinculo=null;throw fallo("ZX_IDENTIDAD_MODIFICADA");}
+  if(misma(s,vinculo)&&vinculo.usuario_id!==c.usuario_id){bloqueado=s;vinculo=null;throw fallo("ZX_IDENTIDAD_MODIFICADA");}
   const local={...estadoInicial(),jornadas:r.jornadas};
   try{const p=planificar({local,servidor:r,cuenta:c,vinculaciones:[]});if(p.bloqueo||p.siguiente||r.jornadas.some(j=>j.eventos.some(e=>instanteFichaje(e.fecha).micro>t)))throw Error("Historial");}catch{throw fallo("ZX_HISTORIAL_NO_VERIFICADO");}
   exigir(s);vinculo=c;
@@ -38,6 +38,7 @@ export function crearAdaptadorHistorial({sesion,rpc,ahora=()=>new Date().toISOSt
  }
  function cargar(){
   let s;try{s=acceso();}catch(e){return Promise.reject(e);}
+  if(misma(s,bloqueado))return Promise.reject(fallo("ZX_IDENTIDAD_MODIFICADA"));
   if(enCurso){if(misma(s,enCurso.s))return enCurso.p;return Promise.reject(fallo("ZX_SESION_MODIFICADA"));}
   const p=consultar(s).finally(()=>{if(enCurso?.p===p)enCurso=null;});enCurso={s,p};return p;
  }
