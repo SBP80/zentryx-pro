@@ -1,0 +1,20 @@
+name: Coordinador movimientos V1001
+on:
+  push:
+    branches: [pruebas-archivo-transporte-v1001]
+    paths:
+      - '.github/workflows/test-coordinador-movimientos.yml'
+      - 'pruebas/fichaje-local/src/core/*.mjs'
+      - 'tests/fichaje/coordinador_movimientos.test.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: node --test tests/fichaje/coordinador_movimientos.test.mjs
