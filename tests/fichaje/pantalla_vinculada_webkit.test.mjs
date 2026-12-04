@@ -23,28 +23,38 @@ const id=n=>"10000000-0000-4000-8000-"+String(n).padStart(12,"0");
 let context,lecturas=0,escrituras=0,errores=[],cuenta=1;
 async function lanzar(){
  context=await webkit.launchPersistentContext(dir,{headless:true,viewport:{width:390,height:844},isMobile:true,hasTouch:true});
- await context.route("https://**/*",async route=>{
-  const req=route.request(),url=new URL(req.url());
-  if(url.origin!=="https://vgjojudvojnhmnmmlhnz.supabase.co"){escrituras++;return route.abort();}
-  const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"authorization, apikey, content-type, accept","Content-Type":"application/json"};
-  if(req.method()==="OPTIONS")return route.fulfill({status:204,headers});
-  if(req.method()!=="POST"){escrituras++;return route.abort();}
+ // El Service Worker real debe quedar activo. La simulación se hace en fetch
+ // de la página, no en context.route, que puede perder peticiones bajo SW.
+ await context.exposeBinding("zxRespuestaPrueba",async(_source,{url,method,headers,body})=>{
+  const u=new URL(url);
+  if(u.origin!=="https://vgjojudvojnhmnmmlhnz.supabase.co"||method!=="POST"){escrituras++;throw Error("Solicitud no permitida");}
   let d;
-  if(url.pathname==="/auth/v1/token"&&url.searchParams.get("grant_type")==="password"){
-   const email=req.postDataJSON().email;cuenta=email.startsWith("otra")?2:1;
+  if(u.pathname==="/auth/v1/token"&&u.searchParams.get("grant_type")==="password"){
+   const email=body.email;cuenta=email.startsWith("otra")?2:1;
    d={user:{id:id(90+cuenta),is_anonymous:false,role:"authenticated"},access_token:"fake.jwt.token",expires_in:3600};
-  }else if(url.pathname==="/rest/v1/rpc/zx_historial_movimientos_pruebas_v1"){
-   lecturas++;assert.equal(req.headers().authorization,"Bearer fake.jwt.token");assert.deepEqual(req.postDataJSON(),{});
+  }else if(u.pathname==="/rest/v1/rpc/zx_historial_movimientos_pruebas_v1"){
+   lecturas++;assert.equal(headers.authorization,"Bearer fake.jwt.token");assert.deepEqual(body,{});
    d={version:1,entorno:"pruebas",empresa_id:"allcalor-pruebas",propietario:id(90+cuenta),usuario_id:id(100+cuenta),leida_en:new Date().toISOString(),cobertura_completa:true,otras_jornadas_abiertas:false,escritura_permitida:false,borrado_local_permitido:false,sincronizacion_dispositivo_verificada:false,jornadas:[]};
-  }else{escrituras++;return route.abort();}
-  return route.fulfill({status:200,headers,body:JSON.stringify(d)});
+  }else{escrituras++;throw Error("Escritura prohibida");}
+  return d;
  });
+ await context.addInitScript(()=>{
+  window.fetch=async(input,init={})=>{
+   const url=new URL(typeof input==="string"?input:input.url,location.href);
+   if(!navigator.onLine)throw new TypeError("Sin conexión de prueba");
+   if(url.origin!=="https://vgjojudvojnhmnmmlhnz.supabase.co")throw Error("Origen no admitido en fixture");
+   const d=await window.zxRespuestaPrueba({url:url.href,method:init.method,headers:Object.fromEntries(new Headers(init.headers)),body:JSON.parse(init.body)});
+   return new Response(JSON.stringify(d),{status:200,headers:{"Content-Type":"application/json"}});
+  };
+ });
+ // Defensa adicional: ninguna solicitud externa debe salir realmente.
+ await context.route("https://**/*",route=>{escrituras++;return route.abort();});
  const p=context.pages()[0]||await context.newPage();p.on("pageerror",e=>errores.push(e.message));await p.goto(origin+"/vinculado-v1001/index.html");
  await p.locator("#entrar").waitFor({state:"visible"});return p;
 }
 async function entrar(p,correo="demo@example.invalid"){
  await p.locator("#correo").fill(correo);await p.locator("#clave").fill("ficticia");await p.locator("#entrar").click();
- await p.locator("#registro").waitFor({state:"visible"});assert.equal(await p.locator("#clave").inputValue(),"");
+ try{await p.locator("#registro").waitFor({state:"visible",timeout:10000});}catch(e){console.error("Diagnóstico acceso:",await p.locator("#aviso").textContent(),"lecturas:",lecturas,"errores:",errores);throw e;}assert.equal(await p.locator("#clave").inputValue(),"");
 }
 const ver=async(p,id,texto)=>{await p.waitForFunction(([id,t])=>document.getElementById(id).textContent.includes(t),[id,texto]);};
 try{
