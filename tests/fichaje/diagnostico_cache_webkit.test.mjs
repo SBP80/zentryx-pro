@@ -12,7 +12,7 @@ let red=true,peticiones=[];
 const server=createServer(async(req,res)=>{
  const url=new URL(req.url,"http://127.0.0.1"),path=url.pathname.slice(1);
  peticiones.push({ruta:url.pathname+url.search,red});
- if(!red){res.writeHead(503);return res.end();}
+ if(!red){res.destroy();return;}
  if(!permitidos.has(path)){res.writeHead(404);return res.end();}
  try{
   res.setHeader("Cache-Control","no-store");
@@ -49,11 +49,13 @@ async function comprobar(p,nombre){
  catch(e){console.log(nombre,JSON.stringify(await datos(p)));throw e;}
  const d=await datos(p);console.log(nombre,JSON.stringify(d));assert.equal(d.respuesta?.lista,true);
  assert.equal(d.respuesta?.recursos?.length,16);
- assert.equal(d.cache["zx-fichaje-vinculado-estatico-v1003"]?.length,16);
+ assert.equal(d.cache["zx-fichaje-vinculado-estatico-v1004"]?.length,16);
 }
 try{
  let p=await lanzar();await p.goto(url);await comprobar(p,"Primera carga online");
  red=false;await p.reload();await p.locator("#login").waitFor({state:"visible"});const d=await datos(p);console.log("Recarga con servidor no disponible",JSON.stringify(d));assert.equal(d.respuesta?.lista,true);assert.equal(await p.locator("#registro").isVisible(),false);
+ // Navegación real (no recarga), con parámetros y la misma ruta autorizada.
+ const nueva=await context.newPage();await nueva.goto(url+"?zx_prueba=1");await nueva.locator("#login").waitFor({state:"visible"});assert.equal(new URL(nueva.url()).search,"?zx_prueba=1");assert.equal((await datos(nueva)).respuesta?.lista,true);assert.equal(await nueva.locator("#registro").isVisible(),false);await nueva.close();console.log("OK navegación con query y servidor desconectado");
  await context.close();context=null;
  p=await lanzar();await p.goto(url);await p.locator("#login").waitFor({state:"visible"});const r=await datos(p);console.log("Reinicio con servidor no disponible",JSON.stringify(r));assert.equal(r.respuesta?.lista,true);assert.equal(await p.locator("#registro").isVisible(),false);
  red=true;await comprobar(p,"Reconexión");

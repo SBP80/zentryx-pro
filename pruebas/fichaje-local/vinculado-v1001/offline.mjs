@@ -1,10 +1,10 @@
-// ZX Fichaje V1003. Solo confirmar apertura offline con la caché completa.
+// ZX Fichaje V1004. Solo confirmar apertura offline con la caché completa.
 const aviso=document.getElementById("offline");
 let lista=false,revision=0;
 function pintar(){
  aviso.textContent=lista?(navigator.onLine?"Interfaz preparada para abrir sin conexión.":"Interfaz sin conexión. Para iniciar una sesión nueva necesitas Internet."):"Apertura sin conexión todavía no confirmada.";
 }
-function version(c){return c?.scriptURL.endsWith("/sw.js?v=1003");}
+function version(c){return c?.scriptURL.endsWith("/sw.js?v=1004");}
 function consultar(c,reparar){
  return new Promise((resolve,reject)=>{
   const canal=new MessageChannel(),timer=setTimeout(()=>{canal.port1.close();reject(Error("ZX_CACHE_SIN_RESPUESTA"));},15000);
@@ -19,7 +19,7 @@ async function verificar(){
   if(!version(c))return;
   const r=await consultar(c,navigator.onLine===true);
   if(g!==revision||navigator.serviceWorker.controller!==c)return;
-  lista=r?.version==="1003"&&r.lista===true&&Array.isArray(r.recursos)&&r.recursos.length===16&&new Set(r.recursos).size===16&&r.recursos.every(x=>typeof x==="string"&&new URL(x).origin===location.origin);
+  lista=r?.version==="1004"&&r.lista===true&&Array.isArray(r.recursos)&&r.recursos.length===16&&new Set(r.recursos).size===16&&r.recursos.every(x=>typeof x==="string"&&new URL(x).origin===location.origin);
  }catch{}finally{if(g===revision)pintar();}
 }
 window.addEventListener("online",verificar);window.addEventListener("offline",verificar);
@@ -27,7 +27,7 @@ navigator.serviceWorker?.addEventListener("controllerchange",verificar);
 (async()=>{
  try{
   if(!navigator.serviceWorker)return;
-  if(navigator.onLine)await navigator.serviceWorker.register("./sw.js?v=1003",{scope:"./",updateViaCache:"none"});
+  if(navigator.onLine)await navigator.serviceWorker.register("./sw.js?v=1004",{scope:"./",updateViaCache:"none"});
   if(version(navigator.serviceWorker.controller))await verificar();
  }catch{await verificar();}
 })();

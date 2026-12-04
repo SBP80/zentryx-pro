@@ -1,15 +1,17 @@
-// ZX Fichaje V1003: solamente recursos públicos de la interfaz.
+// ZX Fichaje V1004: solamente recursos públicos de la interfaz.
 // No guarda sesiones, credenciales, peticiones RPC ni datos de trabajadores.
-const ZX_VERSION="1003",CACHE="zx-fichaje-vinculado-estatico-v"+ZX_VERSION;
+const ZX_VERSION="1004",CACHE="zx-fichaje-vinculado-estatico-v"+ZX_VERSION;
 const archivos=[
  ["./index.html","text/html"],["./app.mjs?v=1001","javascript"],["./vista.css?v=1001","text/css"],["./config.js?v=1001","javascript"],
- ["./offline.mjs?v=1003","javascript"],["./manifest.webmanifest?v=1003","json"],["./icon.svg?v=1003","image/svg+xml"],
+ ["./offline.mjs?v=1004","javascript"],["./manifest.webmanifest?v=1004","json"],["./icon.svg?v=1004","image/svg+xml"],
  ["../original-v1001/style.css?v=1001","text/css"],["../original-v1001/motor.mjs","javascript"],["../original-v1001/estado.mjs","javascript"],
  ["../src/core/acceso_historial_pruebas_v1001.mjs?v=1001","javascript"],["../src/core/enlace_registro_pruebas_v1001.mjs","javascript"],
  ["../src/core/adaptador_historial_pruebas_v1001.mjs","javascript"],["../src/core/registro_vinculado_v1001.mjs","javascript"],
  ["../src/core/coordinador_movimientos_v1001.mjs","javascript"],["../src/core/plan_movimientos_v1001.mjs","javascript"]
 ].map(([p,t])=>[new URL(p,self.registration.scope).href,t]);
 const permitidos=new Map(archivos),index=archivos[0][0];
+// Solo rutas de entrada de esta aplicación; los parámetros no forman parte del HTML estático.
+const rutasEntrada=new Set([new URL(index).pathname,new URL(self.registration.scope).pathname]);
 // Verificar recursos reales, no solo el estado del controlador.
 let preparando=null;
 async function comprobar(){
@@ -56,7 +58,8 @@ self.addEventListener("activate",e=>e.waitUntil((async()=>{
 self.addEventListener("fetch",e=>{
  const q=e.request;if(q.method!=="GET")return;
  const url=new URL(q.url);if(url.origin!==self.location.origin)return;
- const destino=q.mode==="navigate"&&(url.href===index||url.href===self.registration.scope)?index:permitidos.has(url.href)?url.href:null;
+ const navegacion=q.mode==="navigate"||q.destination==="document";
+ const destino=navegacion?(rutasEntrada.has(url.pathname)?index:null):permitidos.has(url.href)?url.href:null;
  if(!destino)return;
  e.respondWith((async()=>{const c=await caches.open(CACHE);return await c.match(destino)||fetch(q);})());
 });
