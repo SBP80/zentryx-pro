@@ -7,12 +7,12 @@ import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import {webkit} from "playwright";
 const base=resolve("pruebas/fichaje-local");
-const permitidos=new Set(["vinculado-v1001/index.html","vinculado-v1001/app.mjs","vinculado-v1001/vista.css","vinculado-v1001/config.js","original-v1001/style.css","original-v1001/motor.mjs","original-v1001/estado.mjs",...["acceso_historial_pruebas","enlace_registro_pruebas","adaptador_historial_pruebas","registro_vinculado","coordinador_movimientos","plan_movimientos"].map(n=>"src/core/"+n+"_v1001.mjs")]);
+const permitidos=new Set(["vinculado-v1001/index.html","vinculado-v1001/app.mjs","vinculado-v1001/vista.css","vinculado-v1001/config.js","vinculado-v1001/sw.js","vinculado-v1001/offline.mjs","vinculado-v1001/manifest.webmanifest","vinculado-v1001/icon.svg","original-v1001/style.css","original-v1001/motor.mjs","original-v1001/estado.mjs",...["acceso_historial_pruebas","enlace_registro_pruebas","adaptador_historial_pruebas","registro_vinculado","coordinador_movimientos","plan_movimientos"].map(n=>"src/core/"+n+"_v1001.mjs")]);
 const server=createServer(async(req,res)=>{
  try{
   const path=new URL(req.url,"http://127.0.0.1").pathname.slice(1);
   if(!permitidos.has(path)){res.writeHead(404);return res.end();}
-  res.setHeader("Cache-Control","no-store");res.setHeader("Content-Type",path.endsWith(".html")?"text/html; charset=utf-8":path.endsWith(".css")?"text/css; charset=utf-8":"text/javascript; charset=utf-8");
+  res.setHeader("Cache-Control","no-store");res.setHeader("Content-Type",path.endsWith(".html")?"text/html; charset=utf-8":path.endsWith(".css")?"text/css; charset=utf-8":path.endsWith(".webmanifest")?"application/manifest+json":path.endsWith(".svg")?"image/svg+xml":"text/javascript; charset=utf-8");
   if(path==="vinculado-v1001/config.js")return res.end('window.ZX_FICHAJE_PRUEBAS_CONFIG={clavePublica:"sb_publishable_ficticia"};');
   res.end(await readFile(join(base,path)));
  }catch{res.writeHead(500);res.end();}
@@ -60,4 +60,8 @@ try{
  await p.locator("#salir").click();await p.locator("#acceso").waitFor({state:"visible"});assert.equal(await p.locator("#dias").textContent(),"");assert.equal(await p.locator("#pendientes").textContent(),"");
  await entrar(p,"otra@example.invalid");await ver(p,"pendientes","0 movimientos");await p.locator("#salir").click();await entrar(p);await ver(p,"pendientes","6 movimientos");console.log("OK 4 cambio de cuenta sin exposición de historial");
  await context.close();context=null;p=await lanzar();assert.equal(await p.locator("#registro").isVisible(),false);await entrar(p);await ver(p,"pendientes","6 movimientos");assert.equal(await p.evaluate(()=>localStorage.getItem("zx_fichaje_local_real_v1")),"original-intacto");assert.equal(escrituras,0);assert.ok(lecturas>=5);assert.deepEqual(errores,[]);console.log("OK 5 reinicio, recuperación y original intacto");
+ await ver(p,"offline","Interfaz preparada");
+ const cache=await p.evaluate(async()=>{const c=await caches.open("zx-fichaje-vinculado-estatico-v1002");return (await c.keys()).map(q=>q.url);});assert.equal(cache.length,16);assert.ok(cache.every(x=>x.startsWith(origin)&&!x.includes("/auth/")&&!x.includes("/rpc/")));
+ await context.setOffline(true);await p.reload();await p.locator("#login").waitFor({state:"visible"});await ver(p,"offline","Para iniciar una sesión nueva necesitas Internet");assert.equal(await p.locator("#registro").isVisible(),false);assert.equal(await p.locator("#dias").textContent(),"");console.log("OK 6 apertura sin red, sin reutilizar sesión ni exponer datos");
+ await context.setOffline(false);await entrar(p);await ver(p,"pendientes","6 movimientos");assert.deepEqual(errores,[]);assert.equal(escrituras,0);console.log("OK 7 recuperación de los pendientes tras la apertura offline");
 }finally{if(context)await context.close();await new Promise(r=>server.close(r));await rm(dir,{recursive:true,force:true});}

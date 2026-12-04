@@ -1,0 +1,4 @@
+# ZX Fichaje: validación manual V1001 — 04/12/2026
+Despliegue Preview dpl_3Nn2RDtoLH5y3KhyTyTY3uGXc2ZG, código dfca4fc2dde1932cfb6dc510e4541eee51092a13.
+Pruebas comunicadas mediante capturas del iPhone: sesión autenticada, entrada offline, reconexión con un pendiente, cierre/reapertura de Safari con registro conservado, inicio y fin de descanso, inicio y fin de comida, salida offline y cotejo tras reconexión con seis pendientes. 10 comprobaciones manuales correctas. No se acredita escritura remota ni apertura inicial offline. Seis movimientos de prueba del 04/12/2026 quedan en el origen del Preview anterior; no borrar ni trasladar sin procedimiento verificado.
+V1002 candidato: caché de interfaz y manifest propios; sin almacenar sesión ni habilitar escrituras. La reapertura offline no autoriza una sesión nueva. No desplegado en este cambio.
