@@ -1,0 +1,63 @@
+// Pantalla real en WebKit; intercepta todas las peticiones de Supabase.
+// No utiliza credenciales ni datos reales.
+import assert from "node:assert/strict";
+import {createServer} from "node:http";
+import {readFile,mkdtemp,rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join,resolve} from "node:path";
+import {webkit} from "playwright";
+const base=resolve("pruebas/fichaje-local");
+const permitidos=new Set(["vinculado-v1001/index.html","vinculado-v1001/app.mjs","vinculado-v1001/vista.css","vinculado-v1001/config.js","original-v1001/style.css","original-v1001/motor.mjs","original-v1001/estado.mjs",...["acceso_historial_pruebas","enlace_registro_pruebas","adaptador_historial_pruebas","registro_vinculado","coordinador_movimientos","plan_movimientos"].map(n=>"src/core/"+n+"_v1001.mjs")]);
+const server=createServer(async(req,res)=>{
+ try{
+  const path=new URL(req.url,"http://127.0.0.1").pathname.slice(1);
+  if(!permitidos.has(path)){res.writeHead(404);return res.end();}
+  res.setHeader("Cache-Control","no-store");res.setHeader("Content-Type",path.endsWith(".html")?"text/html; charset=utf-8":path.endsWith(".css")?"text/css; charset=utf-8":"text/javascript; charset=utf-8");
+  if(path==="vinculado-v1001/config.js")return res.end('window.ZX_FICHAJE_PRUEBAS_CONFIG={clavePublica:"sb_publishable_ficticia"};');
+  res.end(await readFile(join(base,path)));
+ }catch{res.writeHead(500);res.end();}
+});
+await new Promise(r=>server.listen(0,"127.0.0.1",r));
+const origin="http://127.0.0.1:"+server.address().port,dir=await mkdtemp(join(tmpdir(),"zx-pantalla-webkit-"));
+const id=n=>"10000000-0000-4000-8000-"+String(n).padStart(12,"0");
+let context,lecturas=0,escrituras=0,errores=[],cuenta=1;
+async function lanzar(){
+ context=await webkit.launchPersistentContext(dir,{headless:true,viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+ await context.route("https://**/*",async route=>{
+  const req=route.request(),url=new URL(req.url());
+  if(url.origin!=="https://vgjojudvojnhmnmmlhnz.supabase.co"){escrituras++;return route.abort();}
+  const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"authorization, apikey, content-type, accept","Content-Type":"application/json"};
+  if(req.method()==="OPTIONS")return route.fulfill({status:204,headers});
+  if(req.method()!=="POST"){escrituras++;return route.abort();}
+  let d;
+  if(url.pathname==="/auth/v1/token"&&url.searchParams.get("grant_type")==="password"){
+   const email=req.postDataJSON().email;cuenta=email.startsWith("otra")?2:1;
+   d={user:{id:id(90+cuenta),is_anonymous:false,role:"authenticated"},access_token:"fake.jwt.token",expires_in:3600};
+  }else if(url.pathname==="/rest/v1/rpc/zx_historial_movimientos_pruebas_v1"){
+   lecturas++;assert.equal(req.headers().authorization,"Bearer fake.jwt.token");assert.deepEqual(req.postDataJSON(),{});
+   d={version:1,entorno:"pruebas",empresa_id:"allcalor-pruebas",propietario:id(90+cuenta),usuario_id:id(100+cuenta),leida_en:new Date().toISOString(),cobertura_completa:true,otras_jornadas_abiertas:false,escritura_permitida:false,borrado_local_permitido:false,sincronizacion_dispositivo_verificada:false,jornadas:[]};
+  }else{escrituras++;return route.abort();}
+  return route.fulfill({status:200,headers,body:JSON.stringify(d)});
+ });
+ const p=context.pages()[0]||await context.newPage();p.on("pageerror",e=>errores.push(e.message));await p.goto(origin+"/vinculado-v1001/index.html");
+ await p.locator("#entrar").waitFor({state:"visible"});return p;
+}
+async function entrar(p,correo="demo@example.invalid"){
+ await p.locator("#correo").fill(correo);await p.locator("#clave").fill("ficticia");await p.locator("#entrar").click();
+ await p.locator("#registro").waitFor({state:"visible"});assert.equal(await p.locator("#clave").inputValue(),"");
+}
+const ver=async(p,id,texto)=>{await p.waitForFunction(([id,t])=>document.getElementById(id).textContent.includes(t),[id,texto]);};
+try{
+ let p=await lanzar();assert.equal(await p.locator("#registro").isVisible(),false);
+ await p.evaluate(()=>localStorage.setItem("zx_fichaje_local_real_v1","original-intacto"));
+ await entrar(p);await ver(p,"estado","Fuera de jornada");console.log("OK 1 acceso y pantalla autenticada");
+ await context.setOffline(true);await ver(p,"conexion","Sin conexión");
+ for(const [tipo,estado] of [["entrada","Trabajando"],["inicio_descanso","Descanso"],["fin_descanso","Trabajando"],["inicio_comida","Comida"],["fin_comida","Trabajando"],["salida","Fuera de jornada"]]){
+  await p.locator('button[data-tipo="'+tipo+'"]').click();await ver(p,"estado",estado);await ver(p,"aviso","guardado localmente");
+ }
+ await ver(p,"pendientes","6 movimientos");assert.equal(await p.locator("#cotejar").isDisabled(),true);console.log("OK 2 seis movimientos en pantalla sin red");
+ await context.setOffline(false);await ver(p,"pendientes","6 movimientos pendientes de envío");assert.equal(escrituras,0);console.log("OK 3 reconexión y cotejo sin envío");
+ await p.locator("#salir").click();await p.locator("#acceso").waitFor({state:"visible"});assert.equal(await p.locator("#dias").textContent(),"");assert.equal(await p.locator("#pendientes").textContent(),"");
+ await entrar(p,"otra@example.invalid");await ver(p,"pendientes","0 movimientos");await p.locator("#salir").click();await entrar(p);await ver(p,"pendientes","6 movimientos");console.log("OK 4 cambio de cuenta sin exposición de historial");
+ await context.close();context=null;p=await lanzar();assert.equal(await p.locator("#registro").isVisible(),false);await entrar(p);await ver(p,"pendientes","6 movimientos");assert.equal(await p.evaluate(()=>localStorage.getItem("zx_fichaje_local_real_v1")),"original-intacto");assert.equal(escrituras,0);assert.ok(lecturas>=5);assert.deepEqual(errores,[]);console.log("OK 5 reinicio, recuperación y original intacto");
+}finally{if(context)await context.close();await new Promise(r=>server.close(r));await rm(dir,{recursive:true,force:true});}
