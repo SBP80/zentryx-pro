@@ -7,6 +7,7 @@ on:
       - 'pruebas/fichaje-local/src/core/*.mjs'
       - 'pruebas/fichaje-local/vinculado-v1001/*'
       - 'tests/fichaje/pantalla_vinculada_webkit.test.mjs'
+      - 'tests/fichaje/diagnostico_cache_webkit.test.mjs'
       - 'tests/fichaje/registro_vinculado_webkit.test.mjs'
   workflow_dispatch:
 permissions:
@@ -23,4 +24,6 @@ jobs:
       - run: npx playwright install --with-deps webkit
       - run: node tests/fichaje/registro_vinculado_webkit.test.mjs
 
+      - run: node tests/fichaje/diagnostico_cache_webkit.test.mjs
       - run: node tests/fichaje/pantalla_vinculada_webkit.test.mjs
+        if: always()
