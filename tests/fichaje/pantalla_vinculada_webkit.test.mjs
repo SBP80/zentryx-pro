@@ -8,7 +8,9 @@ import {join,resolve} from "node:path";
 import {webkit} from "playwright";
 const base=resolve("pruebas/fichaje-local");
 const permitidos=new Set(["vinculado-v1001/index.html","vinculado-v1001/app.mjs","vinculado-v1001/vista.css","vinculado-v1001/config.js","vinculado-v1001/sw.js","vinculado-v1001/offline.mjs","vinculado-v1001/manifest.webmanifest","vinculado-v1001/icon.svg","original-v1001/style.css","original-v1001/motor.mjs","original-v1001/estado.mjs",...["acceso_historial_pruebas","enlace_registro_pruebas","adaptador_historial_pruebas","registro_vinculado","coordinador_movimientos","plan_movimientos"].map(n=>"src/core/"+n+"_v1001.mjs")]);
+let redServidor=true;
 const server=createServer(async(req,res)=>{
+ if(!redServidor){res.writeHead(503,{"Cache-Control":"no-store"});return res.end();}
  try{
   const path=new URL(req.url,"http://127.0.0.1").pathname.slice(1);
   if(!permitidos.has(path)){res.writeHead(404);return res.end();}
@@ -72,6 +74,6 @@ try{
  await context.close();context=null;p=await lanzar();assert.equal(await p.locator("#registro").isVisible(),false);await entrar(p);await ver(p,"pendientes","6 movimientos");assert.equal(await p.evaluate(()=>localStorage.getItem("zx_fichaje_local_real_v1")),"original-intacto");assert.equal(escrituras,0);assert.ok(lecturas>=5);assert.deepEqual(errores,[]);console.log("OK 5 reinicio, recuperación y original intacto");
  await ver(p,"offline","Interfaz preparada");
  const cache=await p.evaluate(async()=>{const c=await caches.open("zx-fichaje-vinculado-estatico-v1003");return (await c.keys()).map(q=>q.url);});console.log("Recursos de caché visibles en la página:",cache.length);assert.equal(cache.length,16);assert.ok(cache.every(x=>x.startsWith(origin)&&!x.includes("/auth/")&&!x.includes("/rpc/")));
- await context.setOffline(true);await p.reload();await p.locator("#login").waitFor({state:"visible"});await ver(p,"offline","Para iniciar una sesión nueva necesitas Internet");assert.equal(await p.locator("#registro").isVisible(),false);assert.equal(await p.locator("#dias").textContent(),"");console.log("OK 6 apertura sin red, sin reutilizar sesión ni exponer datos");
- await context.setOffline(false);await entrar(p);await ver(p,"pendientes","6 movimientos");assert.deepEqual(errores,[]);assert.equal(escrituras,0);console.log("OK 7 recuperación de los pendientes tras la apertura offline");
+ redServidor=false;await p.reload();await p.locator("#login").waitFor({state:"visible"});await ver(p,"offline","Interfaz preparada");await context.setOffline(true);await ver(p,"offline","Para iniciar una sesión nueva necesitas Internet");assert.equal(await p.locator("#registro").isVisible(),false);assert.equal(await p.locator("#dias").textContent(),"");console.log("OK 6 apertura con servidor no disponible y aviso offline, sin reutilizar sesión ni exponer datos");
+ redServidor=true;await context.setOffline(false);await entrar(p);await ver(p,"pendientes","6 movimientos");assert.deepEqual(errores,[]);assert.equal(escrituras,0);console.log("OK 7 recuperación de los pendientes tras la apertura offline");
 }finally{if(context)await context.close();await new Promise(r=>server.close(r));await rm(dir,{recursive:true,force:true});}

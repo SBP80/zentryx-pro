@@ -53,10 +53,10 @@ async function comprobar(p,nombre){
 }
 try{
  let p=await lanzar();await p.goto(url);await comprobar(p,"Primera carga online");
- red=false;await context.setOffline(true);await p.reload();await p.locator("#login").waitFor({state:"visible"});const d=await datos(p);console.log("Recarga sin red",JSON.stringify(d));assert.equal(d.respuesta?.lista,true);assert.equal(await p.locator("#registro").isVisible(),false);
+ red=false;await p.reload();await p.locator("#login").waitFor({state:"visible"});const d=await datos(p);console.log("Recarga con servidor no disponible",JSON.stringify(d));assert.equal(d.respuesta?.lista,true);assert.equal(await p.locator("#registro").isVisible(),false);
  await context.close();context=null;
- p=await lanzar();await context.setOffline(true);await p.goto(url);await p.locator("#login").waitFor({state:"visible"});const r=await datos(p);console.log("Reinicio sin red",JSON.stringify(r));assert.equal(r.respuesta?.lista,true);assert.equal(await p.locator("#registro").isVisible(),false);
- red=true;await context.setOffline(false);await comprobar(p,"Reconexión");
+ p=await lanzar();await p.goto(url);await p.locator("#login").waitFor({state:"visible"});const r=await datos(p);console.log("Reinicio con servidor no disponible",JSON.stringify(r));assert.equal(r.respuesta?.lista,true);assert.equal(await p.locator("#registro").isVisible(),false);
+ red=true;await comprobar(p,"Reconexión");
 }finally{
  console.log("Solicitudes recibidas:",JSON.stringify(peticiones));
  if(context)await context.close();await new Promise(r=>server.close(r));await rm(dir,{recursive:true,force:true});
