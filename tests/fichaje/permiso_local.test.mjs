@@ -29,3 +29,42 @@ t=now-1;await mal(s);t=base.vence_ms;await mal(s);
 t=now;v=nuevo();assert.ok(await v.verificar(s,cuenta));
 assert.throws(()=>crearVerificadorPermiso({origen:"http://example.invalid",emisorId,claveEmisorSPKI:spki,crypto}));
 console.log("OK retroceso del reloj durante la sesión, caducidad y HTTPS obligatorio");
+
+import {crearSesionLocal} from "../../pruebas/fichaje-local/src/core/sesion_local_v1001.mjs";
+function derLocal(raw){
+ const partes=[raw.slice(0,32),raw.slice(32)].map(a=>{let i=0;while(i<a.length-1&&a[i]===0)i++;const b=a.slice(i);return Uint8Array.from([2,b.length+(b[0]&128?1:0),...(b[0]&128?[0]:[]),...b]);});
+ return Uint8Array.from([48,partes[0].length+partes[1].length,...partes[0],...partes[1]]);
+}
+async function pruebaLocal(opciones,{flags=5,clave=dispositivo.privateKey}={}){
+ const clientDataJSON=enc.encode(JSON.stringify({type:"webauthn.get",challenge:b64(opciones.challenge),origin:origen,crossOrigin:false}));
+ const authenticatorData=new Uint8Array(37);
+ authenticatorData.set(new Uint8Array(await crypto.subtle.digest("SHA-256",enc.encode(new URL(origen).hostname))));
+ authenticatorData[32]=flags;
+ const hash=new Uint8Array(await crypto.subtle.digest("SHA-256",clientDataJSON));
+ const signature=derLocal(new Uint8Array(await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},clave,Uint8Array.from([...authenticatorData,...hash]))));
+ return {type:"public-key",rawId:Buffer.from(credencial_id,"base64url"),response:{clientDataJSON,authenticatorData,signature}};
+}
+const crear=()=>crearSesionLocal({origen,emisorId,claveEmisorSPKI:spki,crypto,reloj:()=>t});
+const denegada={codigo:"ZX_SESION_LOCAL_DENEGADA"};
+t=now;let sesion=crear();
+assert.equal(sesion.consultar(),null);
+await assert.rejects(sesion.confirmar({}),denegada);
+await assert.rejects(sesion.preparar(s,{...cuenta,usuario_id:id(9)}),denegada);
+let opciones=await sesion.preparar(s,cuenta);assert.equal(sesion.consultar(),null);
+let prueba=await pruebaLocal(opciones);const autorizada=await sesion.confirmar(prueba);
+assert.equal(autorizada.soloLocal,true);assert.equal(autorizada.sesionServidor,false);assert.equal(autorizada.envioPermitido,false);
+assert.deepEqual(autorizada.cuenta,cuenta);assert.ok(Object.isFrozen(autorizada.cuenta));assert.equal(sesion.consultar(),autorizada);
+await assert.rejects(sesion.confirmar(prueba),denegada);
+sesion.cerrar();assert.equal(sesion.consultar(),null);
+console.log("OK permiso y presencia obligatorios, cierre y no reutilización");
+opciones=await sesion.preparar(s,cuenta);await assert.rejects(sesion.confirmar(await pruebaLocal(opciones,{flags:1})),denegada);assert.equal(sesion.consultar(),null);
+opciones=await sesion.preparar(s,cuenta);await assert.rejects(sesion.confirmar(await pruebaLocal(opciones,{clave:otro.privateKey})),denegada);assert.equal(sesion.consultar(),null);
+opciones=await sesion.preparar(s,cuenta);prueba=await pruebaLocal(opciones);sesion.cerrar();await assert.rejects(sesion.confirmar(prueba),denegada);
+opciones=await sesion.preparar(s,cuenta);prueba=await pruebaLocal(opciones);let comprobacion=sesion.confirmar(prueba);sesion.cerrar();await assert.rejects(comprobacion,denegada);assert.equal(sesion.consultar(),null);
+let preparacion=sesion.preparar(s,cuenta);sesion.cerrar();await assert.rejects(preparacion,denegada);assert.equal(sesion.consultar(),null);
+opciones=await sesion.preparar(s,cuenta);prueba=await pruebaLocal(opciones);await sesion.preparar(s,cuenta);await assert.rejects(sesion.confirmar(prueba),denegada);assert.equal(sesion.consultar(),null);
+console.log("OK presencia inválida, firma ajena, cancelación, concurrencia y reto anterior");
+opciones=await sesion.preparar(s,cuenta);prueba=await pruebaLocal(opciones);t=base.vence_ms;await assert.rejects(sesion.confirmar(prueba),denegada);assert.equal(sesion.consultar(),null);
+t=now;sesion=crear();opciones=await sesion.preparar(s,cuenta);await sesion.confirmar(await pruebaLocal(opciones));t=base.vence_ms;assert.equal(sesion.consultar(),null);
+t=now;sesion=crear();opciones=await sesion.preparar(s,cuenta);await sesion.confirmar(await pruebaLocal(opciones));t=now-1;assert.equal(sesion.consultar(),null);t=now+1;await assert.rejects(sesion.preparar(s,cuenta),denegada);
+console.log("OK caducidad antes y después de abrir sesión; bloqueo por retroceso del reloj");
