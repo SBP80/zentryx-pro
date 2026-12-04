@@ -30,7 +30,7 @@ export function crearAdaptadorHistorial({sesion,rpc,ahora=()=>new Date().toISOSt
   let t,l;try{t=instanteFichaje(ahora()).micro;l=instanteFichaje(r.leida_en).micro;}catch{throw fallo("ZX_LECTURA_NO_VERIFICADA");}
   if(l>t||t-l>30000000n)throw fallo("ZX_LECTURA_CADUCADA");
   const c={...s,usuario_id:r.usuario_id,empresa_id:r.empresa_id};
-  if(misma(s,vinculo)&&vinculo.usuario_id!==c.usuario_id)throw fallo("ZX_IDENTIDAD_MODIFICADA");
+  if(misma(s,vinculo)&&vinculo.usuario_id!==c.usuario_id){vinculo=null;throw fallo("ZX_IDENTIDAD_MODIFICADA");}
   const local={...estadoInicial(),jornadas:r.jornadas};
   try{const p=planificar({local,servidor:r,cuenta:c,vinculaciones:[]});if(p.bloqueo||p.siguiente||r.jornadas.some(j=>j.eventos.some(e=>instanteFichaje(e.fecha).micro>t)))throw Error("Historial");}catch{throw fallo("ZX_HISTORIAL_NO_VERIFICADO");}
   exigir(s);vinculo=c;
