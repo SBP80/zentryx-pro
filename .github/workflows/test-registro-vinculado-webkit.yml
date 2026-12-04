@@ -6,6 +6,7 @@ on:
       - '.github/workflows/test-registro-vinculado-webkit.yml'
       - 'pruebas/fichaje-local/src/core/*.mjs'
       - 'pruebas/fichaje-local/vinculado-v1001/*'
+      - 'tests/fichaje/presencia_local.test.mjs'
       - 'tests/fichaje/pantalla_vinculada_webkit.test.mjs'
       - 'tests/fichaje/diagnostico_cache_webkit.test.mjs'
       - 'tests/fichaje/registro_vinculado_webkit.test.mjs'
@@ -21,6 +22,7 @@ jobs:
         with:
           persist-credentials: false
       - run: npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false playwright@1.62.1
+      - run: node tests/fichaje/presencia_local.test.mjs
       - run: npx playwright install --with-deps webkit
       - run: node tests/fichaje/registro_vinculado_webkit.test.mjs
 
