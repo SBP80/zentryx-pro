@@ -1,25 +1,54 @@
-// ZX Fichaje V1002: solamente recursos públicos de la interfaz.
+// ZX Fichaje V1003: solamente recursos públicos de la interfaz.
 // No guarda sesiones, credenciales, peticiones RPC ni datos de trabajadores.
-const ZX_VERSION="1002",CACHE="zx-fichaje-vinculado-estatico-v"+ZX_VERSION;
+const ZX_VERSION="1003",CACHE="zx-fichaje-vinculado-estatico-v"+ZX_VERSION;
 const archivos=[
  ["./index.html","text/html"],["./app.mjs?v=1001","javascript"],["./vista.css?v=1001","text/css"],["./config.js?v=1001","javascript"],
- ["./offline.mjs?v=1002","javascript"],["./manifest.webmanifest?v=1002","json"],["./icon.svg?v=1002","image/svg+xml"],
+ ["./offline.mjs?v=1003","javascript"],["./manifest.webmanifest?v=1003","json"],["./icon.svg?v=1003","image/svg+xml"],
  ["../original-v1001/style.css?v=1001","text/css"],["../original-v1001/motor.mjs","javascript"],["../original-v1001/estado.mjs","javascript"],
  ["../src/core/acceso_historial_pruebas_v1001.mjs?v=1001","javascript"],["../src/core/enlace_registro_pruebas_v1001.mjs","javascript"],
  ["../src/core/adaptador_historial_pruebas_v1001.mjs","javascript"],["../src/core/registro_vinculado_v1001.mjs","javascript"],
  ["../src/core/coordinador_movimientos_v1001.mjs","javascript"],["../src/core/plan_movimientos_v1001.mjs","javascript"]
 ].map(([p,t])=>[new URL(p,self.registration.scope).href,t]);
 const permitidos=new Map(archivos),index=archivos[0][0];
-self.addEventListener("install",e=>e.waitUntil((async()=>{
- const respuestas=await Promise.all(archivos.map(async([url,tipo])=>{
-  const r=await fetch(url,{cache:"no-store",redirect:"error",credentials:"same-origin"});
-  if(!r.ok||r.redirected||r.url!==url||!(r.headers.get("content-type")||"").toLowerCase().includes(tipo))throw Error("ZX_ARCHIVO_NO_VERIFICADO");
-  return [url,r];
- }));
+// Verificar recursos reales, no solo el estado del controlador.
+let preparando=null;
+async function comprobar(){
  const c=await caches.open(CACHE);
- try{for(const [url,r] of respuestas)await c.put(url,r);}catch(e){await caches.delete(CACHE);throw e;}
- await self.skipWaiting();
-})()));
+ const claves=await c.keys();
+ if(claves.length!==archivos.length)return false;
+ for(const [url,tipo] of archivos){
+  const r=await c.match(url);
+  if(!r?.ok||!(r.headers.get("content-type")||"").toLowerCase().includes(tipo))return false;
+ }
+ return true;
+}
+async function preparar(){
+ if(preparando)return preparando;
+ preparando=(async()=>{
+  if(await comprobar())return true;
+  const respuestas=await Promise.all(archivos.map(async([url,tipo])=>{
+   const r=await fetch(url,{cache:"no-store",redirect:"error",credentials:"same-origin"});
+   if(!r.ok||r.redirected||r.url!==url||!(r.headers.get("content-type")||"").toLowerCase().includes(tipo))throw Error("ZX_ARCHIVO_NO_VERIFICADO");
+   return [url,r];
+  }));
+  const c=await caches.open(CACHE);
+  for(const q of await c.keys())if(!permitidos.has(q.url))await c.delete(q);
+  for(const [url,r] of respuestas)await c.put(url,r);
+  if(!await comprobar())throw Error("ZX_CACHE_INCOMPLETA");
+  return true;
+ })().finally(()=>{preparando=null;});
+ return preparando;
+}
+self.addEventListener("install",e=>e.waitUntil((async()=>{await preparar();await self.skipWaiting();})()));
+self.addEventListener("message",e=>{
+ if(e.data?.tipo!=="ZX_COMPROBAR_CACHE"||!e.ports?.[0])return;
+ const port=e.ports[0];
+ e.waitUntil((async()=>{
+  let lista=false;
+  try{lista=await comprobar();if(!lista&&e.data.reparar===true)lista=await preparar();}catch{}
+  port.postMessage({version:ZX_VERSION,lista,recursos:lista?archivos.map(x=>x[0]):[]});
+ })());
+});
 self.addEventListener("activate",e=>e.waitUntil((async()=>{
  for(const k of await caches.keys())if(k.startsWith("zx-fichaje-vinculado-estatico-v")&&k!==CACHE)await caches.delete(k);
  await self.clients.claim();

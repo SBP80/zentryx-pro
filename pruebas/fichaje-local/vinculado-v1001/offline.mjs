@@ -1,19 +1,33 @@
-// ZX Fichaje V1002. Preparación de la interfaz sin conexión.
+// ZX Fichaje V1003. Solo confirmar apertura offline con la caché completa.
 const aviso=document.getElementById("offline");
-let lista=false;
+let lista=false,revision=0;
 function pintar(){
  aviso.textContent=lista?(navigator.onLine?"Interfaz preparada para abrir sin conexión.":"Interfaz sin conexión. Para iniciar una sesión nueva necesitas Internet."):"Apertura sin conexión todavía no confirmada.";
 }
-window.addEventListener("online",pintar);window.addEventListener("offline",pintar);
+function version(c){return c?.scriptURL.endsWith("/sw.js?v=1003");}
+function consultar(c,reparar){
+ return new Promise((resolve,reject)=>{
+  const canal=new MessageChannel(),timer=setTimeout(()=>{canal.port1.close();reject(Error("ZX_CACHE_SIN_RESPUESTA"));},15000);
+  canal.port1.onmessage=e=>{clearTimeout(timer);canal.port1.close();resolve(e.data);};
+  try{c.postMessage({tipo:"ZX_COMPROBAR_CACHE",reparar},[canal.port2]);}catch(e){clearTimeout(timer);canal.port1.close();reject(e);}
+ });
+}
+async function verificar(){
+ const g=++revision;lista=false;pintar();
+ try{
+  const c=navigator.serviceWorker?.controller;
+  if(!version(c))return;
+  const r=await consultar(c,navigator.onLine===true);
+  if(g!==revision||navigator.serviceWorker.controller!==c)return;
+  lista=r?.version==="1003"&&r.lista===true&&Array.isArray(r.recursos)&&r.recursos.length===16&&new Set(r.recursos).size===16&&r.recursos.every(x=>typeof x==="string"&&new URL(x).origin===location.origin);
+ }catch{}finally{if(g===revision)pintar();}
+}
+window.addEventListener("online",verificar);window.addEventListener("offline",verificar);
+navigator.serviceWorker?.addEventListener("controllerchange",verificar);
 (async()=>{
  try{
-  if(!navigator.serviceWorker)throw Error("No disponible");
-  await navigator.serviceWorker.register("./sw.js?v=1002",{scope:"./",updateViaCache:"none"});
-  await navigator.serviceWorker.ready;
-  if(!navigator.serviceWorker.controller)await new Promise(r=>navigator.serviceWorker.addEventListener("controllerchange",r,{once:true}));
-  // Comprobar la versión activa; no afirmar disponibilidad por un worker antiguo.
-  const c=navigator.serviceWorker.controller;
-  if(!c||!c.scriptURL.endsWith("/sw.js?v=1002"))throw Error("Versión no confirmada");
-  lista=true;
- }catch{}finally{pintar();}
+  if(!navigator.serviceWorker)return;
+  if(navigator.onLine)await navigator.serviceWorker.register("./sw.js?v=1003",{scope:"./",updateViaCache:"none"});
+  if(version(navigator.serviceWorker.controller))await verificar();
+ }catch{await verificar();}
 })();
