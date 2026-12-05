@@ -23,10 +23,10 @@ window.ZX_instalarNavegacionAvisos=function({puede,moduloActual,abrir,registrarL
   btn.onclick=function(){
    if(!autorizado()){quitar();return;}
    if(moduloActual()==="fichaje"){quitar();return;}
-   if(modalAbierto()){window.alert("Guarda o cierra el formulario antes de ir a Fichaje.");return;}
+   if(moduloActual()!=="inicio"||modalAbierto()){window.alert("Vuelve a Inicio después de guardar tus cambios para abrir Fichaje desde el aviso.");return;}
    // No existe un indicador global de edición pendiente en todos los módulos.
    if(!window.confirm("Guarda los cambios pendientes antes de cambiar de módulo. ¿Abrir Fichaje ahora?"))return;
-   if(!autorizado()||modalAbierto())return;
+   if(!autorizado()||moduloActual()!=="inicio"||modalAbierto())return;
    if(abrir("fichaje")===true)quitar();
   };
   cabecera.prepend(btn);
