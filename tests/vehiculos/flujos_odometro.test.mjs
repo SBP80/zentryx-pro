@@ -17,7 +17,7 @@ function escenario({km="150",ocupado=false,admin=true,fallo=null}={}){
  const valores={veh_matricula:"TEST",veh_km:km,veh_km_inicio_uso:km,veh_km_salida:km,veh_transferir_usuario:"u2",veh_transferir_motivo:"Entrega de prueba"};
  const registros=[],avisos=[],elementos=new Map();let seq=0,pin=0;
  const el=id=>{if(!elementos.has(id))elementos.set(id,{style:{},files:[],disabled:false});return elementos.get(id);};
- const guardar=(op,tabla,data,id)=>{registros.push({op,tabla,data:JSON.parse(JSON.stringify(data)),id});return fallo===tabla?{error:Error("Fallo simulado")}:{data:[{id:"creado"}]};};
+ const guardar=(op,tabla,data,id)=>{registros.push({op,tabla,data:JSON.parse(JSON.stringify(data)),id});return (fallo===tabla||fallo===op+":"+tabla)?{error:Error("Fallo simulado")}:{data:[{id:"creado"}]};};
  const consulta={select(){return this},eq(){return this},in(){return this},order(){return this},limit(){return this},then(resolve){resolve({data:[]})}};
  const ctx=vm.createContext({
   TABLA:"vehiculos",document:{getElementById:el},navigator:{onLine:true,userAgent:"prueba-ficticia"},console,
@@ -66,3 +66,13 @@ test("transferencia mantiene kilometraje y cambia responsable",async()=>{const x
 test("cierre administrativo exige permiso y PIN",async()=>{const x=escenario({ocupado:true,admin:false});await x.operaciones.cierre();assert.equal(x.registros.length,0);assert.equal(x.pin(),0);const y=escenario({ocupado:true});await y.operaciones.cierre();assert.equal(y.pin(),1);assert.equal(buscar(y,"usos_vehiculos","update")?.km_fin,150);assert.equal(buscar(y,"vehiculos","update")?.km_actual,150);});
 test("fallo al cerrar uso detiene devolución y transferencia",async()=>{for(const tipo of ["devolucion","transferencia","cierre"]){const x=escenario({ocupado:true,fallo:"usos_vehiculos"});await x.operaciones[tipo]();assert.equal(x.registros.length,1);assert.ok(x.avisos.some(a=>a.includes("Fallo simulado")));}});
 test("app, index y query de Vehículos coinciden",()=>{const a=leer("app.html"),i=leer("index.html");const v=a.match(/window\.ZX_VERSION="(\d+)"/)?.[1];assert.ok(v);assert.equal(i.match(/const ZX_VERSION="(\d+)"/)?.[1],v);assert.equal(i.match(/const ZX_APP_VERSION="(\d+)"/)?.[1],v);assert.equal(a.match(/src\/modules\/vehiculos\.js\?v=(\d+)/)?.[1],src.match(/const ZX_VERSION="(\d+)"/)?.[1]);});
+
+// Regresión: cada escritura fallida debe detener las siguientes; no equivale a rollback.
+for(const [fallo,intentos] of [["update:usos_vehiculos",1],["insert:usos_vehiculos",2],["insert:transferencias_vehiculos",3],["update:vehiculos",4]]){
+ test("transferencia detiene escrituras tras fallo "+fallo,async()=>{
+  const x=escenario({ocupado:true,fallo});await x.operaciones.transferencia();
+  assert.equal(x.registros.length,intentos);
+  assert.equal(x.registros.at(-1).op+":"+x.registros.at(-1).tabla,fallo);
+  assert.ok(x.avisos.some(a=>a.includes("Fallo simulado")));
+ });
+}
