@@ -23,9 +23,9 @@ export function crearVerificadorPermiso({origen,emisorId,claveEmisorSPKI,crypto=
  if(!(claveEmisorSPKI instanceof ArrayBuffer)&&!ArrayBuffer.isView(claveEmisorSPKI))throw fallo();
  const spki=new Uint8Array(claveEmisorSPKI instanceof ArrayBuffer?claveEmisorSPKI:claveEmisorSPKI.buffer,claveEmisorSPKI.byteOffset||0,claveEmisorSPKI.byteLength).slice();
  if(!spki.length||spki.length>512)throw fallo();
- let ultimoReloj=-1;
+ let ultimoReloj=-1,relojInvalido=false;
  function ahora(){
-  const t=reloj();if(!ms(t)||t<ultimoReloj)throw fallo();ultimoReloj=t;return t;
+  const t=reloj();if(relojInvalido||!ms(t)||t<ultimoReloj){relojInvalido=true;throw fallo();}ultimoReloj=t;return t;
  }
  async function verificar(sobre,cuentaEsperada){
   try{
