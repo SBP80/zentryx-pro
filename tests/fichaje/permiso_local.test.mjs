@@ -99,3 +99,19 @@ for(const otraCuenta of [{...cuenta,usuario_id:id(9)},{...cuenta,propietario:id(
  assert.equal(otraSesion.consultar(),null);
 }
 console.log("OK reinicio: permiso persistido rechazado para otra cuenta, empresa o entorno");
+
+import {crearRelojPersistente} from "../../pruebas/fichaje-local/src/core/reloj_persistente_v1001.mjs";
+let marca=now, hora=now;
+const avanzarMaximo=async t=>{if(!Number.isSafeInteger(marca)||t<marca)throw Error("marca");marca=t;return marca;};
+const relojNuevo=()=>crearRelojPersistente({avanzarMaximo,reloj:()=>hora});
+let rp=relojNuevo();
+assert.equal(await rp.comprobar(),now);
+hora=now+100;assert.equal(await rp.comprobar(),hora);
+rp=relojNuevo();hora=now+99;
+await assert.rejects(rp.comprobar(),{codigo:"ZX_RELOJ_LOCAL_INVALIDO"});
+hora=now+200;await assert.rejects(rp.comprobar(),{codigo:"ZX_RELOJ_LOCAL_INVALIDO"});
+rp=relojNuevo();assert.equal(await rp.comprobar(),hora);
+marca=null;rp=relojNuevo();await assert.rejects(rp.comprobar(),{codigo:"ZX_RELOJ_LOCAL_INVALIDO"});
+rp=crearRelojPersistente({avanzarMaximo:async()=>undefined,reloj:()=>hora});
+await assert.rejects(rp.comprobar(),{codigo:"ZX_RELOJ_LOCAL_INVALIDO"});
+console.log("OK reloj persistente simulado: reinicio, retroceso, bloqueo y almacenamiento inválido");
