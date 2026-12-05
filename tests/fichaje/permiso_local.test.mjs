@@ -115,3 +115,17 @@ marca=null;rp=relojNuevo();await assert.rejects(rp.comprobar(),{codigo:"ZX_RELOJ
 rp=crearRelojPersistente({avanzarMaximo:async()=>undefined,reloj:()=>hora});
 await assert.rejects(rp.comprobar(),{codigo:"ZX_RELOJ_LOCAL_INVALIDO"});
 console.log("OK reloj persistente simulado: reinicio, retroceso, bloqueo y almacenamiento inválido");
+
+marca=now;hora=now+300;
+let llamadas=0,activas=0;
+rp=crearRelojPersistente({reloj:()=>hora++,avanzarMaximo:async t=>{
+ assert.equal(++activas,1);
+ await Promise.resolve();
+ llamadas++;activas--;return avanzarMaximo(t);
+}});
+assert.deepEqual(await Promise.all([rp.comprobar(),rp.comprobar(),rp.comprobar()]),[now+300,now+301,now+302]);
+assert.equal(llamadas,3);
+rp=crearRelojPersistente({reloj:()=>hora,avanzarMaximo:async()=>{throw Error("fallo almacenamiento");}});
+await assert.rejects(rp.comprobar(),{codigo:"ZX_RELOJ_LOCAL_INVALIDO"});
+await assert.rejects(rp.comprobar(),{codigo:"ZX_RELOJ_LOCAL_INVALIDO"});
+console.log("OK reloj persistente: concurrencia serializada y fallo de almacenamiento");
