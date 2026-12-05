@@ -1,0 +1,20 @@
+name: Diagnostico dispositivo V1001
+on:
+  push:
+    branches: [pruebas-archivo-transporte-v1001]
+    paths:
+      - 'src/core/diagnostico_dispositivo.mjs'
+      - 'tests/diagnostico_dispositivo.test.mjs'
+      - '.github/workflows/test-diagnostico-dispositivo.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnostico:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: node tests/diagnostico_dispositivo.test.mjs
