@@ -1,0 +1,12 @@
+name: Pruebas de odómetro de vehículos
+on: [push, pull_request]
+jobs:
+  odometro:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check src/modules/vehiculos.js
+      - run: node --test tests/vehiculos/odometro.test.mjs
