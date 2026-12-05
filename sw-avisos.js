@@ -1,4 +1,4 @@
-// ZENTRYX PRO - Service worker de avisos V1.
+// ZENTRYX PRO - Service worker de avisos V2.
 // No intercepta peticiones ni guarda archivos, sesiones o datos de trabajo.
 // Los mensajes de pantalla bloqueada no incluyen nombres, horarios ni importes.
 "use strict";
@@ -34,7 +34,12 @@ self.addEventListener("notificationclick",event=>{
    try{
     const u=new URL(cliente.url);
     if(u.origin===base.origin&&(u.pathname===new URL("app.html",base).pathname||u.pathname===new URL("index.html",base).pathname||u.pathname===base.pathname)&&typeof cliente.focus==="function"){
-      await cliente.focus();return;
+      await cliente.focus();
+      // Solo un aviso de navegación, nunca una orden de cambiar de módulo.
+      if(u.pathname===new URL("app.html",base).pathname&&["entrada","inicio_comida","fin_comida","salida"].includes(event.notification.data?.tipo)&&typeof cliente.postMessage==="function"){
+        try{cliente.postMessage({tipo:"zx-aviso-fichaje"});}catch(_){}
+      }
+      return;
     }
    }catch(_){}
   }

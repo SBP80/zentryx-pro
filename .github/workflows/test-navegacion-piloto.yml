@@ -1,0 +1,16 @@
+name: Pruebas aisladas de navegación de avisos
+on:
+  push:
+    branches: [pruebas-navegacion-avisos-v3679]
+permissions:
+  contents: read
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: node --test tests/informes/sw-avisos.test.mjs tests/informes/avisos_navegacion.test.mjs
+      - run: node --check src/ui/layout.js
