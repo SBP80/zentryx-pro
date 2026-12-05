@@ -90,3 +90,12 @@ console.log("OK caducidad antes y después de abrir sesión; bloqueo por retroce
  await assert.rejects(caducado.preparar(JSON.parse(guardado),cuenta),denegada);
  assert.equal(caducado.consultar(),null);
  console.log("OK reinicio simulado: sobre firmado, reto nuevo, rechazo de repetición y caducidad");
+
+// El sobre persistido no autoriza otra cuenta tras reiniciar.
+t=now;
+for(const otraCuenta of [{...cuenta,usuario_id:id(9)},{...cuenta,propietario:id(7)},{...cuenta,empresa_id:"otra"},{...cuenta,entorno:"produccion"}]){
+ const otraSesion=crear();
+ await assert.rejects(otraSesion.preparar(JSON.parse(guardado),otraCuenta),denegada);
+ assert.equal(otraSesion.consultar(),null);
+}
+console.log("OK reinicio: permiso persistido rechazado para otra cuenta, empresa o entorno");
