@@ -9,4 +9,4 @@ jobs:
         with:
           node-version: 22
       - run: node --check src/modules/vehiculos.js
-      - run: node --test tests/vehiculos/odometro.test.mjs
+      - run: node --test tests/vehiculos/*.test.mjs
