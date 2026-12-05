@@ -68,3 +68,25 @@ opciones=await sesion.preparar(s,cuenta);prueba=await pruebaLocal(opciones);t=ba
 t=now;sesion=crear();opciones=await sesion.preparar(s,cuenta);await sesion.confirmar(await pruebaLocal(opciones));t=base.vence_ms;assert.equal(sesion.consultar(),null);
 t=now;sesion=crear();opciones=await sesion.preparar(s,cuenta);await sesion.confirmar(await pruebaLocal(opciones));t=now-1;assert.equal(sesion.consultar(),null);t=now+1;await assert.rejects(sesion.preparar(s,cuenta),denegada);
 console.log("OK caducidad antes y después de abrir sesión; bloqueo por retroceso del reloj");
+
+ // Reinicio simulado: solo se conserva el sobre firmado, nunca la sesión ni el reto.
+ t=now;
+ const anterior=crear();
+ const retoAnterior=await anterior.preparar(s,cuenta);
+ const pruebaAnterior=await pruebaLocal(retoAnterior);
+ await anterior.confirmar(pruebaAnterior);
+ const guardado=JSON.stringify(s);
+ const reinicio=crear();
+ assert.equal(reinicio.consultar(),null);
+ await assert.rejects(reinicio.confirmar(pruebaAnterior),denegada);
+ const retoNuevo=await reinicio.preparar(JSON.parse(guardado),cuenta);
+ assert.notEqual(b64(retoNuevo.challenge),b64(retoAnterior.challenge));
+ await assert.rejects(reinicio.confirmar(pruebaAnterior),denegada);
+ assert.equal(reinicio.consultar(),null);
+ const retoValido=await reinicio.preparar(JSON.parse(guardado),cuenta);
+ assert.equal((await reinicio.confirmar(await pruebaLocal(retoValido))).envioPermitido,false);
+ t=base.vence_ms;
+ const caducado=crear();
+ await assert.rejects(caducado.preparar(JSON.parse(guardado),cuenta),denegada);
+ assert.equal(caducado.consultar(),null);
+ console.log("OK reinicio simulado: sobre firmado, reto nuevo, rechazo de repetición y caducidad");
