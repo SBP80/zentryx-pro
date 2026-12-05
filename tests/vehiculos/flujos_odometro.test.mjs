@@ -76,3 +76,14 @@ for(const [fallo,intentos] of [["update:usos_vehiculos",1],["insert:usos_vehicul
   assert.ok(x.avisos.some(a=>a.includes("Fallo simulado")));
  });
 }
+
+test("cierre administrativo informa fallo al liberar vehículo tras cerrar uso",async()=>{
+ const x=escenario({ocupado:true,fallo:"update:vehiculos"});
+ await x.operaciones.cierre();
+ assert.equal(x.pin(),1);
+ assert.equal(x.registros.length,2);
+ assert.equal(x.registros[0].data.estado,"devuelto");
+ assert.equal(x.registros[1].tabla,"vehiculos");
+ assert.ok(x.avisos.some(a=>a.includes("Fallo simulado")));
+ assert.ok(!x.avisos.some(a=>a.includes("cerrado correctamente")));
+});
