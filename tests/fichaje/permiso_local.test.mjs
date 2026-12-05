@@ -25,7 +25,7 @@ for(const p of [{version:2},{emisor:"otro"},{audiencia:"https://otro.example.inv
  await mal(await firmar({...base,...p}));
 }
 console.log("OK 20 rechazos de alteración, identidad, alcance, firma y fechas");
-t=now-1;await mal(s);t=base.vence_ms;await mal(s);
+t=now-1;await mal(s);t=now+1;await mal(s);t=base.vence_ms;await mal(s);
 t=now;v=nuevo();assert.ok(await v.verificar(s,cuenta));
 assert.throws(()=>crearVerificadorPermiso({origen:"http://example.invalid",emisorId,claveEmisorSPKI:spki,crypto}));
 console.log("OK retroceso del reloj durante la sesión, caducidad y HTTPS obligatorio");
