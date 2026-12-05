@@ -1,0 +1,10 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import vm from "node:vm";
+const src=readFileSync(new URL("../../src/modules/vehiculos.js",import.meta.url),"utf8");
+const fn=src.match(/function leerOdometroVehiculo\(v\)\{[\s\S]*?\n\}/)[0];
+const leer=vm.runInNewContext("("+fn+")");
+test("lecturas enteras válidas",()=>{for(const [v,n] of [[0,0],["123",123],["123.0",123],["123,00",123],[2147483647,2147483647]])assert.equal(leer(v),n)});
+test("lecturas inválidas",()=>{for(const v of [""," ","-1","1.2","1,5","1e3","abc",null,undefined,true,NaN,Infinity,2147483648])assert.equal(leer(v),null)});
+test("cinco operaciones validan antes de guardar",()=>{assert.equal((src.match(/=leerOdometroVehiculo\(/g)||[]).length,5);assert.equal((src.match(/if\(km(?:Fin)?===null\)\{alert\("Introduce kilómetros enteros válidos\."\);return\}/g)||[]).length,5)});
