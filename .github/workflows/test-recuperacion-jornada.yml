@@ -6,6 +6,9 @@ on:
       - '.github/workflows/test-recuperacion-jornada.yml'
       - 'server/fichaje/recuperacion_jornada_v1002.mjs'
       - 'api/fichaje/recuperacion-jornada.mjs'
+      - 'pruebas/fichaje-local/src/core/*v1007.mjs'
+      - 'pruebas/fichaje-local/vinculado-v1007/**'
+      - 'tests/fichaje/recuperacion_local_v1007.test.mjs'
       - 'tests/fichaje/api_recuperacion_jornada.test.mjs'
       - 'server/fichaje/plan_apertura_candidato_v1001.mjs'
       - 'server/fichaje/calculo_cierre_candidato_v1001.mjs'
@@ -21,4 +24,4 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - run: node --test tests/fichaje/api_recuperacion_jornada.test.mjs tests/fichaje/recuperacion_jornada_v1002.test.mjs tests/fichaje/plan_apertura_candidato.test.mjs tests/fichaje/calculo_cierre_candidato.test.mjs
+      - run: node --test tests/fichaje/recuperacion_local_v1007.test.mjs tests/fichaje/api_recuperacion_jornada.test.mjs tests/fichaje/recuperacion_jornada_v1002.test.mjs tests/fichaje/plan_apertura_candidato.test.mjs tests/fichaje/calculo_cierre_candidato.test.mjs

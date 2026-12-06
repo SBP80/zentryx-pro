@@ -1,0 +1,30 @@
+// ZX Fichaje V1007: sesión real de Pruebas y permiso local firmado por servidor.
+import {crearAccesoHistorialPruebas} from "./acceso_historial_pruebas_v1007.mjs";
+import {crearEnlaceRegistro} from "./enlace_registro_pruebas_v1007.mjs";
+import {crearClientePermisoLocal} from "./cliente_permiso_local_v1001.mjs";
+import {crearAccesoPermisoGuardado} from "./acceso_permiso_guardado_v1001.mjs";
+export const ZX_VERSION="1007";
+const fallo=c=>Object.assign(Error(c),{codigo:c});
+const campos=["entorno","empresa_id","propietario","usuario_id"];
+const identidad=c=>Object.fromEntries(campos.map(k=>[k,c[k]]));
+const misma=(a,b)=>a&&b&&campos.every(k=>a[k]===b[k]);
+export function crearAccesoV1007({indexedDB,clavePublica,origen,emisorId,claveEmisorSPKI,fetcher=globalThis.fetch.bind(globalThis),online=()=>navigator.onLine,reloj=()=>Date.now(),crypto=globalThis.crypto,nuevoId=()=>crypto.randomUUID(),habilitarRecuperacion=false}){
+ if(globalThis.location?.origin!==origen)throw fallo("ZX_CONFIG_INVALIDA");
+ // Vercel Authentication requiere cookie de acceso solo en el mismo origen.
+ const fetchSeguro=(url,o)=>fetcher(url,new URL(url).origin===origen?{...o,credentials:"same-origin"}:o);
+ const acceso=crearAccesoHistorialPruebas({clavePublica,fetcher:fetchSeguro,reloj,origenEmisor:origen});
+ const enlace=crearEnlaceRegistro({indexedDB,sesion:acceso.sesion,rpc:acceso.rpc,online,ahora:()=>new Date(reloj()).toISOString(),nuevoId,recuperacion:acceso.recuperacion,habilitarRecuperacion});
+ const sesionOnline=()=>{const c=enlace.cuenta(),s=acceso.sesion();return c&&s?{...c,vigente:true}:null;};
+ const local=crearAccesoPermisoGuardado({indexedDB,origen,emisorId,claveEmisorSPKI,sesionOnline,crypto,reloj,nuevoId});
+ const cliente=crearClientePermisoLocal({origen,peticion:b=>{const s=sesionOnline();if(!s||!online())throw fallo("ZX_SESION_INVALIDA");return acceso.permisoLocal(b,s.generacion);}});
+ let modo=null,cuentaLocal=null,pendiente=null,g=0;
+ function cerrarLocal(){g++;modo=null;cuentaLocal=null;pendiente=null;cliente.cancelar();local.cerrar();acceso.cerrarLocal();}
+ const cuenta=()=>modo==="local"?cuentaLocal:modo==="online"?enlace.cuenta():null;
+ async function entrar(c,k){cerrarLocal();const n=g;try{const s=await acceso.entrar(c,k);const r=await enlace.activar();if(n!==g||enlace.cuenta()?.generacion!==s.generacion)throw fallo("ZX_SESION_MODIFICADA");modo="online";return r;}catch(e){if(n===g)cerrarLocal();throw e;}}
+ async function prepararVinculo(credencial){const s=sesionOnline(),n=g;if(modo!=="online"||!s||!online())throw fallo("ZX_SESION_INVALIDA");const p=await cliente.preparar(credencial);if(n!==g||!misma(s,sesionOnline()))throw fallo("ZX_SESION_MODIFICADA");pendiente={cuenta:identidad(s),generacion:s.generacion};return p;}
+ async function confirmarVinculo(asercion){const p=pendiente,n=g;pendiente=null;if(!p||sesionOnline()?.generacion!==p.generacion)throw fallo("ZX_SESION_INVALIDA");const sobre=await cliente.confirmar(asercion);if(n!==g||sesionOnline()?.generacion!==p.generacion)throw fallo("ZX_SESION_MODIFICADA");const r=await local.instalar(sobre,p.cuenta);if(n!==g)throw fallo("ZX_SESION_MODIFICADA");return {...r,cuenta:p.cuenta};}
+ async function prepararLocal(c){cerrarLocal();const n=g,p=await local.preparar(c);if(n!==g)throw fallo("ZX_SESION_MODIFICADA");pendiente={cuenta:identidad(c),local:true};return p;}
+ async function confirmarLocal(a){const p=pendiente,n=g;pendiente=null;if(!p?.local)throw fallo("ZX_SESION_INVALIDA");await local.confirmar(a);if(n!==g)throw fallo("ZX_SESION_MODIFICADA");cuentaLocal=p.cuenta;modo="local";}
+ async function usar(m,...a){const n=g,s=modo;try{if(!cuenta())throw fallo("ZX_SESION_INVALIDA");const r=await (s==="local"?local:enlace)[m](...a);if(n!==g)throw fallo("ZX_SESION_MODIFICADA");return r;}catch(e){if(s==="local"&&n===g)cerrarLocal();throw e;}}
+ return Object.freeze({entrar,cerrarLocal,cuenta,prepararVinculo,confirmarVinculo,prepararLocal,confirmarLocal,leerLocal:()=>usar("leerLocal"),marcar:(...a)=>usar("marcar",...a),cotejar:()=>{if(modo!=="online")throw fallo("ZX_SESION_INVALIDA");return usar("cotejar");},modo:()=>modo});
+}
