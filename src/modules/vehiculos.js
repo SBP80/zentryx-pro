@@ -3212,6 +3212,14 @@ async function subirDocumento(file,matricula){
   return null;
 }
 
+function leerOdometroVehiculo(v){
+  if(typeof v!=="string"&&typeof v!=="number")return null;
+  const texto=String(v).trim();
+  if(!/^\d+(?:[.,]0+)?$/.test(texto))return null;
+  const n=Number(texto.replace(",","."));
+  return Number.isSafeInteger(n)&&n>=0&&n<=2147483647?n:null;
+}
+
 async function guardarVehiculo(id,docActual,nombreDocActual){
   const matricula=normalizarMatricula(valor("veh_matricula"));
   if(!matricula){alert("La matrícula es obligatoria.");return}
@@ -3221,8 +3229,8 @@ async function guardarVehiculo(id,docActual,nombreDocActual){
     return;
   }
 
-  const km=numero(valor("veh_km"));
-  if(km<0){alert("Los km no pueden ser negativos.");return}
+  const km=leerOdometroVehiculo(valor("veh_km"));
+  if(km===null){alert("Introduce kilómetros enteros válidos.");return}
 
   const file=(document.getElementById("veh_doc")?.files || [])[0] || null;
   if(file){
@@ -3469,7 +3477,8 @@ async function tomarVehiculo(id){
 
   document.getElementById("veh_tomar_cancelar").onclick=cerrarModal;
   document.getElementById("veh_tomar_ok").onclick=async function(){
-    const km=numero(valor("veh_km_inicio_uso"));
+    const km=leerOdometroVehiculo(valor("veh_km_inicio_uso"));
+    if(km===null){alert("Introduce kilómetros enteros válidos.");return}
     if(km<numero(v.km_actual)){alert("Los kilómetros no pueden ser inferiores a los registrados.");return}
 
     let autorizacionIncidencia=false;
@@ -3684,7 +3693,8 @@ async function devolverVehiculo(id){
   };
 
   document.getElementById("veh_devolver_ok").onclick=async function(){
-    const km=numero(valor("veh_km_salida"));
+    const km=leerOdometroVehiculo(valor("veh_km_salida"));
+    if(km===null){alert("Introduce kilómetros enteros válidos.");return}
     if(km<numero(v.km_actual)){alert("Los kilómetros finales no pueden ser inferiores a los actuales.");return}
     const btn=document.getElementById("veh_devolver_ok");
     btn.disabled=true;
@@ -3751,7 +3761,8 @@ async function devolverVehiculo(id){
 
   const btnTransfer=document.getElementById("veh_transferir_ok");
   if(btnTransfer) btnTransfer.onclick=async function(){
-    const km=numero(valor("veh_km_salida"));
+    const km=leerOdometroVehiculo(valor("veh_km_salida"));
+    if(km===null){alert("Introduce kilómetros enteros válidos.");return}
     if(km<numero(v.km_actual)){alert("Los kilómetros no pueden ser inferiores a los actuales.");return}
     const nuevoId=String(valor("veh_transferir_usuario")||"");
     const nuevo=usuariosTransferencia.find(x=>String(x.id)===nuevoId);
@@ -4107,7 +4118,8 @@ async function cerrarUsoPendiente(vehiculoId,usoId){
   const kmDefecto=Math.max(numero(v.km_actual),numero(uso.km_inicio));
   const kmTexto=prompt("Kilómetros finales del vehículo.",String(kmDefecto));
   if(kmTexto===null) return;
-  const kmFin=numero(kmTexto);
+  const kmFin=leerOdometroVehiculo(kmTexto);
+  if(kmFin===null){alert("Introduce kilómetros enteros válidos.");return}
   if(kmFin<numero(uso.km_inicio)){alert("Los kilómetros finales no pueden ser inferiores a los iniciales.");return}
   const motivo=pedirMotivoObligatorio("Motivo del cierre manual del uso pendiente.");
   if(!motivo) return;
