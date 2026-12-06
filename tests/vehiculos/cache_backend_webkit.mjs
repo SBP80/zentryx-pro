@@ -11,7 +11,7 @@ window.redPrueba=false;
 Object.defineProperty(navigator,"onLine",{configurable:true,get:()=>window.redPrueba});
 window.operacionesPrueba=[];
 window.sb={from(tabla){if(!["vehiculos","usos_vehiculos"].includes(tabla))throw Error("Tabla no autorizada");
- return {update(data){return {eq(campo,valor){window.operacionesPrueba.push({tabla,data,campo,valor});return Promise.resolve({data:[],error:null});}};},
+ return {update(data){return {eq(campo,valor){window.operacionesPrueba.push({tabla,data,campo,valor});if(window.falloVehiculo && tabla==="vehiculos")return Promise.resolve({error:{message:"network failed antes de aplicar"}});return Promise.resolve({data:[],error:null});}};},
  select(){return {then(resolve){resolve({data:[{id:"v1",km_actual:100},{id:"v2",km_actual:200}],error:null});}};}};
 }};
 window.ZENTRYX={usuarioActual:()=>({id:"usuario-ficticio",empresa_id:"empresa-ficticia"})};
@@ -69,6 +69,27 @@ try{
  assert.equal(c.operaciones[0].data.km_fin,150);assert.equal(c.operaciones[1].data.km_actual,150);
  assert.deepEqual(externos,[]);
  console.log("OK sincronización simulada ordenada, sin doble envío tras éxito y sin conexiones externas");
+ // Fallo de red antes de aplicar la segunda escritura: no demuestra atomicidad.
+ await page.evaluate(async()=>{
+  const api=window.ZENTRYX_BACKEND;
+  await api.update("usos_vehiculos",{estado:"devuelto",km_fin:210},{field:"id",value:"u2"});
+  await api.update("vehiculos",{km_actual:210},{field:"id",value:"v2"});
+  window.operacionesPrueba=[];window.falloVehiculo=true;window.redPrueba=true;
+ });
+ const parcial=await page.evaluate(async()=>{
+  const resultado=await window.ZENTRYX_BACKEND.sync();window.redPrueba=false;
+  return {resultado,operaciones:window.operacionesPrueba.map(x=>x.tabla)};
+ });
+ assert.deepEqual(parcial,{resultado:{ok:false,synced:1,pending:1},operaciones:["usos_vehiculos","vehiculos"]});
+ await page.close();page=await context.newPage();await page.goto(origin);
+ const recuperado=await page.evaluate(async()=>{
+  const api=window.ZENTRYX_BACKEND;const antes=api.status().pending;
+  window.redPrueba=true;const resultado=await api.sync();window.redPrueba=false;
+  return {antes,resultado,operaciones:window.operacionesPrueba.map(x=>[x.tabla,x.valor])};
+ });
+ assert.deepEqual(recuperado,{antes:1,resultado:{ok:true,synced:1,pending:0},operaciones:[["vehiculos","v2"]]});
+ assert.deepEqual(externos,[]);
+ console.log("OK fallo parcial antes de aplicar: reintento tras reapertura solo de la escritura pendiente");
  await context.close();
 }finally{
  if(browser)await browser.close();
