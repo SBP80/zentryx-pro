@@ -4,6 +4,8 @@ on:
     branches: [pruebas-archivo-transporte-v1001]
     paths:
       - 'server/fichaje/autorizar_permiso_pruebas_v1001.mjs'
+      - 'api/fichaje/permiso-local.mjs'
+      - 'tests/fichaje/api_permiso_vercel.test.mjs'
       - 'server/fichaje/transporte_recuperacion_v1001.mjs'
       - 'pruebas/fichaje-local/src/core/*.mjs'
       - 'tests/fichaje/autorizar_permiso_pruebas.test.mjs'
@@ -19,4 +21,4 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - run: node --test tests/fichaje/autorizar_permiso_pruebas.test.mjs
+      - run: node --test tests/fichaje/autorizar_permiso_pruebas.test.mjs tests/fichaje/api_permiso_vercel.test.mjs
