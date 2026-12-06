@@ -1,0 +1,22 @@
+name: API pausas reales Pruebas
+on:
+  push:
+    branches: [pruebas-archivo-transporte-v1001]
+    paths:
+      - 'api/fichaje/pausas.mjs'
+      - 'api/fichaje/diagnostico-conexion-pausas-v1001.mjs'
+      - 'server/fichaje/transporte_pausas_candidato_v1001.mjs'
+      - 'tests/fichaje/api_pausas.test.mjs'
+      - '.github/workflows/test-api-pausas.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pausas:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: node --test tests/fichaje/api_pausas.test.mjs tests/fichaje/transporte_pausas_candidato.test.mjs
