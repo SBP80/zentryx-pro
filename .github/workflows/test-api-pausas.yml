@@ -5,6 +5,8 @@ on:
     paths:
       - 'api/fichaje/pausas.mjs'
       - 'api/fichaje/diagnostico-conexion-pausas-v1001.mjs'
+      - 'api/fichaje/diagnostico-pausas-v1002.mjs'
+      - 'tests/fichaje/config_pausas_credencial.test.mjs'
       - 'server/fichaje/transporte_pausas_candidato_v1001.mjs'
       - 'tests/fichaje/api_pausas.test.mjs'
       - '.github/workflows/test-api-pausas.yml'
@@ -19,4 +21,4 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - run: node --test tests/fichaje/api_pausas.test.mjs tests/fichaje/transporte_pausas_candidato.test.mjs
+      - run: node --test tests/fichaje/config_pausas_credencial.test.mjs tests/fichaje/api_pausas.test.mjs tests/fichaje/transporte_pausas_candidato.test.mjs

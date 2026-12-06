@@ -3,8 +3,16 @@
 export const ZX_VERSION="1002";
 const REF="vgjojudvojnhmnmmlhnz",HOST="aws-1-eu-north-1.pooler.supabase.com",ROL="zx_fichaje_transporte_prueba";
 export function configuracion(env){
- const ca=env.ZX_FICHAJE_DB_CA,password=env.ZX_FICHAJE_DB_TRANSPORTE_PAUSAS;
- if(env.VERCEL_ENV!=="preview"||env.ZX_FICHAJE_PRUEBAS_REF!==REF||env.ZX_FICHAJE_DB_HOST!==HOST||typeof ca!=="string"||!/^-----BEGIN CERTIFICATE-----[\s\S]+-----END CERTIFICATE-----\s*$/.test(ca)||typeof password!=="string"||!/^[a-f0-9]{64}$/.test(password))throw Error("ZX_CONFIG_INVALIDA");
+ const ca=env.ZX_FICHAJE_DB_CA,raw=env.ZX_FICHAJE_DB_TRANSPORTE_PAUSAS;
+ if(env.VERCEL_ENV!=="preview"||env.ZX_FICHAJE_PRUEBAS_REF!==REF||env.ZX_FICHAJE_DB_HOST!==HOST||typeof ca!=="string"||!/^-----BEGIN CERTIFICATE-----[\s\S]+-----END CERTIFICATE-----\s*$/.test(ca)||typeof raw!=="string"||!raw||raw.length>4096||/[\u0000-\u001f\u007f]/.test(raw))throw Error("ZX_CONFIG_INVALIDA");
+ // Admitir una contraseña existente o una URI exclusivamente de este rol y proyecto.
+ let password=raw;
+ if(/^postgres(?:ql)?:\/\//i.test(raw)){
+  const u=new URL(raw);
+  if(u.hostname!==HOST||decodeURIComponent(u.username)!==ROL+"."+REF||u.pathname!=="/postgres"||!["5432",""].includes(u.port)||u.hash)throw Error("ZX_CONFIG_INVALIDA");
+  password=decodeURIComponent(u.password);
+ }
+ if(!password||password.length>4096||/[\u0000-\u001f\u007f]/.test(password))throw Error("ZX_CONFIG_INVALIDA");
  return {host:HOST,port:5432,database:"postgres",user:ROL+"."+REF,password,ssl:{ca,rejectUnauthorized:true,servername:HOST},connectionTimeoutMillis:5000,query_timeout:10000};
 }
 export function crearDiagnostico({env,Client}){
