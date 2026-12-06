@@ -51,7 +51,7 @@ assert.equal((await api()(request(body,{origin:"https://ajeno.invalid"}))).statu
 assert.equal((await api()(request(body,{authorization:""}))).status,401);
 assert.equal((await api()(request({...body,usuario_id:id(999)}))).status,400);
 assert.equal((await api()(request({...body,credencialId:"x".repeat(20000)}))).status,400);
-Object.defineProperty(globalThis,"location",{value:{origin},configurable:true});
+Object.defineProperty(globalThis,"location",{value:{origin:origen},configurable:true});
 const acceso=crearAccesoHistorialPruebas({origenEmisor:origen,clavePublica:"sb_publishable_fixture",reloj:()=>t,fetcher:async(url,op)=>{
  if(url==="https://vgjojudvojnhmnmmlhnz.supabase.co/auth/v1/token?grant_type=password")return new Response(JSON.stringify({user:{id:cuenta.propietario,is_anonymous:false,role:"authenticated"},access_token:token,expires_in:3600}),{status:200});
  assert.equal(url,ruta);assert.equal(op.headers.Authorization,"Bearer "+token);
