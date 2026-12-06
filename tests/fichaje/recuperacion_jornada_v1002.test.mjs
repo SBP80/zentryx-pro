@@ -48,3 +48,27 @@ test("confirmación completa: una transacción, seis movimientos",async()=>{cons
 test("coincidencias bloquean toda inserción",async()=>{const f=fixture({conflicto:true});assert.equal((await f.crear(true)({token:"fixture",body:confirmar})).body.codigo,"ZX_COINCIDENCIAS");assert.equal(f.consultas.some(q=>q.startsWith("INSERT")),false);});
 test("inserción parcial revierte",async()=>{const f=fixture({incompleto:true});assert.equal((await f.crear(true)({token:"fixture",body:confirmar})).body.codigo,"ZX_ESCRITURA_INCOMPLETA");assert.equal(f.consultas.at(-1),"ROLLBACK");assert.equal(f.consultas.includes("COMMIT"),false);});
 test("respuesta perdida exige cotejo, no reintenta",async()=>{const f=fixture({perder:true});assert.equal((await f.crear(true)({token:"fixture",body:confirmar})).body.codigo,"ZX_CONFIRMACION_INCIERTA");assert.equal(f.consultas.filter(q=>q==="COMMIT").length,1);});
+
+test("copia antigua de dos eventos conserva parámetros no configurados y cálculo",()=>{
+ const jornada={...j,eventos:[{...j.eventos[0],fecha:fecha+"T07:00:00.500Z"},{...j.eventos.at(-1),fecha:fecha+"T19:03:20.000Z"}]};
+ const snap={...snapshot,config_hora_entrada:null,config_hora_salida:null,config_jornada_max_horas:0,config_precio_extra_nocturna:null};
+ const condiciones={...ci,snapshot:snap,evidencia:"ZX_SHA256_JORNADA_V2="+huellaJornada(jornada,cuenta)};
+ const p=planificarRecuperacion({...base,jornada,condiciones});
+ assert.equal(p.jornada.config_hora_entrada,null);
+ assert.equal(p.jornada.config_hora_salida,null);
+ assert.equal(p.jornada.config_jornada_max_horas,0);
+ assert.equal(p.jornada.config_precio_extra_nocturna,null);
+ assert.equal(p.jornada.segundos_trabajados,43399);
+ assert.equal(p.jornada.minutos_extra,243);
+ assert.equal(p.extra.importe,60.75);
+ assert.equal(p.eventos.length,2);
+});
+test("la compatibilidad antigua no se aplica a una copia con pausas",()=>{
+ const condiciones={...ci,snapshot:{...snapshot,config_jornada_max_horas:0}};
+ assert.throws(()=>planificarRecuperacion({...base,condiciones}),{codigo:"ZX_CONFIG_INVALIDA"});
+});
+test("copia antigua con tarifa ordinaria ausente sigue bloqueada",()=>{
+ const jornada={...j,eventos:[j.eventos[0],j.eventos.at(-1)]};
+ const condiciones={...ci,snapshot:{...snapshot,config_hora_entrada:null,config_hora_salida:null,config_jornada_max_horas:0,config_precio_extra_nocturna:null,config_precio_extra:null},evidencia:"ZX_SHA256_JORNADA_V2="+huellaJornada(jornada,cuenta)};
+ assert.throws(()=>planificarRecuperacion({...base,jornada,condiciones}),{codigo:"ZX_CONFIG_INVALIDA"});
+});

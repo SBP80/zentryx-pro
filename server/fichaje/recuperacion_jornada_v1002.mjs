@@ -33,12 +33,16 @@ export function planificarRecuperacion({jornada:j,cuenta:c,condiciones:ci,ahora}
  if(ci?.usuario_id!==c.usuario_id||ci.empresa_id!==c.empresa_id||ci.fecha!==j.fecha||ci.verificado!==true||ci.sin_ausencias!==true||ci.festivo!==j.festivo||!Number.isSafeInteger(ci.revision)||ci.revision<1)throw fallo("ZX_CONDICIONES_NO_VERIFICADAS");
  const evidencias=[...(ci.evidencia||"").matchAll(/(?:^|\s)ZX_SHA256_JORNADA_V2=([a-f0-9]{64})(?=\s|$)/g)];
  if(evidencias.length!==1||evidencias[0][1]!==huella)throw fallo("ZX_HUELLA_NO_CONFIRMADA");
- const s=snapshot(ci.snapshot,j.fecha),precio=j.festivo?s.config_precio_extra_festiva:s.config_precio_extra;
+ // Las copias históricas verificadas de entrada/salida no tenían control de
+ // horario, máximo diario o tarifa nocturna configurados. Conservar esos valores,
+ // sin inventar una jornada máxima ni habilitar el caso para nuevas entradas.
+ const historicoSinPausas=!j.festivo&&j.eventos.length===2;
+ const s=snapshot(ci.snapshot,j.fecha,{historicoSinPausas}),precio=j.festivo?s.config_precio_extra_festiva:s.config_precio_extra;
  if((!j.festivo&&(!s.config_es_dia_laborable||s.config_minutos_dia===0||ci.tipo_festivo!==null))||(j.festivo&&(typeof ci.tipo_festivo!=="string"||!ci.tipo_festivo.trim()||precio<=0))||!Number.isSafeInteger(Math.round(precio*100))||Math.abs(precio*100-Math.round(precio*100))>1e-7)throw fallo("ZX_CONFIG_INVALIDA");
  const base={...s,usuario_id:c.usuario_id,empresa_id:c.empresa_id,operacion_id:j.id,fecha:j.fecha,estado:"abierta",entrada:j.eventos[0].fecha,salida:null,created_at:j.eventos[0].fecha,config_origen:"snapshot_jornada_v1",config_copiada_en:ahora,es_festivo:j.festivo,tipo_festivo:ci.tipo_festivo,tipo_ausencia:null,solicitud_id:null,minutos_justificados:0,segundos_objetivo:j.festivo?0:s.config_minutos_dia*60};
  const eventos=j.eventos.map(e=>({operacion_id:e.id,jornada_operacion_id:j.id,usuario_id:c.usuario_id,empresa_id:c.empresa_id,tipo:e.tipo,created_at:e.fecha}));
  const cierre=calcularCierre({jornada:base,eventos});
- if(Date.parse(j.eventos.at(-1).fecha)-Date.parse(j.eventos[0].fecha)>s.config_jornada_max_horas*3600000)throw fallo("ZX_JORNADA_MAXIMA");
+ if(s.config_jornada_max_horas>0&&Date.parse(j.eventos.at(-1).fecha)-Date.parse(j.eventos[0].fecha)>s.config_jornada_max_horas*3600000)throw fallo("ZX_JORNADA_MAXIMA");
  // Aritmética en céntimos para coincidir exactamente con round(numeric,2) de PostgreSQL.
  const extra=cierre.extra?{...cierre.extra,importe:Number((BigInt(cierre.extra.minutos)*BigInt(Math.round(precio*100))+30n)/60n)/100}:null;
  return {version:ZX_VERSION,huella,revision:ci.revision,jornada:{...base,...cierre.datos},eventos,extra,escritura_permitida:false};

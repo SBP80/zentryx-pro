@@ -13,13 +13,17 @@ const texto=x=>typeof x==="string"&&x.trim().length>0&&x.length<=200;
 const hora=x=>typeof x==="string"&&/^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(x);
 const fallo=c=>Object.assign(Error(c),{codigo:c});
 const mismasClaves=(x,k)=>x&&typeof x==="object"&&!Array.isArray(x)&&Object.keys(x).sort().join(",")===k.slice().sort().join(",");
-export function snapshot(s,fecha){
+export function snapshot(s,fecha,{historicoSinPausas=false}={}){
+ // Compatibilidad exclusiva con copias cerradas de entrada/salida verificadas.
+ // La apertura actual conserva todos sus requisitos.
+ const historico=historicoSinPausas===true;
+ const horariosValidos=x=>(historico&&x.config_hora_entrada===null||hora(x.config_hora_entrada))&&(historico&&x.config_hora_salida===null||hora(x.config_hora_salida))&&(x.config_hora_entrada===null||x.config_hora_salida===null||x.config_hora_entrada<x.config_hora_salida);
  if(!mismasClaves(s,campos)||s.config_dia_semana!==["domingo","lunes","martes","miercoles","jueves","viernes","sabado"][new Date(fecha+"T12:00:00Z").getUTCDay()]||
  !num(s.config_minutos_dia,1440,true)||!num(s.config_horas_semana,168)||typeof s.config_es_dia_laborable!=="boolean"||
- s.config_es_dia_laborable!==(s.config_minutos_dia>0)||!hora(s.config_hora_entrada)||!hora(s.config_hora_salida)||s.config_hora_entrada>=s.config_hora_salida||
+ s.config_es_dia_laborable!==(s.config_minutos_dia>0)||!horariosValidos(s)||
  !["config_margen_entrada","config_margen_salida","config_descanso_max","config_comida_max","config_asuntos_propios_horas"].every(k=>num(s[k],1440,true))||
- !num(s.config_jornada_max_horas,24)||s.config_jornada_max_horas<=0||!num(s.config_vacaciones_anuales,366,true)||
- !["config_precio_extra","config_precio_extra_nocturna","config_precio_extra_festiva"].every(k=>num(s[k],100000))||
+ !num(s.config_jornada_max_horas,24)||(!historico&&s.config_jornada_max_horas<=0)||!num(s.config_vacaciones_anuales,366,true)||
+ !["config_precio_extra","config_precio_extra_festiva"].every(k=>num(s[k],100000))||!(historico&&s.config_precio_extra_nocturna===null||num(s.config_precio_extra_nocturna,100000))||
  !["config_pais","config_comunidad","config_provincia","config_localidad","config_convenio"].every(k=>texto(s[k])))throw fallo("ZX_CONFIG_INVALIDA");
  return {...s};
 }
