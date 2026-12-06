@@ -5,7 +5,7 @@ const archivos=[
  ["./index.html","text/html"],["./app.mjs?v=1006","javascript"],["./vista.css?v=1001","text/css"],["./config.js?v=1006","javascript"],
  ["./offline.mjs?v=1006","javascript"],["./manifest.webmanifest?v=1006","json"],["./icon.svg?v=1006","image/svg+xml"],
  ["../original-v1001/style.css?v=1001","text/css"],["../original-v1001/motor.mjs","javascript"],["../original-v1001/estado.mjs","javascript"],
- ["../src/core/acceso_historial_pruebas_v1001.mjs?v=1001","javascript"],["../src/core/enlace_registro_pruebas_v1001.mjs","javascript"],
+ ["../src/core/acceso_historial_pruebas_v1001.mjs","javascript"],["../src/core/enlace_registro_pruebas_v1001.mjs","javascript"],
  ["../src/core/adaptador_historial_pruebas_v1001.mjs","javascript"],["../src/core/registro_vinculado_v1001.mjs","javascript"],
  ["../src/core/coordinador_movimientos_v1001.mjs","javascript"],["../src/core/plan_movimientos_v1001.mjs","javascript"],
  ["../src/core/acceso_v1006.mjs?v=1006","javascript"],
