@@ -13,7 +13,7 @@ const texto=x=>typeof x==="string"&&x.trim().length>0&&x.length<=200;
 const hora=x=>typeof x==="string"&&/^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(x);
 const fallo=c=>Object.assign(Error(c),{codigo:c});
 const mismasClaves=(x,k)=>x&&typeof x==="object"&&!Array.isArray(x)&&Object.keys(x).sort().join(",")===k.slice().sort().join(",");
-function snapshot(s,fecha){
+export function snapshot(s,fecha){
  if(!mismasClaves(s,campos)||s.config_dia_semana!==["domingo","lunes","martes","miercoles","jueves","viernes","sabado"][new Date(fecha+"T12:00:00Z").getUTCDay()]||
  !num(s.config_minutos_dia,1440,true)||!num(s.config_horas_semana,168)||typeof s.config_es_dia_laborable!=="boolean"||
  s.config_es_dia_laborable!==(s.config_minutos_dia>0)||!hora(s.config_hora_entrada)||!hora(s.config_hora_salida)||s.config_hora_entrada>=s.config_hora_salida||
