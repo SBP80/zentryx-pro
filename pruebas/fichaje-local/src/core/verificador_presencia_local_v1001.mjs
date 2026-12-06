@@ -26,11 +26,17 @@ function firmaES256(v){
  if(i!==d.length)throw fail();
  return out;
 }
-export function crearVerificadorPresencia({origen,credencialId,clavePublicaSPKI,crypto=globalThis.crypto,reloj=()=>Date.now()}){
+export function crearVerificadorPresencia({origen,credencialId,clavePublicaSPKI,crypto=globalThis.crypto,reloj=()=>Date.now(),retoGuardado=null}){
  let u;try{u=new URL(origen);}catch{throw fail();}
  if(u.protocol!=="https:"||u.origin!==origen||typeof crypto?.subtle?.verify!=="function"||typeof crypto.getRandomValues!=="function"||typeof reloj!=="function")throw fail();
  const id=bytes(credencialId,1024),spki=bytes(clavePublicaSPKI,512),rpId=u.hostname;
+ // Solo el servidor debe restaurar retos desde su almacén de confianza.
  let pendiente=null;
+ if(retoGuardado!==null){
+  const reto=bytes(retoGuardado.reto,32),inicio=retoGuardado.inicio;
+  if(reto.length!==32||!Number.isSafeInteger(inicio)||inicio<0)throw fail();
+  pendiente={reto,inicio};
+ }
  const ahora=()=>{const t=reloj();if(!Number.isSafeInteger(t)||t<0)throw fail();return t;};
  function solicitar(){
   const reto=crypto.getRandomValues(new Uint8Array(32)),inicio=ahora();

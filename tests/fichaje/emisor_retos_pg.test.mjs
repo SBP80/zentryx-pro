@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import {webcrypto as crypto} from "node:crypto";
+import pg from "pg";
+import {crearEmisorPermisoLocal} from "../../server/fichaje/emisor_permiso_local_candidato_v1001.mjs";
+import {crearAlmacenRetosPG} from "../../server/fichaje/almacen_retos_pg_candidato_v1001.mjs";
+import {crearVerificadorPermiso} from "../../pruebas/fichaje-local/src/core/permiso_local_v1001.mjs";
+const url=new URL(process.env.ZX_TEST_DATABASE_URL);
+assert.equal(url.hostname,"127.0.0.1");assert.equal(url.pathname,"/zx_retos_test");
+url.username="zx_fichaje_retos_prueba";url.password="local_fixture_only";
+const conectar=async()=>{const c=new pg.Client({connectionString:url.href});await c.connect();return c;};
+const origen="https://fichaje.example.invalid",emisorId="fixture-distribuido",now=1800000000000;
+const id=n=>"10000000-0000-4000-8000-"+String(n).padStart(12,"0"),cuenta={entorno:"pruebas",empresa_id:"allcalor-pruebas",propietario:id(1),usuario_id:id(2)};
+let t=now;
+const firma=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},false,["sign","verify"]);
+const disp=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},false,["sign","verify"]);
+const credencialId=crypto.getRandomValues(new Uint8Array(32)),clavePublicaSPKI=new Uint8Array(await crypto.subtle.exportKey("spki",disp.publicKey));
+const enc=new TextEncoder(),b64=b=>Buffer.from(b).toString("base64url");
+function der(raw){const p=[raw.slice(0,32),raw.slice(32)].map(a=>{let i=0;while(i<a.length-1&&!a[i])i++;const b=a.slice(i);return Uint8Array.from([2,b.length+(b[0]&128?1:0),...(b[0]&128?[0]:[]),...b]);});return Uint8Array.from([48,p[0].length+p[1].length,...p[0],...p[1]]);}
+async function prueba(o){
+ const clientDataJSON=enc.encode(JSON.stringify({type:"webauthn.get",challenge:b64(o.challenge),origin:origen,crossOrigin:false})),authenticatorData=new Uint8Array(37);
+ authenticatorData.set(new Uint8Array(await crypto.subtle.digest("SHA-256",enc.encode(new URL(origen).hostname))));authenticatorData[32]=5;
+ const hash=new Uint8Array(await crypto.subtle.digest("SHA-256",clientDataJSON));
+ const signature=der(new Uint8Array(await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},disp.privateKey,Uint8Array.from([...authenticatorData,...hash]))));
+ return {type:"public-key",rawId:credencialId,response:{clientDataJSON,authenticatorData,signature}};
+}
+const deps={origen,emisorId,clavePrivada:firma.privateKey,crypto,reloj:()=>t,habilitar:true,autorizar:async token=>token==="fixture"?{...cuenta,sesion_id:id(3),sesion_vigente:true,fichaje_autorizado:true}:token==="otra"?{...cuenta,propietario:id(9),usuario_id:id(10),sesion_id:id(11),sesion_vigente:true,fichaje_autorizado:true}:null};
+const crear=()=>crearEmisorPermisoLocal({...deps,almacenRetos:crearAlmacenRetosPG({conectar})});
+const entrada={token:"fixture",credencialId,clavePublicaSPKI},deniega={codigo:"ZX_EMISION_DENEGADA"};
+let reto=await crear().preparar(entrada);
+const confirmar={token:"fixture",retoId:reto.retoId,asercion:await prueba(reto.opciones)};
+await assert.rejects(crear().confirmar({...confirmar,token:"otra"}),deniega);
+const resultados=await Promise.allSettled([crear().confirmar(confirmar),crear().confirmar(confirmar)]);
+assert.equal(resultados.filter(x=>x.status==="fulfilled").length,1);
+const verificar=crearVerificadorPermiso({origen,emisorId,claveEmisorSPKI:await crypto.subtle.exportKey("spki",firma.publicKey),crypto,reloj:()=>t});
+assert.equal((await verificar.verificar(resultados.find(x=>x.status==="fulfilled").value,cuenta)).soloLocal,true);
+await assert.rejects(crear().confirmar(confirmar),deniega);
+reto=await crear().preparar(entrada);const vencido={token:"fixture",retoId:reto.retoId,asercion:await prueba(reto.opciones)};t+=60000;await assert.rejects(crear().confirmar(vencido),deniega);
+const altas=await Promise.allSettled(Array.from({length:5},()=>crear().preparar(entrada)));
+assert.equal(altas.filter(x=>x.status==="fulfilled").length,4);
+console.log("OK PostgreSQL: emisión entre instancias, un solo consumo concurrente, cuenta ajena rechazada, caducidad y límite por cuenta");
