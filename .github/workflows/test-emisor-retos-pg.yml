@@ -4,6 +4,8 @@ on:
     branches: [pruebas-archivo-transporte-v1001]
     paths:
       - 'server/fichaje/*permiso*.mjs'
+      - 'pruebas/fichaje-local/src/core/cliente_permiso_local_v1001.mjs'
+      - 'pruebas/fichaje-local/src/core/acceso_historial_pruebas_v1001.mjs'
       - 'server/fichaje/almacen_retos_pg_candidato_v1001.mjs'
       - 'pruebas/fichaje-local/src/core/verificador_presencia_local_v1001.mjs'
       - 'tests/fichaje/emisor_retos_pg.test.mjs'

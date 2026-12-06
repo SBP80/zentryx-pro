@@ -7,8 +7,9 @@ const RPC="zx_historial_movimientos_pruebas_v1";
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const jwt=/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 const fallo=c=>Object.assign(Error(c),{codigo:c});
-export function crearAccesoHistorialPruebas({clavePublica,fetcher=globalThis.fetch?.bind(globalThis),reloj=()=>Date.now()}){
+export function crearAccesoHistorialPruebas({clavePublica,fetcher=globalThis.fetch?.bind(globalThis),reloj=()=>Date.now(),origenEmisor=null}){
  if(typeof clavePublica!=="string"||!/^sb_publishable_[A-Za-z0-9_-]+$/.test(clavePublica)||typeof fetcher!=="function"||typeof reloj!=="function")throw fallo("ZX_CONFIG_INVALIDA");
+ if(origenEmisor!==null&&(typeof origenEmisor!=="string"||!origenEmisor.startsWith("https://")||new URL(origenEmisor).origin!==origenEmisor||globalThis.location?.origin!==origenEmisor))throw fallo("ZX_CONFIG_INVALIDA");
  let generacion=0,actual=null;
  const ahora=()=>{const t=reloj();if(!Number.isSafeInteger(t)||t<0)throw fallo("ZX_RELOJ_INVALIDO");return t;};
  function cerrarLocal(){generacion++;actual=null;}
@@ -44,7 +45,15 @@ export function crearAccesoHistorialPruebas({clavePublica,fetcher=globalThis.fet
   if(!r.ok){if(r.status===401||r.status===403){cerrarLocal();throw fallo("ZX_SESION_INVALIDA");}throw fallo("ZX_LECTURA_NO_DISPONIBLE");}
   const d=await datos(r);exigir(n,s);return d;
  }
- return Object.freeze({entrar,cerrarLocal,sesion,rpc});
+ async function permisoLocal(body,g){
+  const s=actual,n=generacion;
+  if(!origenEmisor||g!==String(n)||!vigente()||!["preparar","confirmar"].includes(body?.accion))throw fallo("ZX_SESION_INVALIDA");
+  let r;try{r=await fetcher(origenEmisor+"/api/fichaje/permiso-local",{method:"POST",headers:{Authorization:"Bearer "+s.token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify(body),cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});}catch{throw fallo("ZX_CONEXION_NO_DISPONIBLE");}
+  exigir(n,s);
+  if(!r.ok||r.redirected){if(r.status===401)cerrarLocal();throw fallo("ZX_EMISION_DENEGADA");}
+  const d=await datos(r);exigir(n,s);return d;
+ }
+ return Object.freeze({entrar,cerrarLocal,sesion,rpc,permisoLocal});
 }
 export function crearFichajeAutenticadoPruebas({indexedDB,clavePublica,fetcher,reloj=()=>Date.now(),online=()=>true,nuevoId}){
  const acceso=crearAccesoHistorialPruebas({clavePublica,fetcher,reloj});

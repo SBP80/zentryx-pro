@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import {webcrypto as crypto} from "node:crypto";
 import pg from "pg";
+import {crearApiPermisoLocal} from "../../server/fichaje/api_permiso_local_pruebas_v1001.mjs";
+import {crearClientePermisoLocal} from "../../pruebas/fichaje-local/src/core/cliente_permiso_local_v1001.mjs";
+import {crearAccesoHistorialPruebas} from "../../pruebas/fichaje-local/src/core/acceso_historial_pruebas_v1001.mjs";
 import {crearEmisorPermisoLocal} from "../../server/fichaje/emisor_permiso_local_candidato_v1001.mjs";
 import {crearAlmacenRetosPG} from "../../server/fichaje/almacen_retos_pg_candidato_v1001.mjs";
 import {crearVerificadorPermiso} from "../../pruebas/fichaje-local/src/core/permiso_local_v1001.mjs";
@@ -38,3 +41,29 @@ reto=await crear().preparar(entrada);const vencido={token:"fixture",retoId:reto.
 const altas=await Promise.allSettled(Array.from({length:5},()=>crear().preparar(entrada)));
 assert.equal(altas.filter(x=>x.status==="fulfilled").length,4);
 console.log("OK PostgreSQL: emisión entre instancias, un solo consumo concurrente, cuenta ajena rechazada, caducidad y límite por cuenta");
+
+t+=60001;
+const ruta=origen+"/api/fichaje/permiso-local",token="fixture.auth.token";
+const api=()=>crearApiPermisoLocal({origen,habilitar:true,emisor:crearEmisorPermisoLocal({...deps,autorizar:async v=>deps.autorizar(v===token?"fixture":v),almacenRetos:crearAlmacenRetosPG({conectar})})});
+const request=(b,opts={})=>new Request(ruta,{method:"POST",headers:{origin:origen,authorization:"Bearer "+token,"content-type":"application/json",...opts},body:JSON.stringify(b)});
+const body={accion:"preparar",credencialId:b64(credencialId),clavePublicaSPKI:b64(clavePublicaSPKI)};
+assert.equal((await api()(request(body,{origin:"https://ajeno.invalid"}))).status,400);
+assert.equal((await api()(request(body,{authorization:""}))).status,401);
+assert.equal((await api()(request({...body,usuario_id:id(999)}))).status,400);
+assert.equal((await api()(request({...body,credencialId:"x".repeat(20000)}))).status,400);
+Object.defineProperty(globalThis,"location",{value:{origin},configurable:true});
+const acceso=crearAccesoHistorialPruebas({origenEmisor:origen,clavePublica:"sb_publishable_fixture",reloj:()=>t,fetcher:async(url,op)=>{
+ if(url==="https://vgjojudvojnhmnmmlhnz.supabase.co/auth/v1/token?grant_type=password")return new Response(JSON.stringify({user:{id:cuenta.propietario,is_anonymous:false,role:"authenticated"},access_token:token,expires_in:3600}),{status:200});
+ assert.equal(url,ruta);assert.equal(op.headers.Authorization,"Bearer "+token);
+ return api()(new Request(url,{...op,headers:{...op.headers,Origin:origen}}));
+}});
+const s=await acceso.entrar("fixture@example.invalid","fixture");
+const cli=crearClientePermisoLocal({origen,peticion:b=>acceso.permisoLocal(b,s.generacion)});
+const opciones=await cli.preparar({credencialId,clavePublicaSPKI});
+const assertion=await prueba(opciones),sobreHttp=await cli.confirmar(assertion);
+assert.equal((await verificar.verificar(sobreHttp,cuenta)).soloLocal,true);
+await assert.rejects(cli.confirmar(assertion));
+await cli.preparar({credencialId,clavePublicaSPKI});acceso.cerrarLocal();
+await assert.rejects(cli.confirmar(assertion));
+assert.equal((await api()(request({accion:"confirmar",retoId:id(100),asercion:{rawId:"AA",clientDataJSON:"AA",authenticatorData:"AA",signature:"AA"}}))).status,403);
+console.log("OK HTTP: autorización en memoria, mismo origen, formato y tamaño estrictos, firma verificable, sesión cerrada bloqueada");
