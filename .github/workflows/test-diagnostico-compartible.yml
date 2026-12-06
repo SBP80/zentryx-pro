@@ -1,0 +1,26 @@
+name: Diagnostico compartible V3681
+on:
+  push:
+    branches: [pruebas-diagnostico-compartible-v3681]
+  pull_request:
+    paths:
+      - 'src/core/diagnostico_dispositivo.mjs'
+      - 'src/modules/desarrollador_diagnostico.js'
+      - 'tests/diagnostico_dispositivo.test.mjs'
+      - 'tests/diagnostico_compartible_webkit.mjs'
+      - '.github/workflows/test-diagnostico-compartible.yml'
+permissions:
+  contents: read
+jobs:
+  diagnostico:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: node --check src/modules/desarrollador_diagnostico.js
+      - run: node tests/diagnostico_dispositivo.test.mjs
+      - run: npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false playwright@1.62.1
+      - run: npx playwright install --with-deps webkit
+      - run: node tests/diagnostico_compartible_webkit.mjs
