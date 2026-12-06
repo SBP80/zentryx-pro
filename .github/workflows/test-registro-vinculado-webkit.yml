@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/test-registro-vinculado-webkit.yml'
       - 'pruebas/fichaje-local/src/core/*.mjs'
+      - 'server/fichaje/emisor_permiso_local_candidato_v1001.mjs'
       - 'pruebas/fichaje-local/vinculado-v1001/*'
       - 'pruebas/fichaje-local/prueba-codigo-v1001/*'
       - 'tests/fichaje/presencia_local.test.mjs'
