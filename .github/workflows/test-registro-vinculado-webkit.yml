@@ -14,6 +14,7 @@ on:
       - 'tests/fichaje/diagnostico_cache_webkit.test.mjs'
       - 'tests/fichaje/registro_vinculado_webkit.test.mjs'
       - 'tests/fichaje/registro_sesion_local_webkit.mjs'
+      - 'tests/fichaje/acceso_permiso_guardado_webkit.mjs'
   workflow_dispatch:
 permissions:
   contents: read
@@ -32,6 +33,7 @@ jobs:
       - run: npx playwright install --with-deps webkit
       - run: node tests/fichaje/registro_vinculado_webkit.test.mjs
       - run: node tests/fichaje/registro_sesion_local_webkit.mjs
+      - run: node tests/fichaje/acceso_permiso_guardado_webkit.mjs
 
       - run: node tests/fichaje/diagnostico_cache_webkit.test.mjs
       - run: node tests/fichaje/pantalla_vinculada_webkit.test.mjs
