@@ -1,6 +1,6 @@
 // Resolución pura de condiciones del piloto, a partir de filas leídas por servidor.
 // No concede acceso, no escribe, no interpreta la ausencia de una tabla como ausencia laboral.
-export const ZX_VERSION="1001";
+export const ZX_VERSION="1002";
 const dias=["domingo","lunes","martes","miercoles","jueves","viernes","sabado"];
 const falla=()=>{throw Object.assign(Error("ZX_CONFIG_NO_VERIFICADA"),{codigo:"ZX_CONFIG_NO_VERIFICADA"});};
 const obj=x=>x&&typeof x==="object"&&!Array.isArray(x);
@@ -26,4 +26,24 @@ export function resolverCondicionesLaborales({empresa,horario,fecha}={}){
  config_vacaciones_anuales:n(base.vacaciones,366,true),config_asuntos_propios_horas:n(base.asuntos_horas,1440,true),
  config_precio_extra:tarifa("precio_extra"),config_precio_extra_nocturna:tarifa("precio_extra_nocturna"),config_precio_extra_festiva:tarifa("precio_extra_festiva"),
  config_pais:str(base.pais),config_comunidad:str(base.comunidad),config_provincia:str(base.provincia),config_localidad:str(base.localidad),config_convenio:str(base.convenio)};
+}
+
+// Completa el snapshot de apertura con la fila de control del mismo usuario.
+// Sigue siendo una función pura: el adaptador deberá acreditar la lectura,
+// unicidad, calendario, ausencias e identidad dentro de la transacción.
+export function resolverSnapshotApertura({empresa,horario,control,fecha}={}){
+ if(!obj(horario)||!obj(control)||typeof horario.usuario_id!=="string"||!horario.usuario_id.trim())falla();
+ const ids=[control.user_id,control.usuario_id].filter(v=>v!==null&&v!==undefined);
+ if(!ids.length||ids.some(v=>v!==horario.usuario_id))falla();
+ if([horario,control].some(v=>v.empresa_id!=null&&v.empresa_id!==empresa?.empresa_id))falla();
+ // Precedencia idéntica a crearSnapshotConfiguracion del módulo Fichaje.
+ const h={...horario,entrada:control.entrada??control.hora_entrada??horario.entrada??horario.hora_entrada,
+  salida:control.salida??control.hora_salida??horario.salida??horario.hora_salida,
+  descanso_min:control.descanso_max??control.descanso_min??horario.descanso_min??horario.minutos_descanso};
+ const parcial=resolverCondicionesLaborales({empresa,horario:h,fecha});
+ const max=n(control.jornada_max_horas,24);
+ if(max<=0)falla();
+ return {...parcial,config_margen_entrada:n(control.margen_entrada,1440,true),
+  config_margen_salida:n(control.margen_salida,1440,true),config_comida_max:n(control.comida_max,1440,true),
+  config_jornada_max_horas:max};
 }
