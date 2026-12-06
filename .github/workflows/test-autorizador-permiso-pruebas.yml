@@ -1,0 +1,22 @@
+name: Autorizacion permiso local Pruebas V1001
+on:
+  push:
+    branches: [pruebas-archivo-transporte-v1001]
+    paths:
+      - 'server/fichaje/autorizar_permiso_pruebas_v1001.mjs'
+      - 'server/fichaje/transporte_recuperacion_v1001.mjs'
+      - 'pruebas/fichaje-local/src/core/*.mjs'
+      - 'tests/fichaje/autorizar_permiso_pruebas.test.mjs'
+      - '.github/workflows/test-autorizador-permiso-pruebas.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: node --test tests/fichaje/autorizar_permiso_pruebas.test.mjs
