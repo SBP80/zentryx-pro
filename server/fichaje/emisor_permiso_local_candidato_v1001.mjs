@@ -12,7 +12,7 @@ const bytes=(v,max)=>{if(!(v instanceof Uint8Array)||!v.length||v.length>max)thr
 export function crearEmisorPermisoLocal({origen,emisorId,clavePrivada,autorizar,habilitar=false,crypto=globalThis.crypto,reloj=()=>Date.now(),duracionMs=MAX_PERMISO_MS,almacenRetos=null}){
  if(new URL(origen).origin!==origen||!origen.startsWith("https://")||!/^[a-z0-9_-]{1,64}$/.test(emisorId)||clavePrivada?.type!=="private"||clavePrivada.extractable!==false||clavePrivada.algorithm?.name!=="ECDSA"||clavePrivada.algorithm.namedCurve!=="P-256"||!clavePrivada.usages.includes("sign")||typeof autorizar!=="function"||!Number.isSafeInteger(duracionMs)||duracionMs<1||duracionMs>MAX_PERMISO_MS)throw fallo();
  const retos=new Map();let ultimo=-1,bloqueado=false;
- const mismoContexto=(a,b)=>a.sesion===b.sesion&&JSON.stringify(a.cuenta)===JSON.stringify(b.cuenta);
+ const mismoContexto=(a,b)=>!!a&&!!b&&a.sesion===b.sesion&&!!a.cuenta&&!!b.cuenta&&["entorno","empresa_id","propietario","usuario_id"].every(k=>a.cuenta[k]===b.cuenta[k]);
  const memoria={
   async guardar(r,t){
    for(const [k,v] of retos)if(t>=v.vence)retos.delete(k);
