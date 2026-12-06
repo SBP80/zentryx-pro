@@ -3,7 +3,10 @@
 (function(){
 "use strict";
 
-const VERSION="1003";
+const VERSION="1004";
+// Importación local: no consulta ningún servicio externo.
+let diagnosticoSeguro=null;
+import("../core/diagnostico_dispositivo.mjs?v=1001").then(m=>{diagnosticoSeguro=m.diagnosticoDispositivo;}).catch(()=>{});
 const QUEUE_KEY="zentryx_backend_queue";
 const LOG_KEY="zentryx_dev_logs";
 
@@ -247,8 +250,38 @@ function crearCard(d){
     <details class="zx_dev_details"><summary>Ver caché antigua</summary><div><ul>${caches}</ul></div></details>
     <details class="zx_dev_details"><summary>Ver errores de las últimas 24 horas</summary><div><ul>${errores}</ul></div></details>
     <button type="button" class="zx_diag_actualizar">Actualizar diagnóstico</button>
+    <button type="button" class="zx_diag_actualizar zx_diag_compartir">Preparar informe seguro</button>
+    <div class="zx_diag_exportacion" hidden>
+      <p>Solo incluye versión, entorno, conexión y operaciones pendientes. No se envía automáticamente.</p>
+      <textarea class="zx_diag_informe" aria-label="Informe técnico sin datos personales" readonly rows="6" style="width:100%;box-sizing:border-box;font-size:16px"></textarea>
+      <button type="button" class="zx_diag_actualizar zx_diag_copiar">Copiar informe seguro</button>
+      <p class="zx_diag_resultado" role="status" aria-live="polite"></p>
+    </div>
   `;
   card.querySelector(".zx_diag_actualizar").addEventListener("click",function(){mejorar();});
+  const exportacion=card.querySelector(".zx_diag_exportacion");
+  const informe=card.querySelector(".zx_diag_informe");
+  const resultado=card.querySelector(".zx_diag_resultado");
+  // Este informe mínimo no contiene sesión, mensajes de error, URLs ni identificadores.
+  // Se prepara únicamente mediante acción expresa desde el panel Dev.
+  card.querySelector(".zx_diag_compartir").addEventListener("click",function(){
+    if(!diagnosticoSeguro){alert("Diagnóstico seguro no disponible. Vuelve a intentarlo con conexión.");return;}
+    informe.value=JSON.stringify(diagnosticoSeguro(window),null,2);
+    exportacion.hidden=false;
+    resultado.textContent="Informe preparado. Revísalo antes de compartirlo.";
+  });
+  card.querySelector(".zx_diag_copiar").addEventListener("click",async function(){
+    if(!informe.value)return;
+    try{
+      if(!navigator.clipboard||typeof navigator.clipboard.writeText!=="function")throw Error("No disponible");
+      await navigator.clipboard.writeText(informe.value);
+      resultado.textContent="Informe copiado.";
+    }catch{
+      informe.focus();
+      informe.select();
+      resultado.textContent="Selecciona Copiar en el iPhone para compartir el informe.";
+    }
+  });
   return card;
 }
 
