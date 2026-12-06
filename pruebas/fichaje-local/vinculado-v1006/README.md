@@ -1,0 +1,3 @@
+# V1006 — Conexión de la interfaz al emisor real
+
+Nueva ruta independiente. Reutiliza el registro y motor existentes. Inicio online de Pruebas, vinculación WebAuthn, permiso firmado persistido, acceso local sin token. La aplicación no envía fichajes. Los datos de otros orígenes permanecen en sus dispositivos y no se importan automáticamente. No borrar las instalaciones anteriores. Configuración de despliegue: clave publicable de Pruebas y SPKI público obtenido del emisor comprobado. No incorporar secretos. Las credenciales de Vercel se envían solo al mismo origen para conservar la protección del despliegue.
