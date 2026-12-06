@@ -1,0 +1,18 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {webcrypto as crypto} from "node:crypto";
+import {IDBFactory} from "fake-indexeddb";
+import {crearAlmacenPermisoLocal} from "../../pruebas/fichaje-local/src/core/almacen_permiso_local_v1001.mjs";
+const origen="https://fichaje.example.invalid",emisorId="fixture-servidor",now=1800000000000;
+const id=n=>"10000000-0000-4000-8000-"+String(n).padStart(12,"0"),cuenta={entorno:"pruebas",empresa_id:"allcalor-pruebas",propietario:id(1),usuario_id:id(2)},otra={...cuenta,usuario_id:id(4)};
+const key=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},false,["sign","verify"]);
+const dispositivo=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},false,["sign","verify"]);
+const spki=await crypto.subtle.exportKey("spki",key.publicKey),b64=b=>Buffer.from(b).toString("base64url"),credencial_spki=b64(await crypto.subtle.exportKey("spki",dispositivo.publicKey)),credencial_id=b64(crypto.getRandomValues(new Uint8Array(32)));
+async function firmar(c=cuenta,emitido_ms=now-1000,n=3){const p={version:1,emisor:emisorId,audiencia:origen,permiso_id:id(n),cuenta:c,alcance:"fichaje_local_pruebas",emitido_ms,vence_ms:emitido_ms+3600000,credencial_id,credencial_spki};const b=new TextEncoder().encode(JSON.stringify(p));return {contenido:b64(b),firma:b64(await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},key.privateKey,b))};}
+function fixture(){const indexedDB=new IDBFactory();let t=now,s={...cuenta,vigente:true,generacion:"1"};const crear=()=>crearAlmacenPermisoLocal({indexedDB,origen,emisorId,claveEmisorSPKI:spki,sesionOnline:()=>s,crypto,reloj:()=>t});return {crear,clock:v=>t=v,online:v=>s=v};}
+const deniega={codigo:"ZX_PERMISO_ALMACEN_DENEGADO"};
+test("instalar con sesión online y recuperar sin sesión tras reapertura",async()=>{const f=fixture(),a=f.crear(),s=await firmar();await a.instalar(s,cuenta);f.online(null);assert.deepEqual((await f.crear().leer(cuenta)).sobre,s);await assert.rejects(f.crear().leer(otra),deniega);await assert.rejects(f.crear().instalar(s,cuenta),deniega);});
+test("revocación bloquea otras instancias y no permite reutilizar permiso anterior",async()=>{const f=fixture(),a=f.crear(),b=f.crear(),s=await firmar();await a.instalar(s,cuenta);await b.leer(cuenta);await a.revocar(cuenta);await assert.rejects(b.avanzar(cuenta,id(3),now),deniega);await assert.rejects(b.leer(cuenta),deniega);await assert.rejects(a.instalar(s,cuenta),deniega);f.clock(now+1000);await a.instalar(await firmar(cuenta,now+500,5),cuenta);assert.equal((await b.leer(cuenta)).permisoId,id(5));await assert.rejects(b.avanzar(cuenta,id(3),now+1000),deniega);});
+test("retroceso y caducidad impiden acceso incluso en nueva instancia",async()=>{const f=fixture(),a=f.crear();await a.instalar(await firmar(),cuenta);f.clock(now+5000);await a.avanzar(cuenta,id(3),now+5000);f.clock(now+4999);await assert.rejects(f.crear().leer(cuenta),deniega);f.clock(now+3600000);await assert.rejects(f.crear().leer(cuenta),deniega);});
+test("reemplazo concurrente: un permiso no puede sobrescribir el más reciente",async()=>{const f=fixture(),a=f.crear(),b=f.crear();const s1=await firmar(cuenta,now-2000,6),s2=await firmar(cuenta,now-1000,7);await Promise.allSettled([a.instalar(s1,cuenta),b.instalar(s2,cuenta)]);assert.equal((await f.crear().leer(cuenta)).permisoId,id(7));});
+test("firma alterada y cuenta ajena nunca se guardan",async()=>{const f=fixture(),a=f.crear(),s=await firmar();await assert.rejects(a.instalar({...s,firma:s.firma+"="},cuenta));await assert.rejects(a.instalar(await firmar(otra),otra),deniega);await assert.rejects(a.leer(cuenta),deniega);});

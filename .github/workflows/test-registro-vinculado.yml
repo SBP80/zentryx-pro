@@ -6,6 +6,7 @@ on:
       - '.github/workflows/test-registro-vinculado.yml'
       - 'pruebas/fichaje-local/src/core/*.mjs'
       - 'tests/fichaje/registro_vinculado.test.mjs'
+      - 'tests/fichaje/almacen_permiso_local.test.mjs'
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,4 +19,4 @@ jobs:
         with:
           persist-credentials: false
       - run: npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false fake-indexeddb@6.2.4
-      - run: node --test tests/fichaje/registro_vinculado.test.mjs
+      - run: node --test tests/fichaje/registro_vinculado.test.mjs tests/fichaje/almacen_permiso_local.test.mjs
