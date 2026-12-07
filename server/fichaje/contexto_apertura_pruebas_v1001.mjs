@@ -43,8 +43,7 @@ function aMilisegundos(instante) {
   return instante.slice(0, -4) + "Z";
 }
 
-// La fuente pendiente debe acreditar la cobertura del día para esta identidad, en la misma
-// conexión. Pruebas carece de una fuente acreditada de control individual y ausencias.
+// La fuente del servidor debe acreditar la cobertura para esta identidad y fecha, en la misma conexión.
 export function crearLectorContextoApertura({leerCoberturaLaboral} = {}) {
   return async function leerContexto(db, {identidad, peticion}) {
     const {usuario_id, empresa_id, propietario, sesion_id} = identidad ?? {};
@@ -74,7 +73,9 @@ export function crearLectorContextoApertura({leerCoberturaLaboral} = {}) {
       WHERE h.usuario_id = $1 AND h.activo IS TRUE LIMIT 2`, [usuario_id])).rows;
     if (empresas.length !== 1 || horarios.length !== 1) fallar(CONDICIONES);
 
-    const cobertura = await leerCoberturaLaboral(db, alcance);
+    const empresa = empresas[0];
+    const {horario} = horarios[0];
+    const cobertura = await leerCoberturaLaboral(db, alcance, {identidad, empresa, horario});
     if (!mismoDia(cobertura, alcance) || cobertura.calendario_completo !== true ||
         cobertura.ausencias_completas !== true || !Array.isArray(cobertura.ausencias) ||
         cobertura.ausencias.length !== 0 || !Array.isArray(cobertura.controles) || cobertura.controles.length !== 1) {
@@ -82,8 +83,7 @@ export function crearLectorContextoApertura({leerCoberturaLaboral} = {}) {
     }
     let snapshot;
     try {
-      snapshot = resolverSnapshotApertura({empresa: empresas[0], horario: horarios[0].horario,
-        control: cobertura.controles[0], fecha});
+      snapshot = resolverSnapshotApertura({empresa, horario, control: cobertura.controles[0], fecha});
     } catch (error) {
       if (error?.codigo === "ZX_CONFIG_NO_VERIFICADA") fallar(CONDICIONES);
       throw error;
@@ -96,6 +96,7 @@ export function crearLectorContextoApertura({leerCoberturaLaboral} = {}) {
     [fecha, empresa_id])).rows;
     const tipo_festivo = festivoPrincipal(festivos, geo);
     const festivo = tipo_festivo !== null;
+    if (cobertura.festivo !== undefined && cobertura.festivo !== festivo) fallar("ZX_CALENDARIO_INVALIDO");
 
     const params = [usuario_id, empresa_id, fecha];
     const [estado] = (await db.query(`SELECT

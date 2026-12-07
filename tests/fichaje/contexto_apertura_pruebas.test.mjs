@@ -1,8 +1,10 @@
 // PostgreSQL efímero. Preparar con los fixtures de pausas, cierre y apertura, en ese orden.
 import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
 import {after, before, test} from "node:test";
 import pg from "pg";
 import {crearAperturaCandidata} from "../../server/fichaje/apertura_transaccional_candidato_v1001.mjs";
+import {crearLectorCoberturaCanonica} from "../../server/fichaje/cobertura_apertura_canonica_v1001.mjs";
 import {crearLectorContextoApertura} from "../../server/fichaje/contexto_apertura_pruebas_v1001.mjs";
 import {planificarApertura} from "../../server/fichaje/plan_apertura_candidato_v1001.mjs";
 
@@ -45,9 +47,9 @@ const lector = (fuente = cobertura) => crearLectorContextoApertura({leerCobertur
 }});
 const leer = (fuente, solicitud = peticion) => lector(fuente)(conexion, {identidad, peticion: solicitud});
 const insertarHorario = uid => db.query(`INSERT INTO public.horarios_usuario
-  VALUES ($1, true, 2026, '08:00', '17:00', 0, NULL, 0, $2)`, [uid, meta]);
+  (usuario_id, activo, anio, hora_entrada, hora_salida, descanso_min, precio_extra_nocturna, precio_extra, laboral_meta) VALUES ($1, true, 2026, '08:00', '17:00', 0, NULL, 0, $2)`, [uid, meta]);
 const insertarFestivo = (empresaId, ambito, localidad = "", extra = true) => db.query(`INSERT INTO public.festivos
-  VALUES ($1, $2, 'España', '', '', $3, $4, $4, 'manual', $5)`, [empresaId, fecha, localidad, ambito, extra]);
+  (empresa_id, fecha, pais, comunidad, provincia, localidad, ambito, tipo, origen, computa_extra) VALUES ($1, $2, 'España', '', '', $3, $4, $4, 'manual', $5)`, [empresaId, fecha, localidad, ambito, extra]);
 const insertarCerrada = async (usuario, empresaId, operacion, snapshot) => {
   const datos = {...snapshot, usuario_id: usuario, empresa_id: empresaId, estado: "cerrada", fecha,
     entrada: hora("07:00"), salida: hora("09:00"), operacion_id: operacion, config_origen: "snapshot_jornada_v1",
@@ -72,6 +74,9 @@ before(async () => {
   await insertarHorario(uid);
   await insertarHorario(otraCuenta);
   await db.query("COMMIT");
+  await db.query(await sql("./fixture_cobertura_apertura_v1.sql"));
+  await instalarDiagnostico(fecha);
+  await db.query(await sql("../../sql/pendientes/SQL_COBERTURA_APERTURA_PRUEBAS_V1.sql"));
 });
 after(async () => db.end());
 
@@ -88,6 +93,12 @@ function enTransaccion(nombre, fn, aislamiento = "SERIALIZABLE") {
 
 const noVerificadas = {codigo: "ZX_CONDICIONES_NO_VERIFICADAS"};
 const historialNoVerificado = {codigo: "ZX_HISTORIAL_NO_VERIFICADO"};
+const sql = ruta => readFile(new URL(ruta, import.meta.url), "utf8");
+async function instalarDiagnostico(dia) {
+  // Reutilizar el diagnóstico instalado V3, fijando únicamente su reloj en la base efímera.
+  const definicion = await sql("../../sql/pruebas/SQL_ESTADO_AVISOS_AUSENCIAS_V3.sql");
+  await db.query(definicion.replaceAll("clock_timestamp()", `timestamptz '${dia}T11:01:00Z'`));
+}
 const calendarioInvalido = {codigo: "ZX_CALENDARIO_INVALIDO"};
 
 enTransaccion("alimentación del plan con horario y tarifas propios, sin escritura", async () => {
@@ -228,4 +239,198 @@ test("la apertura existente revierte con la fuente real pendiente", async () => 
   const {rows: [fila]} = await db.query(`SELECT (SELECT count(*)::int FROM public.jornadas) AS jornadas,
     (SELECT count(*)::int FROM public.fichajes) AS fichajes`);
   assert.deepEqual(fila, {jornadas: 0, fichajes: 0});
+});
+
+const datosControl = [true, "07:15", "16:30", 0, 9, 18, 45, 11.5];
+const insertarControl = (usuario = uid, valores = datosControl) => db.query(
+  "INSERT INTO public.control_fichajes_config VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)", [usuario, ...valores]);
+const solicitud = (estado, desde, hasta, inicio = null, fin = null, usuario = uid, tipo = "permiso_retribuido") => db.query(
+  "INSERT INTO public.solicitudes_laborales VALUES ($1,$2,$3,$4,$5,$6,$7)", [usuario, estado, tipo, desde, hasta, inicio, fin]);
+const acreditarDia = async (_, alcance) => ({...alcance, ausencias_completas: true});
+const leerCanonico = (solicitudApertura = peticion, acreditarAusencias = acreditarDia) => crearLectorContextoApertura({
+  leerCoberturaLaboral: crearLectorCoberturaCanonica({acreditarAusencias})
+})(conexion, {identidad, peticion: solicitudApertura});
+const leerPrivado = async (dia = fecha) => (await db.query(
+  "SELECT zx_fichaje_privado.cobertura_apertura_pruebas_v1($1::date) AS lectura", [dia])).rows[0].lectura;
+
+async function autenticar(cuenta = identidad) {
+  await db.query(`SELECT set_config('zx_fixture.sesion', $1, true), set_config('request.jwt.claims', $2, true)`,
+    [cuenta.sesion_id, JSON.stringify({sub: cuenta.propietario, session_id: cuenta.sesion_id,
+      role: "authenticated", is_anonymous: false})]);
+}
+
+async function prepararCanonico() {
+  await autenticar();
+  await db.query(`UPDATE public.config_empresa SET laboral = jsonb_set(laboral, '{localidad}', '"Alcalá de Henares"')
+    WHERE empresa_id = $1`, [empresa]);
+  await db.query(`UPDATE public.horarios_usuario SET pais = 'España', comunidad = 'Madrid', provincia = 'Madrid',
+    localidad = 'Alcalá de Henares' WHERE usuario_id = $1`, [uid]);
+  // Festivos públicos y sin datos personales. Fila independiente por fecha y ámbito en el fixture.
+  await db.query(`INSERT INTO public.festivos (empresa_id, fecha, pais, comunidad, provincia, localidad,
+    ambito, tipo, origen, computa_extra, anio, verificado, fuente_url)
+    SELECT $1, f.fecha::date, 'España', CASE WHEN f.ambito = 'nacional' THEN '' ELSE 'Madrid' END,
+      CASE WHEN f.ambito = 'local' THEN 'Madrid' ELSE '' END,
+      CASE WHEN f.ambito = 'local' THEN 'Alcalá de Henares' ELSE '' END,
+      f.ambito, f.ambito, 'oficial', true, 2026, true, 'https://fixture.invalid/calendario'
+    FROM (VALUES ('2026-01-01','nacional'), ('2026-01-06','nacional'), ('2026-04-02','nacional'),
+      ('2026-04-03','nacional'), ('2026-05-01','nacional'), ('2026-05-02','autonomico'), ('2026-08-06','local'),
+      ('2026-08-15','nacional'), ('2026-10-09','local'), ('2026-10-12','nacional'), ('2026-11-02','nacional'),
+      ('2026-12-07','nacional'), ('2026-12-08','nacional'), ('2026-12-25','nacional')) f(fecha, ambito)`, [empresa]);
+  await insertarControl();
+}
+
+enTransaccion("control canónico: mapeo completo, decimales y exclusión de otras filas", async () => {
+  await prepararCanonico();
+  await insertarControl(uid, [false, ...datosControl.slice(1)]);
+  await insertarControl(uid, [null, ...datosControl.slice(1)]);
+  await insertarControl(otraCuenta);
+  await solicitud("aprobada", fecha, fecha, null, null, otraCuenta);
+  await solicitud("pendiente", fecha, fecha);
+  await solicitud("rechazada", fecha, fecha);
+  await solicitud("aprobada", "2026-12-02", "2026-12-03");
+  await solicitud("aprobada", "2026-12-05", "2026-12-06");
+  const contexto = await leerCanonico();
+  const plan = planificarApertura({identidad, peticion, ...contexto});
+  const campos = ["hora_entrada", "hora_salida", "margen_entrada", "margen_salida", "descanso_max", "comida_max", "jornada_max_horas"];
+  assert.deepEqual(campos.map(campo => plan.jornada[`config_${campo}`]), ["07:15:00", "16:30:00", 0, 9, 18, 45, 11.5]);
+  assert.equal(plan.jornada.segundos_objetivo, 28800);
+  assert.equal(plan.escritura_permitida, false);
+});
+
+enTransaccion("control canónico: duplicado, inactivo o límite ausente bloquean el lector", async () => {
+  await prepararCanonico();
+  await insertarControl();
+  assert.equal((await leerPrivado()).controles.length, 2);
+  await assert.rejects(leerCanonico(), noVerificadas);
+  await db.query("UPDATE public.control_fichajes_config SET activo = false WHERE usuario_id = $1", [uid]);
+  await assert.rejects(leerCanonico(), noVerificadas);
+  await insertarControl(uid, [true, "07:15", "16:30", 0, 9, null, 45, 11.5]);
+  await assert.rejects(leerCanonico(), noVerificadas);
+  await db.query("UPDATE public.control_fichajes_config SET max_descanso_min = 18, max_jornada_horas = 0 WHERE activo IS TRUE");
+  await assert.rejects(leerCanonico(), noVerificadas);
+});
+
+enTransaccion("registro canónico vacío sin acreditación propia no confirma las ausencias", async () => {
+  await prepararCanonico();
+  assert.equal((await leerPrivado()).sin_solicitudes_aplicables, true);
+  await assert.rejects(leerCanonico(peticion, () => null), noVerificadas);
+  await assert.rejects(leerCanonico(peticion, (_, a) => ({...a, usuario_id: otraCuenta, ausencias_completas: true})), noVerificadas);
+  await assert.rejects(leerCanonico(peticion, (_, a) => ({...a, fecha: "2026-12-03", ausencias_completas: true})), noVerificadas);
+});
+
+enTransaccion("ausencia aprobada de día completo, parcial y en los límites del intervalo bloquea", async () => {
+  await prepararCanonico();
+  for (const [desde, hasta, inicio, fin] of [
+    [fecha, "2026-12-06", null, null], ["2026-12-02", fecha, null, null], [fecha, fecha, "14:00", "15:00"],
+    ["2026-12-03", fecha, "22:00", "06:00"]
+  ]) {
+    await solicitud("aprobada", desde, hasta, inicio, fin);
+    const lectura = await leerPrivado();
+    assert.equal(lectura.sin_solicitudes_aplicables, false);
+    assert.equal(lectura.intervalos_verificados, true);
+    assert.equal("solicitudes" in lectura, false);
+    await assert.rejects(leerCanonico(), noVerificadas);
+    await db.query("DELETE FROM public.solicitudes_laborales WHERE usuario_id = $1", [uid]);
+  }
+});
+
+enTransaccion("estados desconocidos e intervalos incoherentes no se omiten", async () => {
+  await prepararCanonico();
+  for (const [estado, desde, hasta, inicio, fin] of [
+    ["desconocido", fecha, fecha, null, null], [null, fecha, fecha, null, null],
+    ["aprobada", fecha, null, null, null], ["aprobada", fecha, "2026-12-03", null, null],
+    ["aprobada", fecha, fecha, "15:00", null], ["aprobada", fecha, fecha, "15:00", "14:00"]
+  ]) {
+    await solicitud(estado, desde, hasta, inicio, fin);
+    assert.equal((await leerPrivado()).intervalos_verificados, false);
+    await assert.rejects(leerCanonico(), noVerificadas);
+    await db.query("DELETE FROM public.solicitudes_laborales WHERE usuario_id = $1", [uid]);
+  }
+});
+
+enTransaccion("calendario V3 real: día solicitado, localidad efectiva y 14 fechas completas", async () => {
+  await prepararCanonico();
+  assert.equal((await leerCanonico()).condiciones.festivo, false);
+  assert.equal((await leerPrivado("2026-12-03")).calendario_completo, false);
+  const festivo = {...peticion, fecha: "2026-12-07T11:00:00.000Z"};
+  await instalarDiagnostico("2026-12-07");
+  const contexto = await leerCanonico(festivo);
+  assert.equal(contexto.condiciones.tipo_festivo, "nacional");
+  assert.equal(contexto.condiciones.objetivo_seg, 0);
+  await db.query("DELETE FROM public.festivos WHERE fecha = '2026-12-08'");
+  await assert.rejects(leerCanonico(festivo), noVerificadas);
+  await instalarDiagnostico(fecha);
+  await db.query("UPDATE public.config_empresa SET laboral = jsonb_set(laboral, '{localidad}', '\"Otra\"') WHERE empresa_id = $1", [empresa]);
+  await assert.rejects(leerCanonico(), noVerificadas);
+});
+
+enTransaccion("la cobertura privada devuelve datos propios al rol candidato sin acceso directo", async () => {
+  await prepararCanonico();
+  await db.query("SET LOCAL ROLE zx_fichaje_apertura_prueba");
+  const lectura = await leerPrivado();
+  assert.equal(lectura.usuario_id, uid);
+  assert.equal(lectura.controles.length, 1);
+  assert.equal(lectura.calendario_completo, true);
+  for (const tabla of ["public.control_fichajes_config", "public.solicitudes_laborales"]) {
+    const {rows: [permiso]} = await db.query("SELECT has_table_privilege($1, 'SELECT,INSERT,UPDATE,DELETE') AS permitido", [tabla]);
+    assert.equal(permiso.permitido, false);
+  }
+});
+
+enTransaccion("el rol web autenticado no tiene acceso al lector privado", async () => {
+  await prepararCanonico();
+  await db.query("SET LOCAL ROLE authenticated");
+  await assert.rejects(leerPrivado(), {code: "42501"});
+});
+
+enTransaccion("la cobertura pertenece a la sesión validada y exige los permisos del diagnóstico", async () => {
+  await prepararCanonico();
+  await autenticar({...identidad, sesion_id: id(92), propietario: id(72)});
+  assert.equal((await leerPrivado()).usuario_id, otraCuenta);
+  await assert.rejects(leerCanonico(), noVerificadas);
+  await autenticar();
+  await db.query("SELECT set_config('zx_fixture.sin_horas_extra', '1', true)");
+  await assert.rejects(leerPrivado(), {code: "42501"});
+});
+
+enTransaccion("la falta de instalación canónica devuelve condiciones no verificadas", async () => {
+  await prepararCanonico();
+  await db.query("DROP FUNCTION zx_fichaje_privado.cobertura_apertura_pruebas_v1(date)");
+  await assert.rejects(leerCanonico(), noVerificadas);
+});
+
+enTransaccion("un festivo del lector que contradice al diagnóstico del día se rechaza", async () => {
+  await prepararCanonico();
+  // El diagnóstico cubre empresa y NULL. El lector también encuentra filas heredadas con empresa vacía.
+  await insertarFestivo("", "nacional");
+  assert.equal((await leerPrivado()).festivo, false);
+  await assert.rejects(leerCanonico(), calendarioInvalido);
+});
+
+enTransaccion("si RLS oculta filas al lector privado, el fallo no acredita un registro vacío", async () => {
+  await prepararCanonico();
+  await db.query(`GRANT SELECT ON public.control_fichajes_config TO zx_fichaje_apertura_prueba;
+    ALTER FUNCTION zx_fichaje_privado.cobertura_apertura_pruebas_v1(date) OWNER TO zx_fichaje_apertura_prueba;
+    SET LOCAL ROLE zx_fichaje_apertura_prueba`);
+  await assert.rejects(leerPrivado(), {code: "42501", message: /row-level security/});
+});
+
+test("la propuesta es atómica y no sustituye tablas canónicas ya instaladas", async () => {
+  const instalacion = new pg.Client({connectionString: url.href});
+  await instalacion.connect();
+  try {
+    const propuesta = await sql("../../sql/pendientes/SQL_COBERTURA_APERTURA_PRUEBAS_V1.sql");
+    await assert.rejects(instalacion.query(propuesta), {code: "42P07"});
+    await instalacion.query("ROLLBACK");
+    await instalacion.query("BEGIN; CREATE TABLE public.config_control_fichaje (usuario_id text)");
+    await assert.rejects(instalacion.query(propuesta), {message: /Revisar el objeto legado/});
+    await instalacion.query("ROLLBACK");
+    const {rows: [objetos]} = await instalacion.query(`SELECT
+      to_regclass('public.control_fichajes_config') IS NOT NULL AS control,
+      to_regclass('public.solicitudes_laborales') IS NOT NULL AS solicitudes,
+      to_regclass('public.config_control_fichaje') IS NULL AS sin_alias`);
+    assert.deepEqual(objetos, {control: true, solicitudes: true, sin_alias: true});
+  } finally {
+    await instalacion.end();
+  }
 });

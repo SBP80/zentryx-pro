@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/test-contexto-apertura-fichaje.yml'
       - 'server/fichaje/*apertura*.mjs'
+      - 'sql/pendientes/SQL_COBERTURA_APERTURA_PRUEBAS_V1.sql'
+      - 'sql/pruebas/SQL_ESTADO_AVISOS_AUSENCIAS_V3.sql'
       - 'server/fichaje/condiciones_laborales_candidato_v1001.mjs'
       - 'server/informes/avisos.mjs'
       - 'server/informes/fuentes_laborales.mjs'
@@ -13,11 +15,14 @@ on:
       - 'tests/fichaje/contexto_apertura_pruebas.test.mjs'
       - 'tests/fichaje/fixture_*_transaccional_v1.sql'
       - 'tests/fichaje/fixture_pausas_v1.sql'
+      - 'tests/fichaje/fixture_cobertura_apertura_v1.sql'
   push:
     branches: [pruebas-archivo-transporte-v1001]
     paths:
       - '.github/workflows/test-contexto-apertura-fichaje.yml'
       - 'server/fichaje/*apertura*.mjs'
+      - 'sql/pendientes/SQL_COBERTURA_APERTURA_PRUEBAS_V1.sql'
+      - 'sql/pruebas/SQL_ESTADO_AVISOS_AUSENCIAS_V3.sql'
       - 'server/fichaje/condiciones_laborales_candidato_v1001.mjs'
       - 'server/informes/avisos.mjs'
       - 'server/informes/fuentes_laborales.mjs'
@@ -26,6 +31,7 @@ on:
       - 'tests/fichaje/contexto_apertura_pruebas.test.mjs'
       - 'tests/fichaje/fixture_*_transaccional_v1.sql'
       - 'tests/fichaje/fixture_pausas_v1.sql'
+      - 'tests/fichaje/fixture_cobertura_apertura_v1.sql'
 permissions:
   contents: read
 jobs:
