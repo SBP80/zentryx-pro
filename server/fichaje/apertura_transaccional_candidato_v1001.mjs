@@ -11,7 +11,7 @@ const errores=new Set(["ZX_PETICION_INVALIDA","ZX_SESION_INVALIDA","ZX_FECHA_NO_
 const fallo=(codigo,status=409)=>Object.assign(Error(codigo),{zx:codigo,status});
 const respuesta=(status,codigo,data={})=>({status,body:{version:ZX_VERSION,codigo,...data}});
 const valida=r=>r&&typeof r==="object"&&!Array.isArray(r)&&Object.keys(r).sort().join(",")==="confirmar_continuacion,fecha,jornada_id,operacion_id"&&[r.jornada_id,r.operacion_id].every(x=>typeof x==="string"&&uuid.test(x))&&r.jornada_id!==r.operacion_id&&typeof r.confirmar_continuacion==="boolean"&&typeof r.fecha==="string"&&iso.test(r.fecha)&&Number.isFinite(Date.parse(r.fecha))&&new Date(r.fecha).toISOString()===r.fecha;
-export function crearAperturaCandidata({verificar,conectar,leerContexto,habilitar=false}){
+export function crearAperturaCandidata({verificar,conectar,leerContexto,rolAcotado=false,habilitar=false}){
  if([verificar,conectar,leerContexto].some(f=>typeof f!=="function"))throw Error("Dependencias invalidas");
  return async({token,body}={})=>{
   if(habilitar!==true)return respuesta(409,"ZX_APERTURA_DESACTIVADA");
@@ -34,7 +34,13 @@ export function crearAperturaCandidata({verificar,conectar,leerContexto,habilita
    const plan=planificarApertura({peticion,identidad:p,condiciones:ctx?.condiciones,historial:ctx?.historial,ahora:ctx?.ahora});
    if(plan.escritura_permitida!==false||Object.keys(plan.jornada).sort().join(",")!==[...campos].sort().join(","))throw fallo("ZX_PLAN_INVALIDO",503);
    // Última comprobación en la base bajo el bloqueo común: ninguna jornada abierta ni identificadores reutilizados.
-   const q=await db.query("SELECT NOT EXISTS(SELECT 1 FROM public.jornadas WHERE usuario_id=$1 AND empresa_id=$2 AND estado='abierta') AND NOT EXISTS(SELECT 1 FROM public.jornadas WHERE operacion_id IN ($3::uuid,$4::uuid)) AND NOT EXISTS(SELECT 1 FROM public.fichajes WHERE operacion_id IN ($3::uuid,$4::uuid)) AS correcto",[p.usuario_id,p.empresa_id,peticion.jornada_id,peticion.operacion_id]);
+   const idsLibres = rolAcotado
+    ? "zx_fichaje_apertura_privada.uuids_libres($3::uuid,$4::uuid)"
+    : `NOT EXISTS(SELECT 1 FROM public.jornadas WHERE operacion_id IN ($3::uuid,$4::uuid))
+       AND NOT EXISTS(SELECT 1 FROM public.fichajes WHERE operacion_id IN ($3::uuid,$4::uuid))`;
+   const q=await db.query(`SELECT NOT EXISTS(SELECT 1 FROM public.jornadas
+    WHERE usuario_id=$1 AND empresa_id=$2 AND estado='abierta') AND (${idsLibres}) AS correcto`,
+   [p.usuario_id,p.empresa_id,peticion.jornada_id,peticion.operacion_id]);
    if(q.rows[0]?.correcto!==true)throw fallo("ZX_APERTURA_REQUIERE_COTEJO");
    const nombres=(await db.query("SELECT usuario,nombre FROM public.usuarios WHERE id::text=$1 AND empresa_id=$2 AND activo AND lower(estado)='activo'",[p.usuario_id,p.empresa_id])).rows;
    if(nombres.length!==1)throw fallo("ZX_ALCANCE_NO_AUTORIZADO",403);

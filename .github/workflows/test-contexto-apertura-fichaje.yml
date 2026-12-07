@@ -1,0 +1,131 @@
+name: Contexto de apertura ZX Fichaje
+on:
+  pull_request:
+    branches: [pruebas-archivo-transporte-v1001]
+    paths:
+      - '.github/workflows/test-contexto-apertura-fichaje.yml'
+      - 'server/fichaje/*apertura*.mjs'
+      - 'server/fichaje/cierre_transaccional_candidato_v1001.mjs'
+      - 'server/fichaje/calculo_cierre_candidato_v1001.mjs'
+      - 'server/fichaje/transporte_pausas_candidato_v1001.mjs'
+      - 'server/fichaje/conexion_movimientos_pruebas_v1001.mjs'
+      - 'server/fichaje/transporte_recuperacion_v1001.mjs'
+      - 'pruebas/fichaje-local/src/core/coordinador_movimientos_v1001.mjs'
+      - 'pruebas/fichaje-local/src/core/plan_movimientos_v1001.mjs'
+      - 'pruebas/fichaje-local/src/core/registro_vinculado_v1001.mjs'
+      - 'pruebas/fichaje-local/src/core/adaptador_historial_pruebas_v1001.mjs'
+      - 'server/fichaje/acreditacion_ausencias_pruebas_v1001.mjs'
+      - 'sql/pendientes/SQL_COBERTURA_APERTURA_PRUEBAS_V1.sql'
+      - 'sql/pendientes/SQL_*AUTORIZACION_APERTURA_*_V1.sql'
+      - 'sql/pendientes/SQL_*AUTORIZACION_CIERRE_*_V1.sql'
+      - 'sql/pendientes/SQL_RETIRAR_COBERTURA_APERTURA_PRUEBAS_V1.sql'
+      - 'sql/pendientes/SQL_PAUSAS_CANDIDATA_PRUEBAS_V1.sql'
+      - 'sql/pendientes/SQL_PAUSA_TRANSPORTE_CANDIDATA_V1.sql'
+      - 'sql/pruebas/SQL_HISTORIAL_MOVIMIENTOS_PRUEBAS_V1.sql'
+      - 'sql/pendientes/SQL_PREFLIGHT_COBERTURA_APERTURA_PRUEBAS_V1.sql'
+      - 'sql/pruebas/SQL_ESTADO_AVISOS_AUSENCIAS_V3.sql'
+      - 'server/fichaje/condiciones_laborales_candidato_v1001.mjs'
+      - 'server/informes/avisos.mjs'
+      - 'server/informes/fuentes_laborales.mjs'
+      - 'pruebas/fichaje-local/original-v1001/estado.mjs'
+      - 'pruebas/fichaje-local/original-v1001/motor.mjs'
+      - 'tests/fichaje/contexto_apertura_pruebas.test.mjs'
+      - 'tests/fichaje/conexion_movimientos_pruebas.test.mjs'
+      - 'tests/fichaje/fixture_ciclo_jornada_v1.sql'
+      - 'tests/fichaje/fixture_catalogo_cierre_pruebas_v1.sql'
+      - 'tests/fichaje/acreditacion_ausencias_pruebas.test.mjs'
+      - 'tests/fichaje/fixture_*_transaccional_v1.sql'
+      - 'tests/fichaje/fixture_pausas_v1.sql'
+      - 'tests/fichaje/fixture_cobertura_apertura_v1.sql'
+  push:
+    branches: [pruebas-archivo-transporte-v1001]
+    paths:
+      - '.github/workflows/test-contexto-apertura-fichaje.yml'
+      - 'server/fichaje/*apertura*.mjs'
+      - 'server/fichaje/cierre_transaccional_candidato_v1001.mjs'
+      - 'server/fichaje/calculo_cierre_candidato_v1001.mjs'
+      - 'server/fichaje/transporte_pausas_candidato_v1001.mjs'
+      - 'server/fichaje/conexion_movimientos_pruebas_v1001.mjs'
+      - 'server/fichaje/transporte_recuperacion_v1001.mjs'
+      - 'pruebas/fichaje-local/src/core/coordinador_movimientos_v1001.mjs'
+      - 'pruebas/fichaje-local/src/core/plan_movimientos_v1001.mjs'
+      - 'pruebas/fichaje-local/src/core/registro_vinculado_v1001.mjs'
+      - 'pruebas/fichaje-local/src/core/adaptador_historial_pruebas_v1001.mjs'
+      - 'server/fichaje/acreditacion_ausencias_pruebas_v1001.mjs'
+      - 'sql/pendientes/SQL_COBERTURA_APERTURA_PRUEBAS_V1.sql'
+      - 'sql/pendientes/SQL_*AUTORIZACION_APERTURA_*_V1.sql'
+      - 'sql/pendientes/SQL_*AUTORIZACION_CIERRE_*_V1.sql'
+      - 'sql/pendientes/SQL_RETIRAR_COBERTURA_APERTURA_PRUEBAS_V1.sql'
+      - 'sql/pendientes/SQL_PAUSAS_CANDIDATA_PRUEBAS_V1.sql'
+      - 'sql/pendientes/SQL_PAUSA_TRANSPORTE_CANDIDATA_V1.sql'
+      - 'sql/pruebas/SQL_HISTORIAL_MOVIMIENTOS_PRUEBAS_V1.sql'
+      - 'sql/pendientes/SQL_PREFLIGHT_COBERTURA_APERTURA_PRUEBAS_V1.sql'
+      - 'sql/pruebas/SQL_ESTADO_AVISOS_AUSENCIAS_V3.sql'
+      - 'server/fichaje/condiciones_laborales_candidato_v1001.mjs'
+      - 'server/informes/avisos.mjs'
+      - 'server/informes/fuentes_laborales.mjs'
+      - 'pruebas/fichaje-local/original-v1001/estado.mjs'
+      - 'pruebas/fichaje-local/original-v1001/motor.mjs'
+      - 'tests/fichaje/contexto_apertura_pruebas.test.mjs'
+      - 'tests/fichaje/conexion_movimientos_pruebas.test.mjs'
+      - 'tests/fichaje/fixture_ciclo_jornada_v1.sql'
+      - 'tests/fichaje/fixture_catalogo_cierre_pruebas_v1.sql'
+      - 'tests/fichaje/acreditacion_ausencias_pruebas.test.mjs'
+      - 'tests/fichaje/fixture_*_transaccional_v1.sql'
+      - 'tests/fichaje/fixture_pausas_v1.sql'
+      - 'tests/fichaje/fixture_cobertura_apertura_v1.sql'
+permissions:
+  contents: read
+jobs:
+  postgres:
+    name: ${{ matrix.nombre }} con PostgreSQL 17
+    strategy:
+      matrix:
+        include:
+          - nombre: Lector de apertura
+            pruebas: tests/fichaje/contexto_apertura_pruebas.test.mjs tests/fichaje/acreditacion_ausencias_pruebas.test.mjs
+          - nombre: Conexión de movimientos
+            pruebas: tests/fichaje/conexion_movimientos_pruebas.test.mjs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: local_fixture_only
+          POSTGRES_DB: zx_contexto_test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres -d zx_contexto_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ZX_TEST_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.ZX_TEST_REVISION }}
+          persist-credentials: false
+      - name: Confirmar commit bajo prueba
+        run: |
+          revision=$(git rev-parse HEAD)
+          test "$revision" = "$ZX_TEST_REVISION"
+          printf 'Commit bajo prueba %s\n' "$revision"
+      - name: Instalar cliente de pruebas
+        run: npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false pg@8.16.3 fake-indexeddb@6.2.4
+      - name: Preparar datos ficticios
+        env:
+          ZX_TEST_DATABASE_URL: postgresql://postgres:local_fixture_only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/zx_contexto_test
+        run: |
+          psql "$ZX_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/fichaje/fixture_pausas_v1.sql
+          psql "$ZX_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/fichaje/fixture_cierre_transaccional_v1.sql
+          psql "$ZX_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/fichaje/fixture_apertura_transaccional_v1.sql
+      - name: Ejecutar casos de prueba
+        env:
+          ZX_TEST_FILES: ${{ matrix.pruebas }}
+          ZX_TEST_DATABASE_URL: postgresql://postgres:local_fixture_only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/zx_contexto_test
+        run: |
+          read -r -a archivos <<< "$ZX_TEST_FILES"
+          node --test "${archivos[@]}"
