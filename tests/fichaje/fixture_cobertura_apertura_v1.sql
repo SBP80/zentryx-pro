@@ -1,13 +1,17 @@
 -- Complemento de la base efímera. Solo identidades, permisos y datos ficticios.
-ALTER TABLE public.horarios_usuario ADD COLUMN entrada text, ADD COLUMN salida text,
-  ADD COLUMN hora_inicio text, ADD COLUMN hora_fin text, ADD COLUMN inicio_comida time, ADD COLUMN fin_comida time,
-  ADD COLUMN pais text, ADD COLUMN comunidad text, ADD COLUMN provincia text, ADD COLUMN localidad text;
-ALTER TABLE public.festivos ADD COLUMN anio integer, ADD COLUMN verificado boolean, ADD COLUMN fuente_url text;
+CREATE TABLE public.config_empresa (empresa_id text, laboral jsonb);
+CREATE TABLE public.horarios_usuario (usuario_id text, activo boolean, anio int, hora_entrada time,
+  hora_salida time, descanso_min int, precio_extra_nocturna numeric, precio_extra numeric, laboral_meta jsonb,
+  entrada text, salida text, hora_inicio text, hora_fin text, inicio_comida time, fin_comida time,
+  pais text, comunidad text, provincia text, localidad text);
+CREATE TABLE public.festivos (empresa_id text, fecha date, pais text, comunidad text, provincia text,
+  localidad text, ambito text, tipo text, origen text, computa_extra boolean, anio integer, verificado boolean, fuente_url text);
 
 CREATE SCHEMA auth;
 CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$
   SELECT nullif(current_setting('request.jwt.claims', true), '')::jsonb
 $$;
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT (auth.jwt()->>'sub')::uuid $$;
 
 CREATE OR REPLACE FUNCTION zx_identidad_privada.contexto_empresa(p_sesion uuid)
 RETURNS TABLE(usuario_id uuid, empresa_id text, rol text, modulos jsonb) LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$

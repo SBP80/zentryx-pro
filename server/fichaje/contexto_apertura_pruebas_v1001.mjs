@@ -1,5 +1,5 @@
 // Lecturas del candidato de apertura, dentro de la transacción serializable del llamador.
-import {fechaLocal} from "../../pruebas/fichaje-local/original-v1001/motor.mjs";
+import {estadoInicial, fechaLocal, revisar} from "../../pruebas/fichaje-local/original-v1001/motor.mjs";
 import {aplicaFestivoAvisos} from "../informes/fuentes_laborales.mjs";
 import {resolverSnapshotApertura} from "./condiciones_laborales_candidato_v1001.mjs";
 
@@ -43,8 +43,28 @@ function aMilisegundos(instante) {
   return instante.slice(0, -4) + "Z";
 }
 
+// La función autenticada de historial acredita cobertura bajo RLS en la misma transacción.
+async function consultarHistorial(db, identidad) {
+  const {rows: [fila]} = await db.query("SELECT public.zx_historial_movimientos_pruebas_v1() AS historial");
+  const historial = fila?.historial;
+  if (historial?.version !== 1 || historial.entorno !== identidad.entorno ||
+      historial.propietario !== identidad.propietario || historial.usuario_id !== identidad.usuario_id ||
+      historial.empresa_id !== identidad.empresa_id || historial.cobertura_completa !== true ||
+      historial.otras_jornadas_abiertas !== false || historial.escritura_permitida !== false ||
+      historial.borrado_local_permitido !== false || historial.sincronizacion_dispositivo_verificada !== false) {
+    fallar(HISTORIAL);
+  }
+  let estado;
+  try {
+    estado = revisar({...estadoInicial(), jornadas: historial.jornadas});
+  } catch {
+    fallar(HISTORIAL);
+  }
+  return {jornadas: historial.jornadas, abiertas: estado.abierta ? 1 : 0};
+}
+
 // La fuente del servidor debe acreditar la cobertura para esta identidad y fecha, en la misma conexión.
-export function crearLectorContextoApertura({leerCoberturaLaboral} = {}) {
+export function crearLectorContextoApertura({leerCoberturaLaboral, cotejarHistorialConRls = false} = {}) {
   return async function leerContexto(db, {identidad, peticion}) {
     const {usuario_id, empresa_id, propietario, sesion_id} = identidad ?? {};
     if (identidad?.entorno !== "pruebas" || empresa_id !== EMPRESA ||
@@ -61,7 +81,11 @@ export function crearLectorContextoApertura({leerCoberturaLaboral} = {}) {
       NOT (row_security_active('public.jornadas') OR row_security_active('public.fichajes')) AS historial_completo`)).rows;
     // Una política que puede ocultar filas impide distinguir un resultado vacío de una lectura parcial.
     if (entorno?.serializable !== true || entorno.laboral_completa !== true) fallar(CONDICIONES);
-    if (entorno.historial_completo !== true) fallar(HISTORIAL);
+    let historialAcreditado = null;
+    if (entorno.historial_completo !== true) {
+      if (cotejarHistorialConRls !== true) fallar(HISTORIAL);
+      historialAcreditado = await consultarHistorial(db, identidad);
+    }
     const leida_en = entorno.ahora.toISOString();
     const fecha = fechaLocal(peticion.fecha);
     const alcance = Object.freeze({usuario_id, empresa_id, fecha});
@@ -126,8 +150,20 @@ export function crearLectorContextoApertura({leerCoberturaLaboral} = {}) {
       FROM public.jornadas j WHERE j.usuario_id = $1 AND j.empresa_id = $2
         AND (j.fecha = $3::date OR (j.entrada AT TIME ZONE 'Europe/Madrid')::date = $3::date)
       ORDER BY j.entrada, j.id`, params)).rows;
+    const acreditadas = historialAcreditado && new Map(historialAcreditado.jornadas
+      .filter(jornada => jornada.fecha === fecha).map(jornada => [jornada.id, jornada]));
+    if (acreditadas && (acreditadas.size !== jornadas.length || historialAcreditado.abiertas !== estado.jornadas_abiertas)) {
+      fallar(HISTORIAL);
+    }
     const cerradas = [];
     for (const {jornada, entrada, salida, extremos_cotejados} of jornadas) {
+      if (acreditadas) {
+        const acreditada = acreditadas.get(jornada.operacion_id);
+        const ultimo = acreditada?.eventos.at(-1);
+        if (!acreditada || acreditada.eventos[0].fecha !== entrada || acreditada.festivo !== jornada.es_festivo ||
+            (ultimo.tipo === "salida" ? ultimo.fecha : null) !== salida) fallar(HISTORIAL);
+        acreditadas.delete(jornada.operacion_id);
+      }
       if (!mismoDia(jornada, alcance) || fechaLocal(aMilisegundos(entrada)) !== fecha) fallar(HISTORIAL);
       if (jornada.estado === "abierta") continue;
       if (jornada.estado !== "cerrada" || extremos_cotejados !== true) fallar(HISTORIAL);
@@ -138,12 +174,15 @@ export function crearLectorContextoApertura({leerCoberturaLaboral} = {}) {
         tipo_ausencia: jornada.tipo_ausencia, minutos_justificados: jornada.minutos_justificados, es_festivo: jornada.es_festivo});
     }
 
+    const idsSolicitados = new Set([peticion.jornada_id, peticion.operacion_id]);
+    const conflictoAcreditado = historialAcreditado?.jornadas.some(jornada => idsSolicitados.has(jornada.id) ||
+      jornada.eventos.some(evento => idsSolicitados.has(evento.id))) ?? false;
     const {rows: [reloj]} = await db.query("SELECT clock_timestamp() AS ahora");
     const leido = {...alcance, leida_en, verificado: true};
     return {ahora: reloj.ahora.toISOString(), condiciones: {...leido, horario_verificado: true, calendario_verificado: true,
       ausencias_verificadas: true, sin_ausencias: true, bloquear_fichaje: false, festivo, tipo_festivo,
       objetivo_seg: festivo ? 0 : snapshot.config_minutos_dia * 60, snapshot},
     historial: {...leido, cobertura_completa: true, jornadas_abiertas: estado.jornadas_abiertas,
-      conflicto_operacion: estado.conflicto_operacion, cerradas}};
+      conflicto_operacion: estado.conflicto_operacion || conflictoAcreditado, cerradas}};
   };
 }

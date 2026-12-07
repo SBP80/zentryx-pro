@@ -70,16 +70,11 @@ const insertarCerrada = async (usuario, empresaId, operacion, snapshot) => {
 before(async () => {
   await db.connect();
   await db.query("BEGIN");
-  await db.query(`CREATE TABLE public.config_empresa (empresa_id text, laboral jsonb);
-    CREATE TABLE public.horarios_usuario (usuario_id text, activo boolean, anio int, hora_entrada time,
-      hora_salida time, descanso_min int, precio_extra_nocturna numeric, precio_extra numeric, laboral_meta jsonb);
-    CREATE TABLE public.festivos (empresa_id text, fecha date, pais text, comunidad text, provincia text,
-      localidad text, ambito text, tipo text, origen text, computa_extra boolean);`);
+  await db.query(await sql("./fixture_cobertura_apertura_v1.sql"));
   await db.query("INSERT INTO public.config_empresa VALUES ($1, $2)", [empresa, laboral]);
   await insertarHorario(uid);
   await insertarHorario(otraCuenta);
   await db.query("COMMIT");
-  await db.query(await sql("./fixture_cobertura_apertura_v1.sql"));
   await instalarDiagnostico(fecha);
   await db.query(`REVOKE ALL ON FUNCTION zx_rls_privado.estado_avisos_pruebas_v1() FROM PUBLIC;
     GRANT EXECUTE ON FUNCTION zx_rls_privado.estado_avisos_pruebas_v1() TO zx_fixture_instalador WITH GRANT OPTION;
