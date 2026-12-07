@@ -20,7 +20,7 @@ export function crearCierreCandidato({verificar,conectar,rolAcotado=false,habili
    await db.query("BEGIN ISOLATION LEVEL SERIALIZABLE");trans=true;
    await db.query("SET LOCAL statement_timeout = '8s'");
    await db.query("SET LOCAL lock_timeout = '2s'");
-   if((await db.query("SELECT current_user AS rol")).rows[0]?.rol!=="zx_fichaje_cierre_prueba")throw fallo("ZX_SERVIDOR_NO_VALIDO",503);
+   if((await db.query("SELECT current_user AS rol")).rows[0]?.rol!=="zx_fichaje_cierre_transaccional_prueba")throw fallo("ZX_SERVIDOR_NO_VALIDO",503);
    await db.query("SELECT set_config('request.jwt.claims',$1,true)",[JSON.stringify({sub:c.sub,session_id:c.session_id,role:c.role,is_anonymous:false})]);
    const ident=await db.query("SELECT x.usuario_id::text,x.empresa_id FROM zx_identidad_privada.contexto_empresa($1::uuid) x WHERE x.empresa_id='allcalor-pruebas' AND lower(btrim(x.rol)) IN ('desarrollador','developer','dev') AND x.modulos->'inicio'='true'::jsonb AND x.modulos->'fichaje'='true'::jsonb AND x.modulos->'horas_extra'='true'::jsonb",[c.session_id]);
    if(ident.rows.length!==1||!uuid.test(ident.rows[0].usuario_id))throw fallo("ZX_ALCANCE_NO_AUTORIZADO",403);

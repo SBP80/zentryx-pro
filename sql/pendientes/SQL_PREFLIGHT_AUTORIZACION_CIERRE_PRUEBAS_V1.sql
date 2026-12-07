@@ -7,6 +7,8 @@ SELECT current_user AS operador, session_user AS operador_sesion, current_settin
   NOT row_security_active('public.config_empresa') AND count(*) = 1
     AND bool_and(empresa_id = 'allcalor-pruebas') IS TRUE AS empresa_pruebas,
   to_regnamespace('zx_fichaje_cierre_privado') IS NOT NULL AS esquema_cierre,
+  to_regrole('zx_fichaje_cierre_transaccional_prueba') IS NOT NULL AS rol_cierre_transaccional,
+  (SELECT rolcreaterole OR rolsuper FROM pg_roles WHERE rolname = current_user) AS puede_crear_roles,
   has_database_privilege(current_database(), 'CREATE') AS puede_crear_esquema
 FROM public.config_empresa;
 
@@ -14,14 +16,15 @@ SELECT r.rolname, r.rolcanlogin, r.rolsuper, r.rolbypassrls, r.rolinherit, r.rol
   ARRAY(SELECT format('%s → %s por %s: ADMIN=%s SET=%s INHERIT=%s', m.roleid::regrole, m.member::regrole,
     m.grantor::regrole, m.admin_option, m.set_option, m.inherit_option)
     FROM pg_auth_members m WHERE r.oid IN (m.roleid, m.member) ORDER BY m.oid) AS membresias
-FROM pg_roles r WHERE r.rolname IN ('zx_fichaje_cierre_prueba', 'zx_fichaje_cotejo_apertura_prueba') ORDER BY r.rolname;
+FROM pg_roles r WHERE r.rolname LIKE 'zx!_fichaje!_%' ESCAPE '!' OR r.rolname ~* '(cierre|salida|liquidaci)'
+ORDER BY r.rolname;
 
 WITH tablas(nombre) AS (VALUES ('public.jornadas'), ('public.fichajes'), ('public.horas_extra_pro'))
 SELECT t.nombre, c.relowner::regrole AS propietario, pg_has_role(c.relowner, 'USAGE') AS puede_gestionar_politicas,
   c.relkind, c.relrowsecurity AS rls, c.relforcerowsecurity AS rls_forzada,
   EXISTS (SELECT FROM pg_inherits WHERE inhparent = c.oid OR inhrelid = c.oid) AS herencia,
   CASE WHEN c.oid IS NOT NULL THEN pg_get_serial_sequence(t.nombre, 'id') END AS secuencia_id,
-  CASE WHEN c.oid IS NOT NULL THEN has_sequence_privilege(to_regrole('zx_fichaje_cierre_prueba'),
+  CASE WHEN c.oid IS NOT NULL THEN has_sequence_privilege(to_regrole('zx_fichaje_cierre_transaccional_prueba'),
     pg_get_serial_sequence(t.nombre, 'id')::regclass, 'USAGE') END AS cierre_usa_secuencia,
   ARRAY(SELECT pg_get_indexdef(i.indexrelid) FROM pg_index i WHERE i.indrelid = c.oid AND i.indisvalid AND i.indisunique
     AND i.indimmediate AND i.indisready ORDER BY i.indexrelid) AS indices_unicos,
@@ -51,7 +54,7 @@ SELECT f.firma, p.proowner::regrole AS propietario, p.prosecdef AS definer,
 FROM firmas f LEFT JOIN pg_proc p ON p.oid = to_regprocedure(f.firma)
 LEFT JOIN pg_roles r ON r.oid = p.proowner ORDER BY f.firma;
 
-SELECT c.oid::regclass AS relacion,
+SELECT r.rolname AS rol, c.oid::regclass AS relacion,
   has_table_privilege(r.oid, c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN') AS permiso_de_tabla,
   ARRAY(SELECT format('%s por %s (%s)', a.privilege_type, a.grantor::regrole,
     CASE WHEN a.is_grantable THEN 'delegable' ELSE 'sin delegación' END)
@@ -64,18 +67,21 @@ SELECT c.oid::regclass AS relacion,
     CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('REFERENCES')) v(permiso)
     WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
       AND has_column_privilege(r.oid, c.oid, a.attnum, v.permiso) ORDER BY v.permiso, a.attname) AS permisos_columnas
-FROM pg_roles r CROSS JOIN pg_class c WHERE r.rolname = 'zx_fichaje_cierre_prueba'
-  AND c.oid IN (to_regclass('public.jornadas'), to_regclass('public.fichajes'), to_regclass('public.horas_extra_pro'))
-ORDER BY c.oid::regclass::text;
+FROM pg_roles r CROSS JOIN pg_class c WHERE r.rolname ~* '(cierre|salida|liquidaci)'
+  AND c.oid IN (to_regclass('public.jornadas'), to_regclass('public.fichajes'), to_regclass('public.horas_extra_pro'),
+    to_regclass('public.usuarios'), to_regclass('public.agenda_eventos'))
+ORDER BY r.rolname, c.oid::regclass::text;
 
 SELECT p.polrelid::regclass AS relacion, p.polname, p.polcmd, p.polpermissive, p.polroles,
   pg_get_expr(p.polqual, p.polrelid) AS lectura, pg_get_expr(p.polwithcheck, p.polrelid) AS escritura
-FROM pg_policy p WHERE p.polrelid IN (to_regclass('public.jornadas'), to_regclass('public.fichajes'), to_regclass('public.horas_extra_pro'))
-  AND (0 = ANY(p.polroles) OR to_regrole('zx_fichaje_cierre_prueba')::oid = ANY(p.polroles))
+FROM pg_policy p WHERE p.polrelid IN (to_regclass('public.jornadas'), to_regclass('public.fichajes'), to_regclass('public.horas_extra_pro'),
+    to_regclass('public.usuarios'), to_regclass('public.agenda_eventos'))
+  AND (0 = ANY(p.polroles) OR EXISTS (SELECT FROM pg_roles r WHERE r.oid = ANY(p.polroles) AND r.rolname ~* '(cierre|salida|liquidaci)'))
 ORDER BY p.polrelid::regclass::text, p.polname;
-SELECT d.dbid, d.classid::regclass AS catalogo, d.objid, d.objsubid, d.deptype,
+SELECT r.rolname AS rol, d.dbid, d.classid::regclass AS catalogo, d.objid, d.objsubid, d.deptype,
   CASE WHEN d.dbid = 0 OR d.dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
     THEN pg_describe_object(d.classid, d.objid, d.objsubid) END AS dependencia
-FROM pg_shdepend d WHERE d.refclassid = 'pg_authid'::regclass AND d.refobjid = to_regrole('zx_fichaje_cierre_prueba')
-ORDER BY d.dbid, d.classid, d.objid, d.objsubid, d.deptype;
+FROM pg_shdepend d JOIN pg_roles r ON r.oid = d.refobjid
+WHERE d.refclassid = 'pg_authid'::regclass AND r.rolname ~* '(cierre|salida|liquidaci)'
+ORDER BY r.rolname, d.dbid, d.classid, d.objid, d.objsubid, d.deptype;
 ROLLBACK;

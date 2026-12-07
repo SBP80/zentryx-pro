@@ -29,7 +29,7 @@ const leerContexto=async(db,{identidad:p})=>{
  return {ahora,condiciones:{...own,verificado:true,calendario_verificado:true,ausencias_verificadas:true,sin_ausencias:true,horario_verificado:true,bloquear_fichaje:false,festivo:false,tipo_festivo:null,objetivo_seg:28800,snapshot},historial:{...own,verificado:true,cobertura_completa:true,jornadas_abiertas:r.rows[0].n,conflicto_operacion:false,cerradas:[]}};
 };
 const abrir=crearAperturaCandidata({verificar,conectar:conectar("zx_fichaje_apertura_prueba"),leerContexto,habilitar:true});
-const cerrar=crearCierreCandidato({verificar,conectar:conectar("zx_fichaje_cierre_prueba"),habilitar:true});
+const cerrar=crearCierreCandidato({verificar,conectar:conectar("zx_fichaje_cierre_transaccional_prueba"),habilitar:true});
 const pausar=crearTransportePausas({habilitar:true,clavePublica:"fixture",decodificar:()=>claims,fetcher:async()=>({ok:true,json:async()=>({id:claims.sub,role:"authenticated",is_anonymous:false,email_confirmed_at:"fixture"})}),conectar:async()=>{
  const url=new URL(process.env.ZX_TEST_DATABASE_URL);url.username="zx_fichaje_transporte_prueba";url.password="local_fixture_only";
  const c=await conn(url.href);

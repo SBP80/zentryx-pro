@@ -1,5 +1,11 @@
 -- Solo base efímera. Reemplaza el catálogo del candidato antiguo por el inventario de Pruebas.
-DROP OWNED BY zx_fichaje_cierre_prueba;
+-- El rol simulado de los ensayos antiguos se retira para comprobar su creación por el DDL.
+DROP OWNED BY zx_fichaje_cierre_transaccional_prueba;
+DROP ROLE zx_fichaje_cierre_transaccional_prueba;
+CREATE ROLE zx_fichaje_cierre_prueba NOLOGIN NOINHERIT NOBYPASSRLS;
+CREATE TABLE public.agenda_eventos (empresa_id text NOT NULL, origen text NOT NULL);
+ALTER TABLE public.agenda_eventos ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.agenda_eventos OWNER TO zx_fixture_instalador;
 ALTER TABLE public.horas_extra_pro OWNER TO zx_fixture_instalador;
 ALTER TABLE public.horas_extra_pro ADD COLUMN observacion text;
 ALTER TABLE public.jornadas ADD COLUMN km_entrada numeric, ADD COLUMN km_salida numeric,
@@ -38,4 +44,12 @@ CREATE POLICY zx_cierre_extra_prueba ON public.horas_extra_pro FOR SELECT TO zx_
 CREATE POLICY zx_cierre_extra_insert_prueba ON public.horas_extra_pro FOR INSERT TO zx_fichaje_cierre_prueba WITH CHECK (true);
 CREATE POLICY zx_cierre_extra_update_prueba ON public.horas_extra_pro FOR UPDATE TO zx_fichaje_cierre_prueba USING (true);
 CREATE POLICY zx_cierre_extra_delete_prueba ON public.horas_extra_pro FOR DELETE TO zx_fichaje_cierre_prueba USING (true);
+
+GRANT SELECT (id, empresa_id, activo, estado) ON public.usuarios TO zx_fichaje_cierre_prueba;
+CREATE POLICY zx_cierre_usuarios_prueba ON public.usuarios FOR SELECT TO zx_fichaje_cierre_prueba USING (true);
+GRANT SELECT, INSERT ON public.agenda_eventos TO zx_fichaje_cierre_prueba;
+CREATE POLICY zx_cierre_agenda_prueba ON public.agenda_eventos FOR SELECT TO zx_fichaje_cierre_prueba
+  USING (empresa_id = 'allcalor-pruebas');
+CREATE POLICY zx_cierre_agenda_insert_prueba ON public.agenda_eventos FOR INSERT TO zx_fichaje_cierre_prueba
+  WITH CHECK (origen = 'fichaje_extra' AND empresa_id = 'allcalor-pruebas');
 RESET ROLE;

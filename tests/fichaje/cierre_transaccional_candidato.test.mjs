@@ -12,11 +12,11 @@ try{
  await admin.query("UPDATE public.fichajes SET created_at=timestamptz '2026-12-01T07:00:00Z'+CASE tipo WHEN 'entrada' THEN interval '0' WHEN 'inicio_descanso' THEN interval '30 seconds' ELSE interval '45 seconds' END,fecha=timestamptz '2026-12-01T07:00:00Z'+CASE tipo WHEN 'entrada' THEN interval '0' WHEN 'inicio_descanso' THEN interval '30 seconds' ELSE interval '45 seconds' END");
  const body1={jornada_id:id(1),operacion_id:id(5),previo_id:id(4),fecha:"2026-12-01T07:03:00.000Z"};
  const body2={jornada_id:id(11),operacion_id:id(15),previo_id:id(14),fecha:body1.fecha};
- let fallo=null,conexiones=0,rol="zx_fichaje_cierre_prueba";
+ let fallo=null,conexiones=0,rol="zx_fichaje_cierre_transaccional_prueba";
  const conectar=async()=>{
   conexiones++;
   const c=await conn();
-  await c.query(rol==="zx_fichaje_cierre_prueba"?"SET ROLE zx_fichaje_cierre_prueba":"SET ROLE authenticated");
+  await c.query(rol==="zx_fichaje_cierre_transaccional_prueba"?"SET ROLE zx_fichaje_cierre_transaccional_prueba":"SET ROLE authenticated");
   return {end:()=>c.end(),async query(sql,args){
    // Solo se sustituye el reloj en esta prueba, no el predicado de fecha.
    const q=sql.includes("AS valido,")?sql.replaceAll("clock_timestamp()","timestamptz '2026-12-01T22:00:00Z'"):sql;
@@ -39,7 +39,7 @@ try{
  assert.equal((await call(body1,"invalid")).status,401);
  assert.equal(conexiones,0);
  console.log("OK 1 desactivado por defecto y entrada sin totales del cliente");
- rol="authenticated";assert.equal((await call()).body.codigo,"ZX_SERVIDOR_NO_VALIDO");rol="zx_fichaje_cierre_prueba";
+ rol="authenticated";assert.equal((await call()).body.codigo,"ZX_SERVIDOR_NO_VALIDO");rol="zx_fichaje_cierre_transaccional_prueba";
  assert.equal((await call(body1,"b")).body.codigo,"ZX_JORNADA_NO_DISPONIBLE");
  assert.equal((await call({...body1,previo_id:id(2)})).body.codigo,"ZX_HISTORIAL_INVALIDO");
  assert.equal((await call({...body1,fecha:"2026-12-02T07:03:00.000Z"})).body.codigo,"ZX_JORNADA_NO_ADMITIDA");

@@ -164,14 +164,15 @@ async function autorizarCierre(db) {
   destino.username = "zx_fixture_instalador";
   const operador = await conectar(destino);
   const catalogo = async () => (await db.query(`WITH tablas(oid) AS (VALUES ('public.jornadas'::regclass),
-    ('public.fichajes'::regclass), ('public.horas_extra_pro'::regclass)),
+    ('public.fichajes'::regclass), ('public.horas_extra_pro'::regclass),
+    ('public.usuarios'::regclass), ('public.agenda_eventos'::regclass)),
   permisos AS (
     SELECT c.oid AS relacion, 0 AS columna, a.* FROM tablas t JOIN pg_class c USING (oid), aclexplode(c.relacl) a
     UNION ALL SELECT c.attrelid, c.attnum, a.* FROM tablas t JOIN pg_attribute c ON c.attrelid = t.oid, aclexplode(c.attacl) a
   )
   SELECT ARRAY(SELECT to_jsonb(p) FROM permisos p ORDER BY relacion, columna, grantor, grantee, privilege_type) AS acl,
     ARRAY(SELECT to_jsonb(p) FROM pg_policy p WHERE p.polrelid IN (SELECT oid FROM tablas) ORDER BY p.oid) AS politicas,
-    'zx_fichaje_cierre_prueba'::regrole::oid::text AS rol`)).rows[0];
+    to_regrole('zx_fichaje_cierre_transaccional_prueba')::oid::text AS rol_aislado`)).rows[0];
   async function lecturaExtraAnterior() {
     await db.query("BEGIN");
     try {
@@ -185,62 +186,86 @@ async function autorizarCierre(db) {
       await db.query("ROLLBACK");
     }
   }
+  async function accesoHistorico() {
+    await db.query("BEGIN");
+    try {
+      await db.query("SET LOCAL ROLE zx_fichaje_cierre_prueba");
+      const usuarios = (await db.query("SELECT id, empresa_id, activo, estado FROM public.usuarios ORDER BY id")).rows;
+      await db.query("INSERT INTO public.agenda_eventos VALUES ('allcalor-pruebas', 'fichaje_extra')");
+      const agenda = (await db.query("SELECT empresa_id, origen FROM public.agenda_eventos")).rows;
+      await assert.rejects(db.query("INSERT INTO public.agenda_eventos VALUES ('allcalor-pruebas', 'otro')"), {code: "42501"});
+      return {usuarios, agenda};
+    } finally {
+      await db.query("ROLLBACK");
+    }
+  }
   try {
     const antes = await operador.query(preflight);
     const preexistente = await catalogo();
     const lecturaAnterior = await lecturaExtraAnterior();
+    const historico = await accesoHistorico();
     assert.deepEqual(lecturaAnterior, [{estado: "allcalor-pruebas"}]);
-    assert.ok(antes[6].rows.every(r => r.permiso_de_tabla === true));
-    assert.deepEqual(antes[6].rows.map(r => r.acl_columnas_directa.length), [0, 6, 18]);
+    assert.ok(historico.usuarios.some(u => u.id === uid && u.activo));
+    assert.deepEqual(historico.agenda, [{empresa_id: empresa, origen: "fichaje_extra"}]);
     assert.equal(antes[2].rows[0].empresa_pruebas, true);
     assert.equal(antes[2].rows[0].esquema_cierre, false);
+    assert.equal(antes[2].rows[0].rol_cierre_transaccional, false);
     const cotejo = datos => datos[5].rows.find(r => r.firma.includes("uuids_libres"));
     assert.equal(cotejo(antes).puede_conceder_exec, false);
     assert.equal(cotejo(antes).puede_delegar_como_propietario, true);
     await assert.rejects(operador.query(instalacion), {message: "ZX destino exclusivo de Pruebas no acreditado"});
     await operador.query("ROLLBACK");
-    // Una dependencia fuera del inventario y una política compartida modificada deben bloquear la transición.
-    await db.query("GRANT SELECT ON public.config_empresa TO zx_fichaje_cierre_prueba");
+
+    const aplicacion = instalacion.replace("BEGIN;", guardia);
+    await db.query("CREATE ROLE zx_fichaje_cierre_transaccional_prueba NOLOGIN NOINHERIT NOBYPASSRLS");
     try {
-      await assert.rejects(operador.query(instalacion.replace("BEGIN;", guardia)),
-        {message: "ZX dependencia previa del rol de cierre fuera del catálogo acreditado"});
+      const detectado = await operador.query(preflight);
+      assert.equal(detectado[2].rows[0].rol_cierre_transaccional, true);
+      await assert.rejects(operador.query(aplicacion), {message: "ZX rol aislado o esquema de cierre ya existente: revisar catálogo"});
       await operador.query("ROLLBACK");
     } finally {
-      await db.query("REVOKE SELECT ON public.config_empresa FROM zx_fichaje_cierre_prueba");
+      await db.query("DROP ROLE zx_fichaje_cierre_transaccional_prueba");
     }
-    await db.query("ALTER POLICY zx_extra_ambito_pruebas_v1001 ON public.horas_extra_pro USING (false)");
+    await db.query("GRANT SELECT ON public.agenda_eventos TO PUBLIC");
     try {
-      await assert.rejects(operador.query(instalacion.replace("BEGIN;", guardia)),
-        {message: "ZX restricción compartida incompatible en public.horas_extra_pro: zx_extra_ambito_pruebas_v1001"});
+      await assert.rejects(operador.query(aplicacion), {message: "ZX privilegios efectivos de cierre incompatibles"});
       await operador.query("ROLLBACK");
+      assert.equal((await operador.query(preflight))[2].rows[0].rol_cierre_transaccional, false);
     } finally {
-      await db.query(`ALTER POLICY zx_extra_ambito_pruebas_v1001 ON public.horas_extra_pro
-        USING (empresa_id = 'allcalor-pruebas')`);
+      await db.query("REVOKE SELECT ON public.agenda_eventos FROM PUBLIC");
     }
+
     assert.deepEqual(await catalogo(), preexistente);
-    await operador.query(instalacion.replace("BEGIN;", guardia).replace("COMMIT;", "ROLLBACK;"));
+    await operador.query(aplicacion.replace("COMMIT;", "ROLLBACK;"));
     assert.deepEqual((await operador.query(preflight)).map(r => r.rows), antes.map(r => r.rows));
     assert.deepEqual(await catalogo(), preexistente);
+    assert.deepEqual(await accesoHistorico(), historico);
 
-    await operador.query(instalacion.replace("BEGIN;", guardia));
+    await operador.query(aplicacion);
     const instalado = await catalogo();
-    const aclOtros = estado => estado.acl.filter(a => a.grantee !== estado.rol);
-    assert.deepEqual(aclOtros(instalado), aclOtros(preexistente));
+    assert.deepEqual(instalado.acl.filter(a => a.grantee !== instalado.rol_aislado), preexistente.acl);
+    assert.deepEqual(instalado.politicas.filter(p => !p.polroles.includes(instalado.rol_aislado)), preexistente.politicas);
     assert.deepEqual(await lecturaExtraAnterior(), lecturaAnterior);
-    const politicasCompartidas = estado => estado.politicas.filter(p => p.polroles.some(r => r !== estado.rol));
-    assert.deepEqual(politicasCompartidas(instalado), politicasCompartidas(preexistente));
-    assert.equal(preexistente.politicas.filter(p => p.polroles.length === 1 && p.polroles[0] === preexistente.rol).length, 7);
-    assert.ok(preexistente.politicas.filter(p => p.polroles.length === 1 && p.polroles[0] === preexistente.rol)
-      .every(p => !instalado.politicas.some(nueva => p.oid === nueva.oid)));
+    assert.deepEqual(await accesoHistorico(), historico);
+
     const despues = await operador.query(preflight);
     assert.equal(despues[2].rows[0].esquema_cierre, true);
-    assert.deepEqual(despues[3].rows, antes[3].rows);
+    assert.equal(despues[2].rows[0].rol_cierre_transaccional, true);
+    const rolAislado = "zx_fichaje_cierre_transaccional_prueba";
+    const originales = filas => filas.filter(r => (r.rolname ?? r.rol) !== rolAislado);
+    for (const indice of [3, 6, 8]) assert.deepEqual(originales(despues[indice].rows), antes[indice].rows);
+    const rol = despues[3].rows.find(r => r.rolname === rolAislado);
+    assert.ok(!rol.rolcanlogin && !rol.rolinherit && !rol.rolbypassrls && !rol.rolsuper);
+    assert.ok(rol.membresias.every(m => m.endsWith("ADMIN=t SET=f INHERIT=f")));
     const tablas = datos => datos[4].rows.map(({cierre_usa_secuencia, ...tabla}) => tabla);
     assert.deepEqual(tablas(despues), tablas(antes));
     assert.deepEqual(despues[4].rows.filter(r => r.cierre_usa_secuencia === true).map(r => r.nombre), ["public.fichajes"]);
     assert.equal(cotejo(despues).propietario, cotejo(antes).propietario);
-    assert.ok(cotejo(despues).acl.includes("zx_fichaje_cierre_prueba=X/zx_fichaje_cotejo_apertura_prueba"));
-    assert.ok(despues[6].rows.every(r => r.permiso_de_tabla === false && r.permisos_columnas.length > 0));
+    assert.ok(cotejo(despues).acl.includes(`${rolAislado}=X/zx_fichaje_cotejo_apertura_prueba`));
+    const permisos = despues[6].rows.filter(r => r.rol === rolAislado);
+    assert.ok(permisos.every(r => r.permiso_de_tabla === false));
+    assert.deepEqual(permisos.filter(r => r.permisos_columnas.length > 0).map(r => r.relacion),
+      ["public.fichajes", "public.horas_extra_pro", "public.jornadas"]);
   } finally {
     await operador.end();
   }
@@ -251,7 +276,7 @@ test("conexión de seis movimientos, con cobertura firmada, historial bajo RLS y
   const directorio = await mkdtemp(join(tmpdir(), "zx-piloto-movimientos-"));
   try {
     await prepararBase(db, t);
-    await t.test("autorización de cierre con rol existente, COMMIT y ROLLBACK", () => autorizarCierre(db));
+    await t.test("autorización aislada de cierre, COMMIT, ROLLBACK y acceso histórico", () => autorizarCierre(db));
     let reloj = cierreReloj, online = true, generacion = "1", perderPausa = false, perderCierre = false, perderLectura = false, fallarExtra = false;
     let authLlamadas = 0;
     const envios = [];
@@ -271,10 +296,10 @@ test("conexión de seis movimientos, con cobertura firmada, historial bajo RLS y
         const consulta = texto.replaceAll("transaction_timestamp()", `timestamptz '${cierreReloj}'`)
           .replaceAll("clock_timestamp()", `timestamptz '${cierreReloj}'`);
         const resultado = await cliente.query(consulta, params);
-        if (rol === "zx_fichaje_cierre_prueba" && texto.startsWith("INSERT INTO public.horas_extra_pro") && fallarExtra) {
+        if (rol === "zx_fichaje_cierre_transaccional_prueba" && texto.startsWith("INSERT INTO public.horas_extra_pro") && fallarExtra) {
           throw Error("Fallo posterior a la tercera escritura (fixture)");
         }
-        if (rol === "zx_fichaje_cierre_prueba" && texto === "COMMIT" && perderCierre) {
+        if (rol === "zx_fichaje_cierre_transaccional_prueba" && texto === "COMMIT" && perderCierre) {
           perderCierre = false;
           perderLectura = true;
           throw Error("Respuesta de cierre perdida tras COMMIT (fixture)");
@@ -300,7 +325,7 @@ test("conexión de seis movimientos, con cobertura firmada, historial bajo RLS y
     }
     const firma = generateKeyPairSync("ed25519");
     const opciones = {auth, conectarApertura: conectarRol("zx_fichaje_apertura_prueba"),
-      conectarCierre: conectarRol("zx_fichaje_cierre_prueba"), conectarPausas};
+      conectarCierre: conectarRol("zx_fichaje_cierre_transaccional_prueba"), conectarPausas};
     const indexado = new IDBFactory();
     let siguienteId = 100;
     const ahora = () => reloj;
@@ -357,6 +382,7 @@ test("conexión de seis movimientos, con cobertura firmada, historial bajo RLS y
     reloj = cierreReloj;
     assert.equal((await flujo.coordinador.sincronizar()).codigo, "ZX_CONFIRMACION_PENDIENTE");
     assert.equal(envios.pop().respuesta.body.codigo, "ZX_APERTURA_DESACTIVADA");
+    assert.equal((await flujo.transporte.cierre({token})).body.codigo, "ZX_CIERRE_DESACTIVADO");
     assert.equal(authLlamadas, 0);
 
     flujo = await crear(true);
@@ -476,7 +502,7 @@ test("conexión de seis movimientos, con cobertura firmada, historial bajo RLS y
       const {rows: [propia]} = await db.query("SELECT id FROM public.jornadas WHERE operacion_id = $1", [ultima.jornada_id]);
       await db.query(`CREATE POLICY fixture_jornadas_publica ON public.jornadas FOR ALL TO PUBLIC USING (true);
         CREATE POLICY fixture_fichajes_publica ON public.fichajes FOR ALL TO PUBLIC USING (true)`);
-      const cliente = await conectarRol("zx_fichaje_cierre_prueba")();
+      const cliente = await conectarRol("zx_fichaje_cierre_transaccional_prueba")();
       async function conSesion(claimsDb, run) {
         await cliente.query("BEGIN ISOLATION LEVEL SERIALIZABLE");
         try {
@@ -504,6 +530,8 @@ test("conexión de seis movimientos, con cobertura firmada, historial bajo RLS y
           "UPDATE public.jornadas SET usuario_id = 'otro'", "UPDATE public.jornadas SET km_salida = 1",
           "INSERT INTO public.jornadas DEFAULT VALUES", "DELETE FROM public.fichajes", "DELETE FROM public.horas_extra_pro",
           "UPDATE public.horas_extra_pro SET estado = 'pagada'", "UPDATE public.horas_extra_pro SET observacion = 'fixture'",
+          "SELECT id FROM public.usuarios", "SELECT origen FROM public.agenda_eventos",
+          "INSERT INTO public.agenda_eventos VALUES ('allcalor-pruebas', 'fichaje_extra')",
           "SELECT * FROM public.fichajes_id_seq", "SELECT zx_fichaje_apertura_privada.fuentes_laborales_completas()"]) {
           await denegar(consulta);
         }
@@ -518,16 +546,12 @@ test("conexión de seis movimientos, con cobertura firmada, historial bajo RLS y
 
         const colision = await flujo.transporte.cierre({token, body: {...peticionCierre, operacion_id: fixtureAjeno}});
         assert.equal(colision.body.codigo, "ZX_CIERRE_REQUIERE_COTEJO");
-        await db.query("ALTER POLICY zx_fichajes_ambito_pruebas_v1001 ON public.fichajes USING (false)");
-        try {
-          const alterada = await flujo.transporte.cierre({token, body: peticionCierre});
-          assert.equal(alterada.body.codigo, "ZX_HISTORIAL_INVALIDO");
-        } finally {
-          await db.query(`ALTER POLICY zx_fichajes_ambito_pruebas_v1001 ON public.fichajes
-            USING (empresa_id = 'allcalor-pruebas')`);
-        }
+        const cierreHistorico = crearConexionMovimientosPruebas({...opciones, habilitar: true,
+          conectarCierre: conectarRol("zx_fichaje_cierre_prueba"), acreditarAusencias: async () => null});
+        const ajeno = await cierreHistorico.cierre({token, body: peticionCierre});
+        assert.equal(ajeno.body.codigo, "ZX_SERVIDOR_NO_VALIDO");
         await db.query(`CREATE POLICY cierre_fixture_oculto ON public.fichajes AS RESTRICTIVE
-          FOR SELECT TO zx_fichaje_cierre_prueba USING (false)`);
+          FOR SELECT TO zx_fichaje_cierre_transaccional_prueba USING (false)`);
         try {
           const parcial = await flujo.transporte.cierre({token, body: peticionCierre});
           assert.equal(parcial.body.codigo, "ZX_HISTORIAL_INVALIDO");
