@@ -34,7 +34,15 @@ async function conectar(urlConexion = url) {
   return cliente;
 }
 
-async function prepararBase(db) {
+const estadoCobertura = async db => (await db.query(`SELECT p.proowner::regrole::text AS propietario,
+  pg_get_functiondef(p.oid) AS definicion,
+  ARRAY(SELECT to_jsonb(m) FROM pg_auth_members m WHERE m.roleid = p.proowner ORDER BY m.oid) AS membresias,
+  ARRAY(SELECT jsonb_build_object('otorgante', a.grantor::regrole::text, 'rol', a.grantee::regrole::text,
+    'permiso', a.privilege_type, 'delegable', a.is_grantable)
+    FROM aclexplode(p.proacl) a ORDER BY a.grantee, a.grantor, a.privilege_type, a.is_grantable) AS permisos
+  FROM pg_proc p WHERE p.oid = 'zx_fichaje_cobertura_pruebas.cobertura_apertura_pruebas_v1(date)'::regprocedure`)).rows[0];
+
+async function prepararBase(db, t) {
   await db.query(await sql("./fixture_cobertura_apertura_v1.sql"));
   const laboral = {anio: 2026, lunes: 480, martes: 480, miercoles: 480, jueves: 480, viernes: 480,
     sabado: 0, domingo: 0, convenios: [], convenio_verificado: true, fuente_festivos: "oficial_verificada",
@@ -85,33 +93,73 @@ async function prepararBase(db) {
     ALTER TABLE public.fichajes OWNER TO zx_fixture_instalador;
     GRANT USAGE ON SCHEMA zx_fichaje_retos_prueba TO zx_fixture_instalador;
     GRANT USAGE ON SCHEMA zx_fichaje_cobertura_pruebas TO zx_fixture_instalador WITH GRANT OPTION;
-    GRANT EXECUTE ON FUNCTION public.zx_historial_movimientos_pruebas_v1(), zx_rls_privado.historial_movimientos_pruebas_v1(),
-      zx_fichaje_cobertura_pruebas.cobertura_apertura_pruebas_v1(date) TO zx_fixture_instalador WITH GRANT OPTION
+    GRANT EXECUTE ON FUNCTION public.zx_historial_movimientos_pruebas_v1(), zx_rls_privado.historial_movimientos_pruebas_v1()
+      TO zx_fixture_instalador WITH GRANT OPTION;
+    ALTER ROLE zx_fixture_instalador LOGIN PASSWORD 'local_fixture_only';
+    CREATE ROLE supabase_admin NOLOGIN CREATEROLE NOSUPERUSER NOINHERIT;
+    GRANT zx_fichaje_cobertura_propietario TO supabase_admin WITH ADMIN TRUE, SET FALSE, INHERIT FALSE
   `);
   const instalacion = await sql("../../sql/pendientes/SQL_AUTORIZACION_APERTURA_INACTIVA_V1.sql");
   const guardia = "BEGIN; SET LOCAL zx_fichaje.proyecto_pruebas = 'vgjojudvojnhmnmmlhnz';";
   const preflight = await sql("../../sql/pendientes/SQL_PREFLIGHT_AUTORIZACION_APERTURA_PRUEBAS_V1.sql");
-  await db.query("SET ROLE zx_fixture_instalador");
-  const antes = await db.query(preflight);
-  assert.equal(antes[2].rows[0].empresa_pruebas, true);
-  assert.equal(antes[2].rows[0].esquema_apertura, false);
-  await assert.rejects(db.query(instalacion), {message: "ZX destino exclusivo de Pruebas no acreditado"});
-  await db.query("ROLLBACK");
-  await db.query(instalacion.replace("BEGIN;", guardia).replace("COMMIT;", "ROLLBACK;"));
-  assert.equal((await db.query("SELECT to_regrole('zx_fichaje_apertura_prueba') AS rol")).rows[0].rol, null);
-  await db.query(instalacion.replace("BEGIN;", guardia));
-  const despues = await db.query(preflight);
-  assert.equal(despues[2].rows[0].esquema_apertura, true);
-  assert.deepEqual(despues[5].rows.filter(r => !r.rolname.includes("apertura")), antes[5].rows);
-  assert.deepEqual(despues[6].rows.filter(r => !r.rolname.includes("apertura") && !r.firma.includes("uuids_libres")), antes[6].rows);
-  await db.query("RESET ROLE");
+  await t.test("delegación de cobertura desde ADMIN sin SET, con COMMIT y ROLLBACK", async () => {
+    const urlOperador = new URL(url);
+    urlOperador.username = "zx_fixture_instalador";
+    const operador = await conectar(urlOperador);
+    const ensayo = instalacion.replace("BEGIN;", guardia).replace("COMMIT;", "ROLLBACK;");
+    try {
+      const datosCobertura = resultado => resultado[4].rows.find(r => r.firma.includes("cobertura_apertura_pruebas"));
+      const sinAdmin = await estadoCobertura(operador);
+      assert.equal(datosCobertura(await operador.query(preflight)).puede_delegar_como_propietario, false);
+      await assert.rejects(operador.query(ensayo), {message: "ZX delegación administrativa de cobertura no acreditada"});
+      await operador.query("ROLLBACK");
+      assert.deepEqual(await estadoCobertura(operador), sinAdmin);
+
+      // Igual que en Pruebas: un tercero otorga ADMIN al instalador, sin SET ni INHERIT.
+      await db.query(`SET ROLE supabase_admin;
+        GRANT zx_fichaje_cobertura_propietario TO zx_fixture_instalador
+          WITH ADMIN TRUE, SET FALSE, INHERIT FALSE GRANTED BY supabase_admin;
+        RESET ROLE`);
+      const original = await estadoCobertura(operador);
+      assert.equal(original.propietario, "zx_fichaje_cobertura_propietario");
+      const antes = await operador.query(preflight);
+      assert.equal(antes[2].rows[0].empresa_pruebas, true);
+      assert.equal(antes[2].rows[0].esquema_apertura, false);
+      const delegacion = datosCobertura(antes);
+      assert.equal(delegacion.puede_conceder_exec, false);
+      assert.equal(delegacion.puede_delegar_como_propietario, true);
+      assert.deepEqual(delegacion.membresias_operador, ["supabase_admin: ADMIN=t SET=f INHERIT=f"]);
+
+      await assert.rejects(operador.query(instalacion), {message: "ZX destino exclusivo de Pruebas no acreditado"});
+      await operador.query("ROLLBACK");
+      await operador.query(ensayo);
+      const {rows: [objetos]} = await operador.query(`SELECT to_regrole('zx_fichaje_apertura_prueba') AS apertura,
+        to_regrole('zx_fichaje_cotejo_apertura_prueba') AS cotejo, to_regnamespace('zx_fichaje_apertura_privada') AS esquema`);
+      assert.deepEqual(objetos, {apertura: null, cotejo: null, esquema: null});
+      assert.deepEqual(await estadoCobertura(operador), original);
+
+      await operador.query(instalacion.replace("BEGIN;", guardia));
+      const instalado = await estadoCobertura(operador);
+      const apertura = instalado.permisos.filter(permiso => permiso.rol === "zx_fichaje_apertura_prueba");
+      assert.deepEqual(apertura, [{otorgante: original.propietario, rol: "zx_fichaje_apertura_prueba",
+        permiso: "EXECUTE", delegable: false}]);
+      assert.deepEqual({...instalado, permisos: instalado.permisos.filter(permiso => permiso.rol !== apertura[0].rol)}, original);
+      const despues = await operador.query(preflight);
+      assert.equal(despues[2].rows[0].esquema_apertura, true);
+      assert.deepEqual(datosCobertura(despues), delegacion);
+      assert.deepEqual(despues[5].rows.filter(r => !r.rolname.includes("apertura")), antes[5].rows);
+      assert.deepEqual(despues[6].rows.filter(r => !r.rolname.includes("apertura") && !r.firma.includes("uuids_libres")), antes[6].rows);
+    } finally {
+      await operador.end();
+    }
+  });
 }
 
 test("conexión de seis movimientos, con cobertura firmada, historial bajo RLS y registro local vinculado", async t => {
   const db = await conectar();
   const directorio = await mkdtemp(join(tmpdir(), "zx-piloto-movimientos-"));
   try {
-    await prepararBase(db);
+    await prepararBase(db, t);
     let reloj = cierreReloj, online = true, generacion = "1", perderPausa = false, perderCierre = false, perderLectura = false;
     let authLlamadas = 0;
     const envios = [];

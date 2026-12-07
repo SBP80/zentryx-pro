@@ -62,8 +62,51 @@ GRANT USAGE ON SCHEMA zx_rls_privado, zx_fichaje_cobertura_pruebas TO zx_fichaje
 GRANT EXECUTE ON FUNCTION zx_identidad_privada.contexto_empresa(uuid)
   TO zx_fichaje_apertura_prueba, zx_fichaje_cotejo_apertura_prueba;
 GRANT EXECUTE ON FUNCTION public.zx_historial_movimientos_pruebas_v1(),
-  zx_rls_privado.historial_movimientos_pruebas_v1(),
-  zx_fichaje_cobertura_pruebas.cobertura_apertura_pruebas_v1(date) TO zx_fichaje_apertura_prueba;
+  zx_rls_privado.historial_movimientos_pruebas_v1() TO zx_fichaje_apertura_prueba;
+
+-- El ADMIN original permite crear una segunda membresía, identificada por su otorgante.
+DO $delegar_cobertura$
+DECLARE
+  operador regrole := current_user::regrole;
+  propietario oid := 'zx_fichaje_cobertura_propietario'::regrole;
+  funcion regprocedure := 'zx_fichaje_cobertura_pruebas.cobertura_apertura_pruebas_v1(date)'::regprocedure;
+  membresias pg_auth_members[];
+  acl_original aclitem[];
+  acl_esperada aclitem[];
+BEGIN
+  IF NOT pg_has_role(session_user, operador, 'SET') OR pg_has_role(propietario, 'SET,USAGE')
+     OR NOT EXISTS (SELECT FROM pg_auth_members
+       WHERE roleid = propietario AND member = operador AND grantor <> operador
+         AND admin_option AND NOT set_option AND NOT inherit_option)
+     OR EXISTS (SELECT FROM pg_auth_members WHERE roleid = propietario AND member = operador AND grantor = operador)
+     OR NOT EXISTS (SELECT FROM pg_roles WHERE oid = propietario AND NOT
+       (rolcanlogin OR rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication)) THEN
+    RAISE EXCEPTION 'ZX delegación administrativa de cobertura no acreditada';
+  END IF;
+
+  membresias := ARRAY(SELECT m FROM pg_auth_members m WHERE m.roleid = propietario ORDER BY m.oid);
+  SELECT p.proacl INTO acl_original FROM pg_proc p WHERE p.oid = funcion AND p.proowner = propietario;
+  IF acl_original IS NULL OR EXISTS (SELECT FROM aclexplode(acl_original) WHERE grantee = 0) THEN
+    RAISE EXCEPTION 'ZX propietario o permisos de cobertura incompatibles';
+  END IF;
+  acl_esperada := acl_original || makeaclitem('zx_fichaje_apertura_prueba'::regrole, propietario, 'EXECUTE', false);
+
+  GRANT zx_fichaje_cobertura_propietario TO CURRENT_USER
+    WITH ADMIN FALSE, INHERIT FALSE, SET TRUE GRANTED BY CURRENT_USER;
+  SET LOCAL ROLE zx_fichaje_cobertura_propietario;
+  GRANT EXECUTE ON FUNCTION zx_fichaje_cobertura_pruebas.cobertura_apertura_pruebas_v1(date)
+    TO zx_fichaje_apertura_prueba;
+  EXECUTE format('SET LOCAL ROLE %s', operador);
+  REVOKE zx_fichaje_cobertura_propietario FROM CURRENT_USER GRANTED BY CURRENT_USER;
+
+  IF membresias IS DISTINCT FROM ARRAY(SELECT m FROM pg_auth_members m WHERE m.roleid = propietario ORDER BY m.oid)
+     OR pg_has_role(propietario, 'SET,USAGE')
+     OR NOT EXISTS (SELECT FROM pg_proc p WHERE p.oid = funcion AND p.proowner = propietario
+       AND p.proacl @> acl_esperada AND p.proacl <@ acl_esperada
+       AND cardinality(p.proacl) = cardinality(acl_esperada)) THEN
+    RAISE EXCEPTION 'ZX restauración de membresías o permisos de cobertura no acreditada';
+  END IF;
+END $delegar_cobertura$;
 
 -- Revalida el JWT y la sesión dentro de las políticas usando el autorizador instalado.
 CREATE FUNCTION zx_fichaje_apertura_privada.cuenta() RETURNS uuid

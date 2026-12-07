@@ -2,7 +2,7 @@
 BEGIN READ ONLY;
 SET LOCAL search_path = pg_catalog;
 
-SELECT current_user AS operador, current_setting('server_version_num') AS version,
+SELECT current_user AS operador, session_user AS operador_sesion, current_setting('server_version_num') AS version,
   to_regclass('zx_fichaje_retos_prueba.retos') IS NOT NULL AS marcador_pruebas,
   NOT row_security_active('public.config_empresa') AND count(*) = 1
     AND bool_and(empresa_id = 'allcalor-pruebas') IS TRUE AS empresa_pruebas,
@@ -31,8 +31,24 @@ WITH firmas(firma, definer_esperado) AS (VALUES ('zx_identidad_privada.contexto_
   ('zx_fichaje_cobertura_pruebas.cobertura_apertura_pruebas_v1(date)', true))
 SELECT f.*, p.proowner::regrole AS propietario, p.prosecdef AS definer,
   has_schema_privilege(p.pronamespace, 'USAGE WITH GRANT OPTION') AS puede_conceder_uso,
-  has_function_privilege(p.oid, 'EXECUTE WITH GRANT OPTION') AS puede_conceder_exec
-FROM firmas f LEFT JOIN pg_proc p ON p.oid = to_regprocedure(f.firma) ORDER BY f.firma;
+  has_function_privilege(p.oid, 'EXECUTE WITH GRANT OPTION') AS puede_conceder_exec,
+  CASE WHEN f.firma = 'zx_fichaje_cobertura_pruebas.cobertura_apertura_pruebas_v1(date)' THEN
+    pg_has_role(session_user, current_user::regrole, 'SET') AND prop.rolname = 'zx_fichaje_cobertura_propietario'
+    AND p.proacl IS NOT NULL AND NOT EXISTS (SELECT FROM aclexplode(p.proacl) WHERE grantee = 0)
+    AND NOT (prop.rolcanlogin OR prop.rolsuper OR prop.rolbypassrls OR prop.rolcreaterole OR prop.rolcreatedb OR prop.rolreplication)
+    AND NOT pg_has_role(p.proowner, 'SET,USAGE')
+    AND EXISTS (SELECT FROM pg_auth_members m WHERE m.roleid = p.proowner AND m.member = current_user::regrole
+      AND m.grantor <> m.member AND m.admin_option AND NOT m.set_option AND NOT m.inherit_option)
+    AND NOT EXISTS (SELECT FROM pg_auth_members m WHERE m.roleid = p.proowner AND m.member = current_user::regrole
+      AND m.grantor = m.member)
+  END AS puede_delegar_como_propietario,
+  CASE WHEN f.firma = 'zx_fichaje_cobertura_pruebas.cobertura_apertura_pruebas_v1(date)' THEN
+    ARRAY(SELECT format('%I: ADMIN=%s SET=%s INHERIT=%s', m.grantor::regrole::text, m.admin_option,
+      m.set_option, m.inherit_option) FROM pg_auth_members m WHERE m.roleid = p.proowner AND m.member = current_user::regrole
+      ORDER BY m.oid)
+  END AS membresias_operador
+FROM firmas f LEFT JOIN pg_proc p ON p.oid = to_regprocedure(f.firma)
+LEFT JOIN pg_roles prop ON prop.oid = p.proowner ORDER BY f.firma;
 
 SELECT rolname, rolcanlogin, rolsuper, rolbypassrls, rolinherit, rolcreaterole, rolcreatedb, rolreplication,
   ARRAY(SELECT m.roleid::regrole::text FROM pg_auth_members m WHERE m.member = r.oid) AS roles_adquiridos,

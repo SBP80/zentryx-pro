@@ -9,6 +9,12 @@ Propuesta para [la instrucción de dirección técnica de la PR #6](https://gith
 3. Tras aprobar el ensayo, usar el mismo script en una sola llamada con el `COMMIT;` original. Repetir el preflight. Ambos roles deben aparecer con los indicadores de atributos privilegiados desactivados y las listas de acceso efectivo vacías. La pasarela de UUID debe aparecer como `SECURITY DEFINER`, propiedad del rol de cotejo, con acceso efectivo para apertura. Confirmar que el RPC público de historial sigue como `SECURITY INVOKER` y la función interna como `SECURITY DEFINER`. Comparar las filas de permisos de pausa, cierre, lector de cobertura y roles web con el preflight previo.
 4. Registrar la revisión de catálogo y los resultados en el registro maestro. Mantener `habilitar` en su valor por defecto `false`. El procedimiento se limita a autorizar apertura. Las credenciales y la pertenencia de un rol de servidor quedan fuera de esta instalación.
 
+### Delegación del permiso de cobertura
+
+El [preflight revisado por dirección técnica](https://github.com/SBP80/zentryx-pro/pull/6#issuecomment-7469293932) confirmó que la función pertenece a `zx_fichaje_cobertura_propietario`. En la fila de esa función se espera `puede_conceder_exec = false` y `puede_delegar_como_propietario = true`. La membresía del operador otorgada por `supabase_admin` debe mostrar `ADMIN=t SET=f INHERIT=f`. Usar la sesión del operador indicada en el preflight.
+
+La instalación crea una membresía temporal `SET` con el operador como otorgante, concede `EXECUTE` desde el propietario de cobertura y revoca únicamente esa membresía. En el ensayo y en la instalación, el SQL aborta si difiere una membresía original o si cambia el propietario o un permiso original. La única entrada nueva de la función en la instalación es `EXECUTE` para apertura, sin opción de concesión. Tras el ensayo con `ROLLBACK`, verificar que el preflight vuelve a ofrecer la misma capacidad de delegación y la misma membresía.
+
 ## Alcance de las políticas
 
 - Apertura lee las columnas necesarias de configuración, horario, calendario, usuario e historial. Los horarios y movimientos se limitan a la cuenta resuelta por el autorizador instalado para la sesión vigente. El calendario admite los festivos comunes usados por el lector existente. El rol puede insertar una jornada abierta y una marca de entrada vinculada a su propia jornada, con uso de las dos secuencias de identidad.
