@@ -136,3 +136,60 @@ export function crearRegistroAcreditacionesAusencias(directorio) {
 
   return Object.freeze({leerVigente, publicar, revocar});
 }
+
+// Lector para un bucket privado de Pruebas. El servidor obtiene la sesión del lector restringido.
+const BASE_AUTH = "https://vgjojudvojnhmnmmlhnz.supabase.co/auth/v1";
+const BASE_STORAGE = "https://vgjojudvojnhmnmmlhnz.supabase.co/storage/v1/object/authenticated/zx-fichaje-acreditaciones-pruebas";
+const MAX_REVOCACIONES_BYTES = 16_384;
+
+async function descargarJson(fetcher, ruta, headers, maxBytes) {
+  const respuesta = await fetcher(`${BASE_STORAGE}/${ruta}`, {
+    method: "GET", headers, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(3000)
+  });
+  const cuerpo = respuesta.body?.getReader();
+  if (!cuerpo) return null;
+  try {
+    if (!respuesta.ok || Number(respuesta.headers.get("content-length")) > maxBytes) return null;
+    const partes = [];
+    let total = 0;
+    for (;;) {
+      const {done, value} = await cuerpo.read();
+      if (done) return JSON.parse(Buffer.concat(partes, total).toString("utf8"));
+      total += value.byteLength;
+      if (total > maxBytes) return null;
+      partes.push(value);
+    }
+  } finally {
+    await cuerpo.cancel();
+  }
+}
+
+export function crearLectorAcreditacionesStorage({lectorId, clavePublica, obtenerToken, fetcher = globalThis.fetch} = {}) {
+  if (!coincide(lectorId, UUID) || !coincide(clavePublica, /^sb_publishable_[A-Za-z0-9_-]+$/) ||
+      typeof obtenerToken !== "function" || typeof fetcher !== "function") {
+    throw new TypeError("El lector privado de acreditaciones de Pruebas requiere una identidad de servidor");
+  }
+
+  return async function leerVigente(_, alcance) {
+    if (!alcanceValido(alcance)) return null;
+    try {
+      const token = await obtenerToken();
+      if (!coincide(token, /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/)) return null;
+      // Supabase verifica la firma del JWT. Aquí se delimita qué credencial puede enviar el lector.
+      const claims = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8"));
+      if (claims.iss !== BASE_AUTH || claims.sub !== lectorId ||
+          claims.role !== "authenticated" || claims.is_anonymous !== false) return null;
+      const headers = {apikey: clavePublica, Authorization: `Bearer ${token}`, "Cache-Control": "no-cache"};
+      const ruta = `${alcance.usuario_id}/${alcance.fecha}.json`;
+      const documento = await descargarJson(fetcher, `acreditaciones/${ruta}`, headers, MAX_BYTES);
+      if (!coincide(documento?.datos?.id, UUID)) return null;
+      // Ausencia e inaccesibilidad del índice de revocaciones bloquean la acreditación.
+      const indice = await descargarJson(fetcher, `revocaciones/${ruta}`, headers, MAX_REVOCACIONES_BYTES);
+      if (!clavesExactas(indice, ["version", "revocadas"]) || indice.version !== 1 ||
+          !Array.isArray(indice.revocadas) || !indice.revocadas.every(id => coincide(id, UUID))) return null;
+      return indice.revocadas.some(id => id.toLowerCase() === documento.datos.id.toLowerCase()) ? null : documento;
+    } catch {
+      return null;
+    }
+  };
+}

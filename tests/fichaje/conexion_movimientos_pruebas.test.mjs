@@ -1,16 +1,14 @@
 // PostgreSQL desechable y sesión ficticia. Ningún destino real de red participa en el ciclo.
 import assert from "node:assert/strict";
 import {generateKeyPairSync} from "node:crypto";
-import {mkdtemp, readFile, rm} from "node:fs/promises";
-import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {readFile} from "node:fs/promises";
 import {test} from "node:test";
 import {IDBFactory} from "fake-indexeddb";
 import pg from "pg";
 import {crearAdaptadorHistorial} from "../../pruebas/fichaje-local/src/core/adaptador_historial_pruebas_v1001.mjs";
 import {crearCoordinador} from "../../pruebas/fichaje-local/src/core/coordinador_movimientos_v1001.mjs";
 import {crearRegistroVinculado} from "../../pruebas/fichaje-local/src/core/registro_vinculado_v1001.mjs";
-import {crearAcreditadorAusencias, crearRegistroAcreditacionesAusencias, firmarAcreditacionAusencias}
+import {crearAcreditadorAusencias, crearLectorAcreditacionesStorage, firmarAcreditacionAusencias}
   from "../../server/fichaje/acreditacion_ausencias_pruebas_v1001.mjs";
 import {crearConexionMovimientosPruebas} from "../../server/fichaje/conexion_movimientos_pruebas_v1001.mjs";
 
@@ -273,7 +271,6 @@ async function autorizarCierre(db) {
 
 test("conexión de seis movimientos, con cobertura firmada, historial bajo RLS y registro local vinculado", async t => {
   const db = await conectar();
-  const directorio = await mkdtemp(join(tmpdir(), "zx-piloto-movimientos-"));
   try {
     await prepararBase(db, t);
     await t.test("autorización aislada de cierre, COMMIT, ROLLBACK y acceso histórico", () => autorizarCierre(db));
@@ -324,15 +321,39 @@ test("conexión de seis movimientos, con cobertura firmada, historial bajo RLS y
       }};
     }
     const firma = generateKeyPairSync("ed25519");
+    const lectorId = id(75);
+    const tokenLector = `fixture.${Buffer.from(JSON.stringify({...claims, sub: lectorId})).toString("base64url")}.fixture`;
+    const storage = "https://vgjojudvojnhmnmmlhnz.supabase.co/storage/v1/object/authenticated/zx-fichaje-acreditaciones-pruebas";
+    const rutaDia = `${uid}/${fecha}.json`;
+    const objetos = new Map();
+    const revocadas = new Set();
+    const registrarRevocaciones = () => objetos.set(`${storage}/revocaciones/${rutaDia}`,
+      JSON.stringify({version: 1, revocadas: [...revocadas]}));
+    const registroAusencias = {
+      publicar(documento) {
+        objetos.set(`${storage}/acreditaciones/${rutaDia}`, JSON.stringify(documento));
+        registrarRevocaciones();
+      },
+      revocar(idDocumento) {
+        revocadas.add(idDocumento);
+        registrarRevocaciones();
+      }
+    };
     const opciones = {auth, conectarApertura: conectarRol("zx_fichaje_apertura_prueba"),
       conectarCierre: conectarRol("zx_fichaje_cierre_transaccional_prueba"), conectarPausas};
     const indexado = new IDBFactory();
     let siguienteId = 100;
     const ahora = () => reloj;
     const crear = async (habilitar = false) => {
-      const registroAusencias = crearRegistroAcreditacionesAusencias(directorio);
+      const leerVigente = crearLectorAcreditacionesStorage({lectorId, clavePublica: "sb_publishable_ficticia",
+        obtenerToken: async () => tokenLector,
+        async fetcher(ruta, opciones) {
+          assert.equal(opciones.headers.Authorization, `Bearer ${tokenLector}`);
+          assert.equal(opciones.cache, "no-store");
+          return objetos.has(ruta) ? new Response(objetos.get(ruta)) : new Response("", {status: 404});
+        }});
       const acreditarAusencias = crearAcreditadorAusencias({emisores: {fixture: firma.publicKey}, usuariosPiloto: [uid],
-        leerVigente: registroAusencias.leerVigente, reloj: () => Date.parse(reloj)});
+        leerVigente, reloj: () => Date.parse(reloj)});
       const transporte = crearConexionMovimientosPruebas({...opciones, acreditarAusencias, habilitar});
       const historial = crearAdaptadorHistorial({sesion: () => ({entorno: "pruebas", propietario: claims.sub, vigente: true, generacion}), ahora,
         async rpc(nombre, cuerpo, sesion) {
@@ -637,7 +658,6 @@ test("conexión de seis movimientos, con cobertura firmada, historial bajo RLS y
     assert.equal(incompleta.body.codigo, "ZX_HISTORIAL_NO_VERIFICADO");
     assert.deepEqual(await total(), {jornadas: 1, fichajes: 6, extras: 1});
   } finally {
-    await rm(directorio, {recursive: true, force: true});
     await db.end();
   }
 });

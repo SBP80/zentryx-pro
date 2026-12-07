@@ -4,7 +4,7 @@ import {mkdtemp, rm, symlink, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import test from "node:test";
-import {crearAcreditadorAusencias, crearRegistroAcreditacionesAusencias, firmarAcreditacionAusencias}
+import {crearAcreditadorAusencias, crearLectorAcreditacionesStorage, crearRegistroAcreditacionesAusencias, firmarAcreditacionAusencias}
   from "../../server/fichaje/acreditacion_ausencias_pruebas_v1001.mjs";
 
 const usuario_id = "10000000-0000-4000-8000-000000000081";
@@ -85,4 +85,62 @@ test("un archivo malformado, sobredimensionado o enlazado bloquea el intento", a
   await writeFile(fuente, JSON.stringify(firmado));
   await symlink(fuente, ruta);
   assert.equal(await consultar(null, alcance), null);
+});
+
+const lectorId = "10000000-0000-4000-8000-000000000057";
+const baseStorage = "https://vgjojudvojnhmnmmlhnz.supabase.co/storage/v1/object/authenticated/zx-fichaje-acreditaciones-pruebas";
+const rutaStorage = `${usuario_id}/${datos.fecha}.json`;
+const claimsLector = {iss: "https://vgjojudvojnhmnmmlhnz.supabase.co/auth/v1",
+  sub: lectorId, role: "authenticated", is_anonymous: false};
+const tokenFixture = claims => `ejemplo.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.firma`;
+
+function lectorFixture({objetos, token = tokenFixture(claimsLector)} = {}) {
+  const llamadas = [];
+  const leerVigente = crearLectorAcreditacionesStorage({lectorId, clavePublica: "sb_publishable_fixture",
+    obtenerToken: async () => token,
+    async fetcher(ruta, opciones) {
+      llamadas.push({ruta, opciones});
+      const objeto = objetos.get(ruta);
+      return objeto === undefined ? new Response("", {status: 404}) : new Response(objeto);
+    }});
+  return {llamadas, comprobar: crearAcreditadorAusencias({...configuracion, leerVigente})};
+}
+
+test("el registro persistente se relee entre instancias y la revocación impide restaurar una firma anterior", async () => {
+  const acreditacion = `${baseStorage}/acreditaciones/${rutaStorage}`;
+  const revocaciones = `${baseStorage}/revocaciones/${rutaStorage}`;
+  const objetos = new Map([[acreditacion, JSON.stringify(firmado)]]);
+  const primero = lectorFixture({objetos});
+  assert.equal(await primero.comprobar(null, alcance), null);
+  objetos.set(revocaciones, JSON.stringify({version: 1, revocadas: []}));
+  assert.deepEqual(await primero.comprobar(null, alcance), verificada);
+  objetos.set(revocaciones, JSON.stringify({version: 1, revocadas: [datos.id.toUpperCase()]}));
+  objetos.set(acreditacion, JSON.stringify(firmado));
+  const segundo = lectorFixture({objetos});
+  assert.equal(await segundo.comprobar(null, alcance), null);
+  for (const {opciones} of [...primero.llamadas, ...segundo.llamadas]) {
+    assert.equal(opciones.method, "GET");
+    assert.equal(opciones.cache, "no-store");
+    assert.equal(opciones.redirect, "error");
+    assert.equal(opciones.headers.Authorization, `Bearer ${tokenFixture(claimsLector)}`);
+  }
+});
+
+test("el lector privado rechaza el índice incompleto, objetos demasiado grandes y credenciales ajenas", async () => {
+  const acreditacion = `${baseStorage}/acreditaciones/${rutaStorage}`;
+  const revocaciones = `${baseStorage}/revocaciones/${rutaStorage}`;
+  const objetos = new Map([[acreditacion, JSON.stringify(firmado)]]);
+  const lector = lectorFixture({objetos});
+  for (const indice of ["[", "{}", " ".repeat(16385), JSON.stringify({version: 1, revocadas: [null]})]) {
+    objetos.set(revocaciones, indice);
+    assert.equal(await lector.comprobar(null, alcance), null);
+  }
+  objetos.set(revocaciones, JSON.stringify({version: 1, revocadas: []}));
+  objetos.set(acreditacion, " ".repeat(4097));
+  assert.equal(await lector.comprobar(null, alcance), null);
+  for (const cambios of [{role: "service_role"}, {iss: "https://fixture.invalid/auth/v1"}, {sub: otraCuenta}, {is_anonymous: true}]) {
+    const ajeno = lectorFixture({objetos, token: tokenFixture({...claimsLector, ...cambios})});
+    assert.equal(await ajeno.comprobar(null, alcance), null);
+    assert.deepEqual(ajeno.llamadas, []);
+  }
 });
