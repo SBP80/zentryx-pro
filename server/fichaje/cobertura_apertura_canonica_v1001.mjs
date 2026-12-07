@@ -22,7 +22,7 @@ export function crearLectorCoberturaCanonica({acreditarAusencias} = {}) {
 
     let lectura;
     try {
-      const {rows} = await db.query("SELECT zx_fichaje_privado.cobertura_apertura_pruebas_v1($1::date) AS lectura",
+      const {rows} = await db.query("SELECT zx_fichaje_cobertura_pruebas.cobertura_apertura_pruebas_v1($1::date) AS lectura",
         [alcance.fecha]);
       lectura = rows[0]?.lectura;
     } catch (error) {

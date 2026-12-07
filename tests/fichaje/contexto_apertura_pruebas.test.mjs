@@ -70,13 +70,20 @@ before(async () => {
       hora_salida time, descanso_min int, precio_extra_nocturna numeric, precio_extra numeric, laboral_meta jsonb);
     CREATE TABLE public.festivos (empresa_id text, fecha date, pais text, comunidad text, provincia text,
       localidad text, ambito text, tipo text, origen text, computa_extra boolean);`);
-  await db.query("INSERT INTO public.config_empresa VALUES ($1, $2), ('otra-empresa', '{}')", [empresa, laboral]);
+  await db.query("INSERT INTO public.config_empresa VALUES ($1, $2)", [empresa, laboral]);
   await insertarHorario(uid);
   await insertarHorario(otraCuenta);
   await db.query("COMMIT");
   await db.query(await sql("./fixture_cobertura_apertura_v1.sql"));
   await instalarDiagnostico(fecha);
-  await db.query(await sql("../../sql/pendientes/SQL_COBERTURA_APERTURA_PRUEBAS_V1.sql"));
+  await db.query(`REVOKE ALL ON FUNCTION zx_rls_privado.estado_avisos_pruebas_v1() FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION zx_rls_privado.estado_avisos_pruebas_v1() TO zx_fixture_instalador WITH GRANT OPTION;
+    ALTER ROLE zx_fichaje_apertura_prueba RENAME TO zx_fixture_apertura_suspendida`);
+  try {
+    await prepararInstalacion();
+  } finally {
+    await db.query("ALTER ROLE zx_fixture_apertura_suspendida RENAME TO zx_fichaje_apertura_prueba");
+  }
 });
 after(async () => db.end());
 
@@ -100,6 +107,47 @@ async function instalarDiagnostico(dia) {
   await db.query(definicion.replaceAll("clock_timestamp()", `timestamptz '${dia}T11:01:00Z'`));
 }
 const calendarioInvalido = {codigo: "ZX_CALENDARIO_INVALIDO"};
+const propuesta = () => sql("../../sql/pendientes/SQL_COBERTURA_APERTURA_PRUEBAS_V1.sql");
+const preflight = () => sql("../../sql/pendientes/SQL_PREFLIGHT_COBERTURA_APERTURA_PRUEBAS_V1.sql");
+const rolLector = "zx_fichaje_cobertura_lector";
+const rolPropietario = "zx_fichaje_cobertura_propietario";
+const funcionCobertura = "zx_fichaje_cobertura_pruebas.cobertura_apertura_pruebas_v1(date)";
+
+async function verificarRolesAusentes() {
+  const {rows: [inicio]} = await db.query(`SELECT to_regrole('zx_fichaje_apertura_prueba') AS apertura,
+    to_regrole($1) AS lector, to_regrole($2) AS propietario`, [rolLector, rolPropietario]);
+  assert.deepEqual(inicio, {apertura: null, lector: null, propietario: null});
+}
+
+async function prepararInstalacion() {
+  const ddl = await propuesta();
+  await verificarRolesAusentes();
+  await db.query("SET zx_fichaje.proyecto_pruebas = 'vgjojudvojnhmnmmlhnz'");
+  try {
+    for (const [cambio, error] of [
+      ["ALTER TABLE public.solicitudes_laborales RENAME TO fixture_tabla_ausente", /faltan estructuras canónicas/],
+      ["ALTER TABLE public.solicitudes_laborales DROP CONSTRAINT solicitudes_laborales_pkey", /clave, RLS o política/],
+      ["GRANT SELECT ON public.usuarios TO PUBLIC", /acceso directo o privilegios generales/],
+      ["REVOKE GRANT OPTION FOR EXECUTE ON FUNCTION zx_rls_privado.estado_avisos_pruebas_v1() FROM zx_fixture_instalador",
+        /permisos de cobertura inesperados/]
+    ]) {
+      await db.query(`BEGIN; ${cambio}; SET LOCAL ROLE zx_fixture_instalador`);
+      try {
+        await assert.rejects(db.query(ddl), {message: error});
+      } finally {
+        await db.query("ROLLBACK");
+      }
+      await verificarRolesAusentes();
+    }
+    await db.query("SET ROLE zx_fixture_instalador");
+    await db.query(ddl);
+  } catch (error) {
+    await db.query("ROLLBACK");
+    throw error;
+  } finally {
+    await db.query("RESET ROLE; RESET zx_fichaje.proyecto_pruebas");
+  }
+}
 
 enTransaccion("alimentación del plan con horario y tarifas propios, sin escritura", async () => {
   const contexto = await leer();
@@ -243,15 +291,15 @@ test("la apertura existente revierte con la fuente real pendiente", async () => 
 
 const datosControl = [true, "07:15", "16:30", 0, 9, 18, 45, 11.5];
 const insertarControl = (usuario = uid, valores = datosControl) => db.query(
-  "INSERT INTO public.control_fichajes_config VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)", [usuario, ...valores]);
+  "INSERT INTO public.control_fichajes_config (usuario_id, activo, hora_entrada, hora_salida, margen_entrada_min, margen_salida_min, max_descanso_min, max_comida_min, max_jornada_horas) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)", [usuario, ...valores]);
 const solicitud = (estado, desde, hasta, inicio = null, fin = null, usuario = uid, tipo = "permiso_retribuido") => db.query(
-  "INSERT INTO public.solicitudes_laborales VALUES ($1,$2,$3,$4,$5,$6,$7)", [usuario, estado, tipo, desde, hasta, inicio, fin]);
+  "INSERT INTO public.solicitudes_laborales (usuario_id, estado, tipo, fecha_inicio, fecha_fin, hora_inicio, hora_fin) VALUES ($1,$2,$3,$4,$5,$6,$7)", [usuario, estado, tipo, desde, hasta, inicio, fin]);
 const acreditarDia = async (_, alcance) => ({...alcance, ausencias_completas: true});
 const leerCanonico = (solicitudApertura = peticion, acreditarAusencias = acreditarDia) => crearLectorContextoApertura({
   leerCoberturaLaboral: crearLectorCoberturaCanonica({acreditarAusencias})
 })(conexion, {identidad, peticion: solicitudApertura});
 const leerPrivado = async (dia = fecha) => (await db.query(
-  "SELECT zx_fichaje_privado.cobertura_apertura_pruebas_v1($1::date) AS lectura", [dia])).rows[0].lectura;
+  "SELECT zx_fichaje_cobertura_pruebas.cobertura_apertura_pruebas_v1($1::date) AS lectura", [dia])).rows[0].lectura;
 
 async function autenticar(cuenta = identidad) {
   await db.query(`SELECT set_config('zx_fixture.sesion', $1, true), set_config('request.jwt.claims', $2, true)`,
@@ -364,9 +412,9 @@ enTransaccion("calendario V3 real: día solicitado, localidad efectiva y 14 fech
   await assert.rejects(leerCanonico(), noVerificadas);
 });
 
-enTransaccion("la cobertura privada devuelve datos propios al rol candidato sin acceso directo", async () => {
+enTransaccion("el rol de lectura solo puede ejecutar la pasarela de la cuenta autorizada", async () => {
   await prepararCanonico();
-  await db.query("SET LOCAL ROLE zx_fichaje_apertura_prueba");
+  await db.query("SET LOCAL ROLE zx_fichaje_cobertura_lector");
   const lectura = await leerPrivado();
   assert.equal(lectura.usuario_id, uid);
   assert.equal(lectura.controles.length, 1);
@@ -395,7 +443,7 @@ enTransaccion("la cobertura pertenece a la sesión validada y exige los permisos
 
 enTransaccion("la falta de instalación canónica devuelve condiciones no verificadas", async () => {
   await prepararCanonico();
-  await db.query("DROP FUNCTION zx_fichaje_privado.cobertura_apertura_pruebas_v1(date)");
+  await db.query("DROP FUNCTION zx_fichaje_cobertura_pruebas.cobertura_apertura_pruebas_v1(date)");
   await assert.rejects(leerCanonico(), noVerificadas);
 });
 
@@ -407,23 +455,60 @@ enTransaccion("un festivo del lector que contradice al diagnóstico del día se 
   await assert.rejects(leerCanonico(), calendarioInvalido);
 });
 
-enTransaccion("si RLS oculta filas al lector privado, el fallo no acredita un registro vacío", async () => {
+enTransaccion("una política posterior capaz de ocultar filas impide la acreditación", async () => {
   await prepararCanonico();
-  await db.query(`GRANT SELECT ON public.control_fichajes_config TO zx_fichaje_apertura_prueba;
-    ALTER FUNCTION zx_fichaje_privado.cobertura_apertura_pruebas_v1(date) OWNER TO zx_fichaje_apertura_prueba;
-    SET LOCAL ROLE zx_fichaje_apertura_prueba`);
-  await assert.rejects(leerPrivado(), {code: "42501", message: /row-level security/});
+  await db.query(`CREATE POLICY fixture_oculta ON public.solicitudes_laborales
+    AS RESTRICTIVE FOR SELECT TO zx_fichaje_cobertura_propietario USING (false)`);
+  assert.equal(await leerPrivado(), null);
+  await assert.rejects(leerCanonico(), noVerificadas);
+  await db.query(`DROP POLICY fixture_oculta ON public.solicitudes_laborales;
+    ALTER POLICY zx_cobertura_cuenta_propia ON public.solicitudes_laborales USING (false)`);
+  assert.equal(await leerPrivado(), null);
 });
 
-test("la propuesta es atómica y no sustituye tablas canónicas ya instaladas", async () => {
+test("el preflight es de solo lectura y muestra propietarios, claves y acceso efectivo", async () => {
+  await db.query("SET zx_fichaje.proyecto_pruebas = 'vgjojudvojnhmnmmlhnz'");
+  try {
+    const resultados = (await db.query(await preflight())).flatMap(resultado => resultado.rows);
+    assert.equal(resultados.find(fila => fila.solo_lectura)?.solo_lectura, "on");
+    assert.equal(resultados.find(fila => fila.declaracion_pruebas)?.retos_pruebas, true);
+    assert.equal(resultados.find(fila => fila.firma === funcionCobertura)?.propietario, rolPropietario);
+    assert.equal(resultados.find(fila => fila.tabla === "public.solicitudes_laborales" && fila.conname)?.definicion, "PRIMARY KEY (id)");
+    assert.equal(resultados.find(fila => fila.rol === rolLector && fila.relacion === "public.solicitudes_laborales")?.alguna_columna_select, false);
+    assert.equal(resultados.find(fila => fila.rol === rolLector && fila.funcion === funcionCobertura)?.ejecutable, true);
+  } finally {
+    await db.query("RESET zx_fichaje.proyecto_pruebas");
+  }
+});
+
+test("la instalación preserva claves, índices, propietarios y políticas canónicas", async () => {
+  const {rows: [metadatos]} = await db.query(`SELECT
+    (SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'public.control_fichajes_config'::regclass AND contype = 'p') AS control_pk,
+    (SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'public.solicitudes_laborales'::regclass AND contype = 'p') AS solicitudes_pk,
+    (SELECT relowner::regrole::text FROM pg_class WHERE oid = 'public.solicitudes_laborales'::regclass) AS propietario,
+    to_regclass('public.fixture_control_usuario_idx') IS NOT NULL AS mantiene_indice,
+    EXISTS(SELECT FROM pg_policy WHERE polrelid = 'public.solicitudes_laborales'::regclass AND polname = 'fixture_solicitudes_existe') AS mantiene_politica,
+    has_column_privilege($1, 'public.solicitudes_laborales', 'nota_fixture', 'SELECT') AS dato_ajeno,
+    has_column_privilege($1, 'public.solicitudes_laborales', 'usuario_id', 'SELECT') AS dato_necesario,
+    has_schema_privilege($1, 'zx_fichaje_cobertura_pruebas', 'CREATE') AS puede_crear,
+    has_function_privilege('zx_fichaje_apertura_prueba', $2, 'EXECUTE') AS apertura_puede_ejecutar`, [rolPropietario, funcionCobertura]);
+  assert.deepEqual(metadatos, {control_pk: "PRIMARY KEY (id)", solicitudes_pk: "PRIMARY KEY (id)",
+    propietario: "zx_fixture_instalador", mantiene_indice: true, mantiene_politica: true, dato_ajeno: false,
+    dato_necesario: true, puede_crear: false, apertura_puede_ejecutar: false});
+});
+
+test("la propuesta rechaza otro destino, reaplicación y nombre legado", async () => {
   const instalacion = new pg.Client({connectionString: url.href});
   await instalacion.connect();
   try {
-    const propuesta = await sql("../../sql/pendientes/SQL_COBERTURA_APERTURA_PRUEBAS_V1.sql");
-    await assert.rejects(instalacion.query(propuesta), {code: "42P07"});
+    const ddl = await propuesta();
+    await assert.rejects(instalacion.query(ddl), {message: /entorno o dependencias/});
     await instalacion.query("ROLLBACK");
-    await instalacion.query("BEGIN; CREATE TABLE public.config_control_fichaje (usuario_id text)");
-    await assert.rejects(instalacion.query(propuesta), {message: /Revisar el objeto legado/});
+    await instalacion.query("SET zx_fichaje.proyecto_pruebas = 'vgjojudvojnhmnmmlhnz'");
+    await assert.rejects(instalacion.query(ddl), {message: /objeto legado o instalación previa/});
+    await instalacion.query("ROLLBACK");
+    await instalacion.query("BEGIN; ALTER TABLE public.control_fichajes_config RENAME TO config_control_fichaje");
+    await assert.rejects(instalacion.query(ddl), {message: /objeto legado o instalación previa/});
     await instalacion.query("ROLLBACK");
     const {rows: [objetos]} = await instalacion.query(`SELECT
       to_regclass('public.control_fichajes_config') IS NOT NULL AS control,
