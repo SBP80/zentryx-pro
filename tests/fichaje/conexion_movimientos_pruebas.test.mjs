@@ -156,17 +156,42 @@ async function prepararBase(db, t) {
 }
 
 async function autorizarCierre(db) {
-  // Retirar únicamente los grants simulados del fixture y conservar el mismo rol de cierre.
-  await db.query(`DROP OWNED BY zx_fichaje_cierre_prueba;
-    ALTER TABLE public.horas_extra_pro OWNER TO zx_fixture_instalador`);
+  await db.query(await sql("./fixture_catalogo_cierre_pruebas_v1.sql"));
   const instalacion = await sql("../../sql/pendientes/SQL_AUTORIZACION_CIERRE_INACTIVA_V1.sql");
   const preflight = await sql("../../sql/pendientes/SQL_PREFLIGHT_AUTORIZACION_CIERRE_PRUEBAS_V1.sql");
   const guardia = "BEGIN; SET LOCAL zx_fichaje.proyecto_pruebas = 'vgjojudvojnhmnmmlhnz';";
   const destino = new URL(url);
   destino.username = "zx_fixture_instalador";
   const operador = await conectar(destino);
+  const catalogo = async () => (await db.query(`WITH tablas(oid) AS (VALUES ('public.jornadas'::regclass),
+    ('public.fichajes'::regclass), ('public.horas_extra_pro'::regclass)),
+  permisos AS (
+    SELECT c.oid AS relacion, 0 AS columna, a.* FROM tablas t JOIN pg_class c USING (oid), aclexplode(c.relacl) a
+    UNION ALL SELECT c.attrelid, c.attnum, a.* FROM tablas t JOIN pg_attribute c ON c.attrelid = t.oid, aclexplode(c.attacl) a
+  )
+  SELECT ARRAY(SELECT to_jsonb(p) FROM permisos p ORDER BY relacion, columna, grantor, grantee, privilege_type) AS acl,
+    ARRAY(SELECT to_jsonb(p) FROM pg_policy p WHERE p.polrelid IN (SELECT oid FROM tablas) ORDER BY p.oid) AS politicas,
+    'zx_fichaje_cierre_prueba'::regrole::oid::text AS rol`)).rows[0];
+  async function lecturaExtraAnterior() {
+    await db.query("BEGIN");
+    try {
+      await db.query(`WITH j AS (INSERT INTO public.jornadas (usuario_id, empresa_id, estado)
+        VALUES ($1, 'allcalor-pruebas', 'cerrada'), ($1, 'otra-empresa', 'cerrada') RETURNING id, usuario_id, empresa_id)
+        INSERT INTO public.horas_extra_pro (usuario_id, empresa_id, jornada_id, estado)
+        SELECT usuario_id, empresa_id, id::text, empresa_id FROM j`, [uid]);
+      await db.query("SET LOCAL ROLE authenticated");
+      return (await db.query("SELECT estado FROM public.horas_extra_pro ORDER BY estado")).rows;
+    } finally {
+      await db.query("ROLLBACK");
+    }
+  }
   try {
     const antes = await operador.query(preflight);
+    const preexistente = await catalogo();
+    const lecturaAnterior = await lecturaExtraAnterior();
+    assert.deepEqual(lecturaAnterior, [{estado: "allcalor-pruebas"}]);
+    assert.ok(antes[6].rows.every(r => r.permiso_de_tabla === true));
+    assert.deepEqual(antes[6].rows.map(r => r.acl_columnas_directa.length), [0, 6, 18]);
     assert.equal(antes[2].rows[0].empresa_pruebas, true);
     assert.equal(antes[2].rows[0].esquema_cierre, false);
     const cotejo = datos => datos[5].rows.find(r => r.firma.includes("uuids_libres"));
@@ -174,10 +199,39 @@ async function autorizarCierre(db) {
     assert.equal(cotejo(antes).puede_delegar_como_propietario, true);
     await assert.rejects(operador.query(instalacion), {message: "ZX destino exclusivo de Pruebas no acreditado"});
     await operador.query("ROLLBACK");
+    // Una dependencia fuera del inventario y una política compartida modificada deben bloquear la transición.
+    await db.query("GRANT SELECT ON public.config_empresa TO zx_fichaje_cierre_prueba");
+    try {
+      await assert.rejects(operador.query(instalacion.replace("BEGIN;", guardia)),
+        {message: "ZX dependencia previa del rol de cierre fuera del catálogo acreditado"});
+      await operador.query("ROLLBACK");
+    } finally {
+      await db.query("REVOKE SELECT ON public.config_empresa FROM zx_fichaje_cierre_prueba");
+    }
+    await db.query("ALTER POLICY zx_extra_ambito_pruebas_v1001 ON public.horas_extra_pro USING (false)");
+    try {
+      await assert.rejects(operador.query(instalacion.replace("BEGIN;", guardia)),
+        {message: "ZX restricción compartida incompatible en public.horas_extra_pro: zx_extra_ambito_pruebas_v1001"});
+      await operador.query("ROLLBACK");
+    } finally {
+      await db.query(`ALTER POLICY zx_extra_ambito_pruebas_v1001 ON public.horas_extra_pro
+        USING (empresa_id = 'allcalor-pruebas')`);
+    }
+    assert.deepEqual(await catalogo(), preexistente);
     await operador.query(instalacion.replace("BEGIN;", guardia).replace("COMMIT;", "ROLLBACK;"));
     assert.deepEqual((await operador.query(preflight)).map(r => r.rows), antes.map(r => r.rows));
+    assert.deepEqual(await catalogo(), preexistente);
 
     await operador.query(instalacion.replace("BEGIN;", guardia));
+    const instalado = await catalogo();
+    const aclOtros = estado => estado.acl.filter(a => a.grantee !== estado.rol);
+    assert.deepEqual(aclOtros(instalado), aclOtros(preexistente));
+    assert.deepEqual(await lecturaExtraAnterior(), lecturaAnterior);
+    const politicasCompartidas = estado => estado.politicas.filter(p => p.polroles.some(r => r !== estado.rol));
+    assert.deepEqual(politicasCompartidas(instalado), politicasCompartidas(preexistente));
+    assert.equal(preexistente.politicas.filter(p => p.polroles.length === 1 && p.polroles[0] === preexistente.rol).length, 7);
+    assert.ok(preexistente.politicas.filter(p => p.polroles.length === 1 && p.polroles[0] === preexistente.rol)
+      .every(p => !instalado.politicas.some(nueva => p.oid === nueva.oid)));
     const despues = await operador.query(preflight);
     assert.equal(despues[2].rows[0].esquema_cierre, true);
     assert.deepEqual(despues[3].rows, antes[3].rows);
@@ -447,8 +501,9 @@ test("conexión de seis movimientos, con cobertura firmada, historial bajo RLS y
           assert.deepEqual((await cliente.query(ver)).rows, []);
         });
         for (const consulta of ["SELECT config_localidad FROM public.jornadas",
-          "UPDATE public.jornadas SET usuario_id = 'otro'", "INSERT INTO public.jornadas DEFAULT VALUES",
-          "DELETE FROM public.fichajes", "UPDATE public.horas_extra_pro SET estado = 'pagada'",
+          "UPDATE public.jornadas SET usuario_id = 'otro'", "UPDATE public.jornadas SET km_salida = 1",
+          "INSERT INTO public.jornadas DEFAULT VALUES", "DELETE FROM public.fichajes", "DELETE FROM public.horas_extra_pro",
+          "UPDATE public.horas_extra_pro SET estado = 'pagada'", "UPDATE public.horas_extra_pro SET observacion = 'fixture'",
           "SELECT * FROM public.fichajes_id_seq", "SELECT zx_fichaje_apertura_privada.fuentes_laborales_completas()"]) {
           await denegar(consulta);
         }
@@ -463,6 +518,14 @@ test("conexión de seis movimientos, con cobertura firmada, historial bajo RLS y
 
         const colision = await flujo.transporte.cierre({token, body: {...peticionCierre, operacion_id: fixtureAjeno}});
         assert.equal(colision.body.codigo, "ZX_CIERRE_REQUIERE_COTEJO");
+        await db.query("ALTER POLICY zx_fichajes_ambito_pruebas_v1001 ON public.fichajes USING (false)");
+        try {
+          const alterada = await flujo.transporte.cierre({token, body: peticionCierre});
+          assert.equal(alterada.body.codigo, "ZX_HISTORIAL_INVALIDO");
+        } finally {
+          await db.query(`ALTER POLICY zx_fichajes_ambito_pruebas_v1001 ON public.fichajes
+            USING (empresa_id = 'allcalor-pruebas')`);
+        }
         await db.query(`CREATE POLICY cierre_fixture_oculto ON public.fichajes AS RESTRICTIVE
           FOR SELECT TO zx_fichaje_cierre_prueba USING (false)`);
         try {

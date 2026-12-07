@@ -4,10 +4,21 @@ SET LOCAL search_path = pg_catalog;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '20s';
 
+-- Políticas exclusivas acreditadas en el preflight de Pruebas. Las compartidas se conservan.
 DO $guardia$
 DECLARE
   cierre oid := to_regrole('zx_fichaje_cierre_prueba');
   tabla regclass;
+  exclusiva record;
+  exclusivas oid[] := ARRAY[]::oid[];
+  compartidas oid[] := ARRAY[]::oid[];
+  politica oid;
+  operador oid := current_user::regrole;
+  base oid := (SELECT oid FROM pg_database WHERE datname = current_database());
+  ambito constant text := '(empresa_id = ''allcalor-pruebas''::text)';
+  tablas constant regclass[] := ARRAY['public.jornadas'::regclass, 'public.fichajes'::regclass, 'public.horas_extra_pro'::regclass];
+  columnas_jornada text[];
+  columnas_extra text[];
 BEGIN
   IF current_setting('zx_fichaje.proyecto_pruebas', true) IS DISTINCT FROM 'vgjojudvojnhmnmmlhnz'
      OR to_regclass('zx_fichaje_retos_prueba.retos') IS NULL
@@ -34,12 +45,10 @@ BEGIN
   ) THEN RAISE EXCEPTION 'ZX dependencias instaladas o facultad de delegar incompatibles'; END IF;
 
   LOCK TABLE public.jornadas, public.fichajes, public.horas_extra_pro IN SHARE ROW EXCLUSIVE MODE;
-  FOREACH tabla IN ARRAY ARRAY['public.jornadas'::regclass, 'public.fichajes'::regclass, 'public.horas_extra_pro'::regclass] LOOP
-    IF NOT EXISTS (SELECT FROM pg_class WHERE oid = tabla AND relkind = 'r' AND relrowsecurity AND relowner <> cierre)
-       OR EXISTS (SELECT FROM pg_inherits WHERE inhparent = tabla OR inhrelid = tabla)
-       OR EXISTS (SELECT FROM pg_policy WHERE polrelid = tabla
-           AND (cierre = ANY(polroles) OR (NOT polpermissive AND 0 = ANY(polroles)))) THEN
-      RAISE EXCEPTION 'ZX RLS, herencia o políticas existentes incompatibles en %', tabla;
+  FOREACH tabla IN ARRAY tablas LOOP
+    IF NOT EXISTS (SELECT FROM pg_class WHERE oid = tabla AND relkind = 'r' AND relrowsecurity AND relowner = operador)
+       OR EXISTS (SELECT FROM pg_inherits WHERE inhparent = tabla OR inhrelid = tabla) THEN
+      RAISE EXCEPTION 'ZX propietario, RLS o herencia incompatibles en %', tabla;
     END IF;
   END LOOP;
   IF pg_get_serial_sequence('public.fichajes', 'id') IS NULL
@@ -51,6 +60,83 @@ BEGIN
          AND i.indnkeyatts = 1 AND i.indpred IS NULL AND a.attname = 'operacion_id' AND a.atttypid = 'uuid'::regtype) THEN
     RAISE EXCEPTION 'ZX secuencia, UUID único o enlace de horas extra incompatibles';
   END IF;
+
+  FOR exclusiva IN SELECT relacion::regclass AS tabla, nombre, comando::"char" AS comando FROM (VALUES
+    ('public.fichajes', 'zx_cierre_fichajes_prueba', 'r'),
+    ('public.jornadas', 'zx_cierre_jornadas_prueba', 'r'),
+    ('public.jornadas', 'zx_cierre_jornadas_update_prueba', 'w'),
+    ('public.horas_extra_pro', 'zx_cierre_extra_prueba', 'r'),
+    ('public.horas_extra_pro', 'zx_cierre_extra_insert_prueba', 'a'),
+    ('public.horas_extra_pro', 'zx_cierre_extra_update_prueba', 'w'),
+    ('public.horas_extra_pro', 'zx_cierre_extra_delete_prueba', 'd')
+  ) p(relacion, nombre, comando) LOOP
+    SELECT p.oid INTO politica FROM pg_policy p WHERE p.polrelid = exclusiva.tabla AND p.polname = exclusiva.nombre
+      AND p.polcmd = exclusiva.comando AND p.polpermissive AND p.polroles = ARRAY[cierre];
+    IF NOT FOUND THEN RAISE EXCEPTION 'ZX política exclusiva de cierre inesperada en %: %', exclusiva.tabla, exclusiva.nombre; END IF;
+    exclusivas := array_append(exclusivas, politica);
+  END LOOP;
+  FOR exclusiva IN SELECT relacion::regclass AS tabla, nombre FROM (VALUES
+    ('public.fichajes', 'zx_fichajes_ambito_pruebas_v1001'),
+    ('public.jornadas', 'zx_jornadas_ambito_pruebas_v1001'),
+    ('public.horas_extra_pro', 'zx_extra_ambito_pruebas_v1001')
+  ) p(relacion, nombre) LOOP
+    SELECT p.oid INTO politica FROM pg_policy p WHERE p.polrelid = exclusiva.tabla AND p.polname = exclusiva.nombre
+      AND NOT p.polpermissive AND p.polcmd IN ('r', '*') AND cierre = ANY(p.polroles) AND cardinality(p.polroles) > 1
+      AND pg_get_expr(p.polqual, p.polrelid) = ambito
+      AND (p.polwithcheck IS NULL OR pg_get_expr(p.polwithcheck, p.polrelid) = ambito);
+    IF NOT FOUND THEN RAISE EXCEPTION 'ZX restricción compartida incompatible en %: %', exclusiva.tabla, exclusiva.nombre; END IF;
+    compartidas := array_append(compartidas, politica);
+  END LOOP;
+  IF EXISTS (SELECT FROM pg_policy p WHERE p.polrelid = ANY(tablas) AND NOT p.polpermissive
+    AND (0 = ANY(p.polroles) OR cierre = ANY(p.polroles)) AND p.oid <> ALL(compartidas)) THEN
+    RAISE EXCEPTION 'ZX política restrictiva adicional aplicable al cierre';
+  END IF;
+
+  -- Las referencias compartidas muestran ACL, políticas, propiedad y otras dependencias del rol.
+  IF EXISTS (SELECT FROM pg_shdepend d WHERE d.refclassid = 'pg_authid'::regclass AND d.refobjid = cierre
+    AND (d.dbid <> base OR NOT (
+      (d.classid = 'pg_policy'::regclass AND d.objid = ANY(exclusivas || compartidas) AND d.deptype = 'r')
+      OR (d.classid = 'pg_class'::regclass AND d.deptype = 'a' AND
+        (d.objid = ANY(tablas) OR d.objid = pg_get_serial_sequence('public.fichajes', 'id')::regclass))
+      OR (d.classid = 'pg_namespace'::regclass AND d.deptype = 'a'
+        AND d.objid IN ('public'::regnamespace, 'zx_identidad_privada'::regnamespace, 'zx_fichaje_apertura_privada'::regnamespace))
+    ))) THEN RAISE EXCEPTION 'ZX dependencia previa del rol de cierre fuera del catálogo acreditado'; END IF;
+
+  IF EXISTS (SELECT FROM pg_class c, aclexplode(c.relacl) a WHERE c.oid = ANY(tablas) AND a.grantee = cierre
+      AND (a.grantor <> operador OR a.is_grantable OR a.privilege_type NOT IN ('SELECT', 'INSERT', 'DELETE')
+        OR (a.privilege_type <> 'SELECT' AND c.oid <> 'public.horas_extra_pro'::regclass)))
+     OR (SELECT count(*) FROM pg_class c, aclexplode(c.relacl) a
+       WHERE c.oid = ANY(tablas) AND a.grantee = cierre AND a.privilege_type = 'SELECT') <> 3
+     OR (SELECT count(*) FROM pg_class c, aclexplode(c.relacl) a
+       WHERE c.oid = 'public.horas_extra_pro'::regclass AND a.grantee = cierre AND a.privilege_type IN ('INSERT', 'DELETE')) <> 2
+     OR EXISTS (SELECT FROM pg_attribute c, aclexplode(c.attacl) a WHERE c.attrelid = ANY(tablas) AND a.grantee = cierre
+       AND (a.grantor <> operador OR a.is_grantable OR a.privilege_type <> 'UPDATE'
+         OR c.attrelid NOT IN ('public.jornadas'::regclass, 'public.horas_extra_pro'::regclass))) THEN
+    RAISE EXCEPTION 'ZX ACL previas de cierre fuera del catálogo acreditado';
+  END IF;
+  SELECT array_agg(c.attname::text ORDER BY c.attname) FILTER (WHERE c.attrelid = 'public.jornadas'::regclass),
+         array_agg(c.attname::text ORDER BY c.attname) FILTER (WHERE c.attrelid = 'public.horas_extra_pro'::regclass)
+    INTO columnas_jornada, columnas_extra
+    FROM pg_attribute c, aclexplode(c.attacl) a WHERE c.attrelid = ANY(tablas) AND a.grantee = cierre;
+  IF columnas_extra IS DISTINCT FROM ARRAY['horas_decimal','importe','minutos','observacion','precio_hora','tipo']
+     OR cardinality(columnas_jornada) IS DISTINCT FROM 18
+     OR NOT (columnas_jornada @> ARRAY['km_entrada','km_salida','vehiculo_id','vehiculo_matricula'])
+     OR NOT (columnas_jornada <@ ARRAY['estado','salida','segundos_trabajados','segundos_descanso','segundos_comida',
+       'segundos_objetivo','segundos_extra','segundos_faltantes','minutos_trabajados','minutos_descanso','minutos_comida',
+       'minutos_objetivo','minutos_extra','minutos_faltantes','horas_extra','km_entrada','km_salida','vehiculo_id','vehiculo_matricula']) THEN
+    RAISE EXCEPTION 'ZX UPDATE previo de cierre fuera del catálogo acreditado';
+  END IF;
+
+  FOR exclusiva IN SELECT polrelid::regclass AS tabla, polname FROM pg_policy WHERE oid = ANY(exclusivas) LOOP
+    EXECUTE format('DROP POLICY %I ON %s', exclusiva.polname, exclusiva.tabla);
+  END LOOP;
+  REVOKE SELECT ON public.jornadas, public.fichajes, public.horas_extra_pro
+    FROM zx_fichaje_cierre_prueba GRANTED BY CURRENT_USER RESTRICT;
+  REVOKE INSERT, DELETE ON public.horas_extra_pro FROM zx_fichaje_cierre_prueba GRANTED BY CURRENT_USER RESTRICT;
+  REVOKE UPDATE (horas_decimal, importe, minutos, observacion, precio_hora, tipo) ON public.horas_extra_pro
+    FROM zx_fichaje_cierre_prueba GRANTED BY CURRENT_USER RESTRICT;
+  REVOKE UPDATE (km_entrada, km_salida, vehiculo_id, vehiculo_matricula) ON public.jornadas
+    FROM zx_fichaje_cierre_prueba GRANTED BY CURRENT_USER RESTRICT;
 END $guardia$;
 
 CREATE SCHEMA zx_fichaje_cierre_privado;
@@ -135,10 +221,17 @@ BEGIN
           AND EXISTS (SELECT FROM pg_policy p WHERE p.polrelid = t.tabla AND p.polname = 'zx_cierre_lectura'
             AND p.polpermissive AND p.polcmd = 'r' AND p.polroles = ARRAY[current_user::regrole::oid]
             AND pg_get_expr(p.polqual, p.polrelid) = 'true')
+          AND EXISTS (SELECT FROM pg_policy p WHERE p.polrelid = t.tabla AND p.polname = t.compartida
+            AND NOT p.polpermissive AND p.polcmd IN ('r','*') AND cardinality(p.polroles) > 1
+            AND current_user::regrole::oid = ANY(p.polroles)
+            AND pg_get_expr(p.polqual, p.polrelid) = '(empresa_id = ''allcalor-pruebas''::text)'
+            AND (p.polwithcheck IS NULL OR pg_get_expr(p.polwithcheck, p.polrelid) = '(empresa_id = ''allcalor-pruebas''::text)'))
           AND NOT EXISTS (SELECT FROM pg_policy p WHERE p.polrelid = t.tabla AND p.polcmd IN ('r','*')
-            AND NOT p.polpermissive AND p.polname <> 'zx_cierre_cuenta'
+            AND NOT p.polpermissive AND p.polname NOT IN ('zx_cierre_cuenta', t.compartida)
             AND (0 = ANY(p.polroles) OR current_user::regrole::oid = ANY(p.polroles))))
-      FROM (VALUES ('public.jornadas'::regclass), ('public.fichajes'::regclass), ('public.horas_extra_pro'::regclass)) t(tabla)
+      FROM (VALUES ('public.jornadas'::regclass, 'zx_jornadas_ambito_pruebas_v1001'),
+        ('public.fichajes'::regclass, 'zx_fichajes_ambito_pruebas_v1001'),
+        ('public.horas_extra_pro'::regclass, 'zx_extra_ambito_pruebas_v1001')) t(tabla, compartida)
     $fn$
   $ddl$, reglas);
 END $lecturas$;

@@ -53,6 +53,13 @@ LEFT JOIN pg_roles r ON r.oid = p.proowner ORDER BY f.firma;
 
 SELECT c.oid::regclass AS relacion,
   has_table_privilege(r.oid, c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN') AS permiso_de_tabla,
+  ARRAY(SELECT format('%s por %s (%s)', a.privilege_type, a.grantor::regrole,
+    CASE WHEN a.is_grantable THEN 'delegable' ELSE 'sin delegación' END)
+    FROM aclexplode(c.relacl) a WHERE a.grantee = r.oid ORDER BY a.privilege_type, a.grantor) AS acl_tabla_directa,
+  ARRAY(SELECT format('%s %I por %s (%s)', x.privilege_type, a.attname, x.grantor::regrole,
+    CASE WHEN x.is_grantable THEN 'delegable' ELSE 'sin delegación' END)
+    FROM pg_attribute a, aclexplode(a.attacl) x WHERE a.attrelid = c.oid AND x.grantee = r.oid
+    ORDER BY x.privilege_type, a.attname, x.grantor) AS acl_columnas_directa,
   ARRAY(SELECT v.permiso || ' ' || a.attname FROM pg_attribute a
     CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('REFERENCES')) v(permiso)
     WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
@@ -66,4 +73,9 @@ SELECT p.polrelid::regclass AS relacion, p.polname, p.polcmd, p.polpermissive, p
 FROM pg_policy p WHERE p.polrelid IN (to_regclass('public.jornadas'), to_regclass('public.fichajes'), to_regclass('public.horas_extra_pro'))
   AND (0 = ANY(p.polroles) OR to_regrole('zx_fichaje_cierre_prueba')::oid = ANY(p.polroles))
 ORDER BY p.polrelid::regclass::text, p.polname;
+SELECT d.dbid, d.classid::regclass AS catalogo, d.objid, d.objsubid, d.deptype,
+  CASE WHEN d.dbid = 0 OR d.dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
+    THEN pg_describe_object(d.classid, d.objid, d.objsubid) END AS dependencia
+FROM pg_shdepend d WHERE d.refclassid = 'pg_authid'::regclass AND d.refobjid = to_regrole('zx_fichaje_cierre_prueba')
+ORDER BY d.dbid, d.classid, d.objid, d.objsubid, d.deptype;
 ROLLBACK;
