@@ -128,6 +128,8 @@ async function prepararInstalacion() {
       ["ALTER TABLE public.solicitudes_laborales RENAME TO fixture_tabla_ausente", /faltan estructuras canónicas/],
       ["ALTER TABLE public.solicitudes_laborales DROP CONSTRAINT solicitudes_laborales_pkey", /clave, RLS o política/],
       ["GRANT SELECT ON public.usuarios TO PUBLIC", /acceso directo o privilegios generales/],
+      ["ALTER DEFAULT PRIVILEGES FOR ROLE zx_fixture_instalador GRANT EXECUTE ON FUNCTIONS TO zx_fichaje_escritura_prueba",
+        /permisos de cobertura inesperados/],
       ["REVOKE GRANT OPTION FOR EXECUTE ON FUNCTION zx_rls_privado.estado_avisos_pruebas_v1() FROM zx_fixture_instalador",
         /permisos de cobertura inesperados/]
     ]) {

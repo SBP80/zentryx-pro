@@ -196,8 +196,10 @@ BEGIN
        AND (has_schema_privilege(lector, n.oid, 'CREATE') OR has_schema_privilege(propietario, n.oid, 'CREATE')))
      OR EXISTS (SELECT FROM pg_database d WHERE d.datname = current_database()
        AND (has_database_privilege(lector, d.oid, 'CREATE') OR has_database_privilege(propietario, d.oid, 'CREATE')))
-     OR EXISTS (SELECT FROM pg_roles r WHERE oid <> lector AND oid <> propietario
-       AND rolname IN ('anon', 'authenticated', 'service_role', 'zx_fichaje_apertura_prueba')
+     OR EXISTS (SELECT FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+       WHERE p.oid IN (pasarela, 'zx_fichaje_cobertura_pruebas.usuario_autorizado()'::regprocedure)
+         AND a.grantee <> propietario AND (p.oid <> pasarela OR a.grantee <> lector OR a.is_grantable))
+     OR EXISTS (SELECT FROM pg_roles r WHERE r.rolname IN ('anon', 'authenticated', 'service_role', 'zx_fichaje_apertura_prueba')
        AND has_function_privilege(r.oid, pasarela, 'EXECUTE')) THEN
     RAISE EXCEPTION 'ZX permisos de cobertura inesperados';
   END IF;
