@@ -18,6 +18,6 @@ export function crearConexionMovimientosPruebas({auth, conectarApertura, conecta
   return Object.freeze({
     apertura: crearAperturaCandidata({verificar, conectar: conectarApertura, leerContexto, rolAcotado: true, habilitar: activo}),
     pausas: crearTransportePausas({...auth, conectar: conectarPausas, habilitar: activo}),
-    cierre: crearCierreCandidato({verificar, conectar: conectarCierre, habilitar: activo})
+    cierre: crearCierreCandidato({verificar, conectar: conectarCierre, rolAcotado: true, habilitar: activo})
   });
 }

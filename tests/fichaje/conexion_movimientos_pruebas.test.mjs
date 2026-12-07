@@ -155,12 +155,50 @@ async function prepararBase(db, t) {
   });
 }
 
+async function autorizarCierre(db) {
+  // Retirar únicamente los grants simulados del fixture y conservar el mismo rol de cierre.
+  await db.query(`DROP OWNED BY zx_fichaje_cierre_prueba;
+    ALTER TABLE public.horas_extra_pro OWNER TO zx_fixture_instalador`);
+  const instalacion = await sql("../../sql/pendientes/SQL_AUTORIZACION_CIERRE_INACTIVA_V1.sql");
+  const preflight = await sql("../../sql/pendientes/SQL_PREFLIGHT_AUTORIZACION_CIERRE_PRUEBAS_V1.sql");
+  const guardia = "BEGIN; SET LOCAL zx_fichaje.proyecto_pruebas = 'vgjojudvojnhmnmmlhnz';";
+  const destino = new URL(url);
+  destino.username = "zx_fixture_instalador";
+  const operador = await conectar(destino);
+  try {
+    const antes = await operador.query(preflight);
+    assert.equal(antes[2].rows[0].empresa_pruebas, true);
+    assert.equal(antes[2].rows[0].esquema_cierre, false);
+    const cotejo = datos => datos[5].rows.find(r => r.firma.includes("uuids_libres"));
+    assert.equal(cotejo(antes).puede_conceder_exec, false);
+    assert.equal(cotejo(antes).puede_delegar_como_propietario, true);
+    await assert.rejects(operador.query(instalacion), {message: "ZX destino exclusivo de Pruebas no acreditado"});
+    await operador.query("ROLLBACK");
+    await operador.query(instalacion.replace("BEGIN;", guardia).replace("COMMIT;", "ROLLBACK;"));
+    assert.deepEqual((await operador.query(preflight)).map(r => r.rows), antes.map(r => r.rows));
+
+    await operador.query(instalacion.replace("BEGIN;", guardia));
+    const despues = await operador.query(preflight);
+    assert.equal(despues[2].rows[0].esquema_cierre, true);
+    assert.deepEqual(despues[3].rows, antes[3].rows);
+    const tablas = datos => datos[4].rows.map(({cierre_usa_secuencia, ...tabla}) => tabla);
+    assert.deepEqual(tablas(despues), tablas(antes));
+    assert.deepEqual(despues[4].rows.filter(r => r.cierre_usa_secuencia === true).map(r => r.nombre), ["public.fichajes"]);
+    assert.equal(cotejo(despues).propietario, cotejo(antes).propietario);
+    assert.ok(cotejo(despues).acl.includes("zx_fichaje_cierre_prueba=X/zx_fichaje_cotejo_apertura_prueba"));
+    assert.ok(despues[6].rows.every(r => r.permiso_de_tabla === false && r.permisos_columnas.length > 0));
+  } finally {
+    await operador.end();
+  }
+}
+
 test("conexión de seis movimientos, con cobertura firmada, historial bajo RLS y registro local vinculado", async t => {
   const db = await conectar();
   const directorio = await mkdtemp(join(tmpdir(), "zx-piloto-movimientos-"));
   try {
     await prepararBase(db, t);
-    let reloj = cierreReloj, online = true, generacion = "1", perderPausa = false, perderCierre = false, perderLectura = false;
+    await t.test("autorización de cierre con rol existente, COMMIT y ROLLBACK", () => autorizarCierre(db));
+    let reloj = cierreReloj, online = true, generacion = "1", perderPausa = false, perderCierre = false, perderLectura = false, fallarExtra = false;
     let authLlamadas = 0;
     const envios = [];
     const auth = {clavePublica: "sb_publishable_ficticia", decodificar: texto => JSON.parse(Buffer.from(texto, "base64url")),
@@ -179,6 +217,9 @@ test("conexión de seis movimientos, con cobertura firmada, historial bajo RLS y
         const consulta = texto.replaceAll("transaction_timestamp()", `timestamptz '${cierreReloj}'`)
           .replaceAll("clock_timestamp()", `timestamptz '${cierreReloj}'`);
         const resultado = await cliente.query(consulta, params);
+        if (rol === "zx_fichaje_cierre_prueba" && texto.startsWith("INSERT INTO public.horas_extra_pro") && fallarExtra) {
+          throw Error("Fallo posterior a la tercera escritura (fixture)");
+        }
         if (rol === "zx_fichaje_cierre_prueba" && texto === "COMMIT" && perderCierre) {
           perderCierre = false;
           perderLectura = true;
@@ -369,6 +410,80 @@ test("conexión de seis movimientos, con cobertura firmada, historial bajo RLS y
     generacion = "2";
     flujo = await crear(true);
     for (let n = 0; n < 3; n++) assert.equal((await flujo.coordinador.sincronizar()).codigo, "ZX_MOVIMIENTO_COTEJADO");
+    const ultima = copia.vinculaciones.at(-1);
+    const peticionCierre = {jornada_id: ultima.jornada_id, operacion_id: ultima.operacion_id,
+      previo_id: copia.vinculaciones.at(-2).operacion_id, fecha: ultima.fecha};
+    await t.test("cierre limita cuenta, sesión, tipo de escritura y UUID; revierte las tres escrituras", async () => {
+      const fixtureAjeno = id(651), fixtureEmpresa = id(652);
+      const {rows: [ajena, otraEmpresa]} = await db.query(`INSERT INTO public.jornadas
+        (usuario_id, empresa_id, estado, fecha, entrada, operacion_id)
+        VALUES ($1, $2, 'abierta', $3, $4, $5), ($6, 'otra-empresa', 'abierta', $3, $4, $7)
+        RETURNING id`, [id(82), empresa, fecha, hora("08:00"), fixtureAjeno, uid, fixtureEmpresa]);
+      const {rows: [propia]} = await db.query("SELECT id FROM public.jornadas WHERE operacion_id = $1", [ultima.jornada_id]);
+      await db.query(`CREATE POLICY fixture_jornadas_publica ON public.jornadas FOR ALL TO PUBLIC USING (true);
+        CREATE POLICY fixture_fichajes_publica ON public.fichajes FOR ALL TO PUBLIC USING (true)`);
+      const cliente = await conectarRol("zx_fichaje_cierre_prueba")();
+      async function conSesion(claimsDb, run) {
+        await cliente.query("BEGIN ISOLATION LEVEL SERIALIZABLE");
+        try {
+          await cliente.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify(claimsDb)]);
+          await run();
+        } finally {
+          await cliente.query("ROLLBACK");
+        }
+      }
+      const ver = "SELECT id::text FROM public.jornadas ORDER BY id";
+      const denegar = async (consulta, params) => conSesion(claims,
+        () => assert.rejects(cliente.query(consulta, params), {code: "42501"}));
+      const insertarSalida = `INSERT INTO public.fichajes (usuario_id, empresa_id, jornada_id, tipo, created_at, fecha, operacion_id)
+        VALUES ($1, $2, $3, $4, $5, $5, $6)`;
+      try {
+        await conSesion(claims, async () => {
+          assert.deepEqual((await cliente.query(ver)).rows, [{id: propia.id}]);
+          assert.equal((await cliente.query("UPDATE public.jornadas SET estado = 'cerrada' WHERE id IN ($1, $2)",
+            [ajena.id, otraEmpresa.id])).rowCount, 0);
+        });
+        await conSesion({...claims, session_id: id(92)}, async () => {
+          assert.deepEqual((await cliente.query(ver)).rows, []);
+        });
+        for (const consulta of ["SELECT config_localidad FROM public.jornadas",
+          "UPDATE public.jornadas SET usuario_id = 'otro'", "INSERT INTO public.jornadas DEFAULT VALUES",
+          "DELETE FROM public.fichajes", "UPDATE public.horas_extra_pro SET estado = 'pagada'",
+          "SELECT * FROM public.fichajes_id_seq", "SELECT zx_fichaje_apertura_privada.fuentes_laborales_completas()"]) {
+          await denegar(consulta);
+        }
+        await denegar(insertarSalida, [uid, empresa, ajena.id, "salida", ultima.fecha, id(654)]);
+        await denegar(insertarSalida, [uid, empresa, propia.id, "entrada", ultima.fecha, id(654)]);
+        await denegar(insertarSalida, [uid, empresa, propia.id, "salida", ultima.fecha, fixtureAjeno]);
+        await denegar(insertarSalida + ", ($1, $2, $3, $4, $5, $5, $7)",
+          [uid, empresa, propia.id, "salida", ultima.fecha, id(654), id(655)]);
+        await denegar("UPDATE public.jornadas SET estado = 'cerrada', salida = $1 WHERE id = $2", [ultima.fecha, propia.id]);
+        await denegar(`INSERT INTO public.horas_extra_pro (usuario_id, empresa_id, jornada_id, fecha, estado, tipo, minutos)
+          VALUES ($1, $2, $3, $4, 'pendiente_trabajador', 'normal', 45)`, [uid, empresa, propia.id, fecha]);
+
+        const colision = await flujo.transporte.cierre({token, body: {...peticionCierre, operacion_id: fixtureAjeno}});
+        assert.equal(colision.body.codigo, "ZX_CIERRE_REQUIERE_COTEJO");
+        await db.query(`CREATE POLICY cierre_fixture_oculto ON public.fichajes AS RESTRICTIVE
+          FOR SELECT TO zx_fichaje_cierre_prueba USING (false)`);
+        try {
+          const parcial = await flujo.transporte.cierre({token, body: peticionCierre});
+          assert.equal(parcial.body.codigo, "ZX_HISTORIAL_INVALIDO");
+        } finally {
+          await db.query("DROP POLICY cierre_fixture_oculto ON public.fichajes");
+        }
+        fallarExtra = true;
+        const fallo = await flujo.transporte.cierre({token, body: peticionCierre});
+        assert.equal(fallo.body.codigo, "ZX_SERVICIO_NO_DISPONIBLE");
+        assert.deepEqual(await total(), {jornadas: 3, fichajes: 5, extras: 0});
+        assert.equal((await db.query("SELECT estado FROM public.jornadas WHERE id = $1", [propia.id])).rows[0].estado, "abierta");
+      } finally {
+        fallarExtra = false;
+        await cliente.end();
+        await db.query(`DROP POLICY fixture_jornadas_publica ON public.jornadas;
+          DROP POLICY fixture_fichajes_publica ON public.fichajes`);
+        await db.query("DELETE FROM public.jornadas WHERE operacion_id IN ($1, $2)", [fixtureAjeno, fixtureEmpresa]);
+      }
+    });
     perderCierre = true;
     assert.equal((await flujo.coordinador.sincronizar()).codigo, "ZX_CONFIRMACION_PENDIENTE");
     assert.equal(envios.at(-1).respuesta.body.codigo, "ZX_CONFIRMACION_INCIERTA");
@@ -385,6 +500,7 @@ test("conexión de seis movimientos, con cobertura firmada, historial bajo RLS y
     assert.deepEqual(jornada, {estado: "cerrada", segundos_trabajados: 31500, segundos_descanso: 900,
       segundos_comida: 3600, segundos_extra: 2700});
 
+    assert.equal((await flujo.transporte.cierre({token, body: peticionCierre})).body.codigo, "ZX_CIERRE_REQUIERE_COTEJO");
     const entradaAdicional = {jornada_id: id(301), operacion_id: id(302), fecha: hora("17:05"), confirmar_continuacion: false};
     const exigeConfirmacion = await flujo.transporte.apertura({token, body: entradaAdicional});
     assert.equal(exigeConfirmacion.body.codigo, "ZX_CONTINUACION_REQUIERE_CONFIRMACION");
