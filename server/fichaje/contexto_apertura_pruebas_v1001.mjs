@@ -1,0 +1,148 @@
+// Lecturas del candidato de apertura, dentro de la transacción serializable del llamador.
+import {fechaLocal} from "../../pruebas/fichaje-local/original-v1001/motor.mjs";
+import {aplicaFestivoAvisos} from "../informes/fuentes_laborales.mjs";
+import {resolverSnapshotApertura} from "./condiciones_laborales_candidato_v1001.mjs";
+
+export const ZX_VERSION = "1001";
+const EMPRESA = "allcalor-pruebas";
+const CONDICIONES = "ZX_CONDICIONES_NO_VERIFICADAS";
+const HISTORIAL = "ZX_HISTORIAL_NO_VERIFICADO";
+const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+const AMBITOS = ["empresa", "local", "provincial", "autonomico", "nacional"];
+const GEO = {local: "localidad", provincial: "provincia", autonomico: "comunidad"};
+
+function fallar(codigo) {
+  throw Object.assign(Error(codigo), {codigo});
+}
+
+const normalizar = valor => String(valor ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+const mismoDia = (fila, alcance) => fila?.usuario_id === alcance.usuario_id &&
+  fila.empresa_id === alcance.empresa_id && fila.fecha === alcance.fecha;
+
+function festivoPrincipal(filas, geo) {
+  const aplicables = [];
+  for (const fila of filas) {
+    const ambito = normalizar(fila.ambito || fila.tipo || (fila.origen === "empresa" ? "empresa" : "nacional"));
+    if (!fila.empresa_id && (ambito === "empresa" || normalizar(fila.origen) === "empresa")) continue;
+    const campo = GEO[ambito];
+    if (!AMBITOS.includes(ambito) || (campo && !normalizar(fila[campo]))) fallar("ZX_CALENDARIO_INVALIDO");
+    if (aplicaFestivoAvisos(fila, geo)) aplicables.push({...fila, ambito});
+  }
+  aplicables.sort((a, b) => AMBITOS.indexOf(a.ambito) - AMBITOS.indexOf(b.ambito));
+  const [principal, siguiente] = aplicables;
+  // El plan actual solo representa festivos que computan como tales, con un ámbito inequívoco.
+  if (principal && (principal.computa_extra !== true || principal.ambito === siguiente?.ambito)) {
+    fallar("ZX_CALENDARIO_INVALIDO");
+  }
+  return principal?.ambito ?? null;
+}
+
+function aMilisegundos(instante) {
+  // El plan actual exige precisión de milisegundos. Una fecha más precisa requiere revisión.
+  if (typeof instante !== "string" || !/\.\d{3}000Z$/.test(instante)) fallar(HISTORIAL);
+  return instante.slice(0, -4) + "Z";
+}
+
+// La fuente pendiente debe acreditar la cobertura del día para esta identidad, en la misma
+// conexión. Pruebas carece de una fuente acreditada de control individual y ausencias.
+export function crearLectorContextoApertura({leerCoberturaLaboral} = {}) {
+  return async function leerContexto(db, {identidad, peticion}) {
+    const {usuario_id, empresa_id, propietario, sesion_id} = identidad ?? {};
+    if (identidad?.entorno !== "pruebas" || empresa_id !== EMPRESA ||
+        ![usuario_id, propietario, sesion_id].every(id => typeof id === "string" && UUID.test(id)) ||
+        identidad.sesion_vigente !== true || identidad.fichaje_autorizado !== true) {
+      fallar("ZX_SESION_INVALIDA");
+    }
+    if (typeof leerCoberturaLaboral !== "function") fallar(CONDICIONES);
+
+    const [entorno] = (await db.query(`SELECT transaction_timestamp() AS ahora,
+      current_setting('transaction_isolation') = 'serializable' AS serializable,
+      NOT (row_security_active('public.config_empresa') OR row_security_active('public.horarios_usuario')
+        OR row_security_active('public.festivos')) AS laboral_completa,
+      NOT (row_security_active('public.jornadas') OR row_security_active('public.fichajes')) AS historial_completo`)).rows;
+    // Una política que puede ocultar filas impide distinguir un resultado vacío de una lectura parcial.
+    if (entorno?.serializable !== true || entorno.laboral_completa !== true) fallar(CONDICIONES);
+    if (entorno.historial_completo !== true) fallar(HISTORIAL);
+    const leida_en = entorno.ahora.toISOString();
+    const fecha = fechaLocal(peticion.fecha);
+    const alcance = Object.freeze({usuario_id, empresa_id, fecha});
+
+    const empresas = (await db.query(`SELECT empresa_id, laboral FROM public.config_empresa
+      WHERE empresa_id = $1 LIMIT 2`, [empresa_id])).rows;
+    // horarios_usuario se vincula al UUID de usuario resuelto por el autorizador de empresa.
+    const horarios = (await db.query(`SELECT to_jsonb(h) AS horario FROM public.horarios_usuario h
+      WHERE h.usuario_id = $1 AND h.activo IS TRUE LIMIT 2`, [usuario_id])).rows;
+    if (empresas.length !== 1 || horarios.length !== 1) fallar(CONDICIONES);
+
+    const cobertura = await leerCoberturaLaboral(db, alcance);
+    if (!mismoDia(cobertura, alcance) || cobertura.calendario_completo !== true ||
+        cobertura.ausencias_completas !== true || !Array.isArray(cobertura.ausencias) ||
+        cobertura.ausencias.length !== 0 || !Array.isArray(cobertura.controles) || cobertura.controles.length !== 1) {
+      fallar(CONDICIONES);
+    }
+    let snapshot;
+    try {
+      snapshot = resolverSnapshotApertura({empresa: empresas[0], horario: horarios[0].horario,
+        control: cobertura.controles[0], fecha});
+    } catch (error) {
+      if (error?.codigo === "ZX_CONFIG_NO_VERIFICADA") fallar(CONDICIONES);
+      throw error;
+    }
+    const geo = {pais: snapshot.config_pais, comunidad: snapshot.config_comunidad,
+      provincia: snapshot.config_provincia, localidad: snapshot.config_localidad};
+    const festivos = (await db.query(`SELECT empresa_id, pais, comunidad, provincia, localidad, ambito, tipo, origen, computa_extra
+      FROM public.festivos WHERE fecha = $1::date
+      AND (empresa_id = $2 OR empresa_id IS NULL OR empresa_id = '')`,
+    [fecha, empresa_id])).rows;
+    const tipo_festivo = festivoPrincipal(festivos, geo);
+    const festivo = tipo_festivo !== null;
+
+    const params = [usuario_id, empresa_id, fecha];
+    const [estado] = (await db.query(`SELECT
+      (SELECT count(*)::int FROM public.jornadas WHERE usuario_id = $1 AND empresa_id = $2
+        AND estado = 'abierta') AS jornadas_abiertas,
+      (EXISTS (SELECT 1 FROM public.jornadas WHERE usuario_id = $1 AND empresa_id = $2
+        AND operacion_id IN ($4::uuid, $5::uuid)) OR EXISTS (SELECT 1 FROM public.fichajes
+        WHERE usuario_id = $1 AND empresa_id = $2 AND operacion_id IN ($4::uuid, $5::uuid))) AS conflicto_operacion,
+      EXISTS (SELECT 1 FROM public.fichajes f LEFT JOIN public.jornadas j
+        ON j.id = f.jornada_id AND j.usuario_id = f.usuario_id AND j.empresa_id = f.empresa_id
+        WHERE f.usuario_id = $1 AND f.empresa_id = $2
+        AND ((f.created_at AT TIME ZONE 'Europe/Madrid')::date = $3::date
+          OR (f.fecha AT TIME ZONE 'Europe/Madrid')::date = $3::date)
+        AND (j.fecha IS DISTINCT FROM $3::date OR f.fecha IS DISTINCT FROM f.created_at)) AS fichaje_incoherente`,
+    [...params, peticion.jornada_id, peticion.operacion_id])).rows;
+    if (estado.fichaje_incoherente) fallar(HISTORIAL);
+
+    const jornadas = (await db.query(`SELECT to_jsonb(j) AS jornada,
+      to_char(j.entrada AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS entrada,
+      to_char(j.salida AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS salida,
+      (SELECT count(*) FILTER (WHERE f.tipo = 'entrada') = 1
+          AND count(*) FILTER (WHERE f.tipo = 'entrada' AND f.created_at = j.entrada) = 1
+          AND count(*) FILTER (WHERE f.tipo = 'salida') = 1
+          AND count(*) FILTER (WHERE f.tipo = 'salida' AND f.created_at = j.salida) = 1
+        FROM public.fichajes f WHERE f.jornada_id = j.id AND f.usuario_id = j.usuario_id
+          AND f.empresa_id = j.empresa_id) AS extremos_cotejados
+      FROM public.jornadas j WHERE j.usuario_id = $1 AND j.empresa_id = $2
+        AND (j.fecha = $3::date OR (j.entrada AT TIME ZONE 'Europe/Madrid')::date = $3::date)
+      ORDER BY j.entrada, j.id`, params)).rows;
+    const cerradas = [];
+    for (const {jornada, entrada, salida, extremos_cotejados} of jornadas) {
+      if (!mismoDia(jornada, alcance) || fechaLocal(aMilisegundos(entrada)) !== fecha) fallar(HISTORIAL);
+      if (jornada.estado === "abierta") continue;
+      if (jornada.estado !== "cerrada" || extremos_cotejados !== true) fallar(HISTORIAL);
+      const configuracion = Object.fromEntries(Object.keys(snapshot).map(campo => [campo, jornada[campo]]));
+      cerradas.push({...configuracion, ...alcance, entrada: aMilisegundos(entrada), salida: aMilisegundos(salida),
+        estado: jornada.estado, operacion_id: jornada.operacion_id, config_origen: jornada.config_origen,
+        segundos_objetivo: jornada.segundos_objetivo, segundos_trabajados: jornada.segundos_trabajados,
+        tipo_ausencia: jornada.tipo_ausencia, minutos_justificados: jornada.minutos_justificados, es_festivo: jornada.es_festivo});
+    }
+
+    const {rows: [reloj]} = await db.query("SELECT clock_timestamp() AS ahora");
+    const leido = {...alcance, leida_en, verificado: true};
+    return {ahora: reloj.ahora.toISOString(), condiciones: {...leido, horario_verificado: true, calendario_verificado: true,
+      ausencias_verificadas: true, sin_ausencias: true, bloquear_fichaje: false, festivo, tipo_festivo,
+      objetivo_seg: festivo ? 0 : snapshot.config_minutos_dia * 60, snapshot},
+    historial: {...leido, cobertura_completa: true, jornadas_abiertas: estado.jornadas_abiertas,
+      conflicto_operacion: estado.conflicto_operacion, cerradas}};
+  };
+}
