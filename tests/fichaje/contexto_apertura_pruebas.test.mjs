@@ -133,9 +133,8 @@ async function verificarCatalogoInicial() {
 }
 
 async function prepararInstalacion() {
-  const ddl = await propuesta();
+  const ddl = (await propuesta()).replace("BEGIN;", "BEGIN;\nSET LOCAL zx_fichaje.proyecto_pruebas = 'vgjojudvojnhmnmmlhnz';");
   await verificarCatalogoInicial();
-  await db.query("SET zx_fichaje.proyecto_pruebas = 'vgjojudvojnhmnmmlhnz'");
   try {
     const inventario = (await db.query(await preflight())).flatMap(resultado => resultado.rows);
     assert.equal(inventario.find(fila => fila.relacion === "public.control_fichajes_config")?.existe, false);
@@ -145,6 +144,7 @@ async function prepararInstalacion() {
       ["ALTER DEFAULT PRIVILEGES FOR ROLE zx_fixture_instalador GRANT SELECT ON TABLES TO zx_fichaje_escritura_prueba",
         /permisos por defecto en tablas nuevas/],
       ["GRANT SELECT ON public.usuarios TO PUBLIC", /acceso directo o privilegios generales/],
+      ["GRANT CREATE ON SCHEMA extensions TO PUBLIC", /permisos de cobertura inesperados/],
       ["ALTER DEFAULT PRIVILEGES FOR ROLE zx_fixture_instalador GRANT EXECUTE ON FUNCTIONS TO zx_fichaje_escritura_prueba",
         /permisos de cobertura inesperados/],
       ["REVOKE GRANT OPTION FOR EXECUTE ON FUNCTION zx_rls_privado.estado_avisos_pruebas_v1() FROM zx_fixture_instalador",
@@ -158,13 +158,22 @@ async function prepararInstalacion() {
       }
       await verificarCatalogoInicial();
     }
+    const crearEsquema = "CREATE SCHEMA zx_fichaje_cobertura_pruebas;";
     await db.query("SET ROLE zx_fixture_instalador");
+    // En el ensayo, el instalador puede conceder USAGE al rol recién creado antes de la guardia final.
+    for (const rol of [rolLector, rolPropietario]) {
+      const conUso = ddl.replace(crearEsquema, `${crearEsquema}\nGRANT USAGE ON SCHEMA extensions TO ${rol};`);
+      assert.notEqual(conUso, ddl);
+      await assert.rejects(db.query(conUso), {message: /acceso directo o privilegios generales/});
+      await db.query("ROLLBACK");
+      await verificarCatalogoInicial();
+    }
     await db.query(ddl);
   } catch (error) {
     await db.query("ROLLBACK");
     throw error;
   } finally {
-    await db.query("RESET ROLE; RESET zx_fichaje.proyecto_pruebas");
+    await db.query("RESET ROLE");
   }
 }
 
@@ -517,6 +526,17 @@ test("la instalación aplica claves, índice y propietario canónicos con permis
   assert.deepEqual(metadatos, {control_pk: "PRIMARY KEY (id)", solicitudes_pk: "PRIMARY KEY (id)",
     propietario: "zx_fixture_instalador", mantiene_indice: true, acceso_web: false, dato_ajeno: false,
     dato_necesario: true, puede_crear: false, apertura_puede_ejecutar: false});
+});
+
+test("el ACL de las vistas de extensions se conserva y no da acceso efectivo a los roles del piloto", async () => {
+  const {rows} = await db.query(`SELECT r.rol, c.relname AS vista,
+    has_table_privilege(r.rol, c.oid, 'SELECT') AS select_heredado,
+    has_schema_privilege(r.rol, n.oid, 'USAGE') AS usa_esquema
+    FROM unnest($1::text[]) r(rol) CROSS JOIN pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'extensions' AND c.relname IN ('pg_stat_statements', 'pg_stat_statements_info')
+    ORDER BY r.rol, c.relname`, [[rolLector, rolPropietario]]);
+  assert.deepEqual(rows, [rolLector, rolPropietario].flatMap(rol => ["pg_stat_statements", "pg_stat_statements_info"]
+    .map(vista => ({rol, vista, select_heredado: true, usa_esquema: false}))));
 });
 
 test("el catálogo instalado coincide con los campos y valores por defecto acreditados", async () => {

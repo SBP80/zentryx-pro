@@ -42,3 +42,10 @@ GRANT USAGE ON SCHEMA public, zx_identidad_privada, zx_rls_privado TO zx_fixture
 GRANT SELECT ON public.config_empresa TO zx_fixture_instalador;
 GRANT EXECUTE ON FUNCTION zx_identidad_privada.contexto_empresa(uuid) TO zx_fixture_instalador WITH GRANT OPTION;
 REVOKE ALL ON FUNCTION zx_rls_privado.parte_semanal_propio_v2(date), zx_rls_privado.extras_semana_propia_v2(date) FROM PUBLIC;
+
+-- ACL observadas en Pruebas. Las vistas ficticias carecen de datos de una extensión real.
+CREATE SCHEMA extensions;
+CREATE VIEW extensions.pg_stat_statements AS SELECT 1 AS fixture;
+CREATE VIEW extensions.pg_stat_statements_info AS SELECT 1 AS fixture;
+GRANT SELECT ON extensions.pg_stat_statements, extensions.pg_stat_statements_info TO PUBLIC;
+GRANT USAGE ON SCHEMA extensions TO zx_fixture_instalador WITH GRANT OPTION;

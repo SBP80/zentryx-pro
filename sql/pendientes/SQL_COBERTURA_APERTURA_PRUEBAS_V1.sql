@@ -268,12 +268,14 @@ BEGIN
   END IF;
   IF EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema' AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
-      AND (has_table_privilege(lector, c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
-        OR has_any_column_privilege(lector, c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
-        OR has_table_privilege(propietario, c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
-        OR has_any_column_privilege(propietario, c.oid, 'INSERT,UPDATE,REFERENCES')
-        OR (c.oid NOT IN ('public.control_fichajes_config'::regclass, 'public.solicitudes_laborales'::regclass)
-          AND has_any_column_privilege(propietario, c.oid, 'SELECT')))) THEN
+      AND ((has_schema_privilege(lector, n.oid, 'USAGE')
+          AND (has_table_privilege(lector, c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
+            OR has_any_column_privilege(lector, c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')))
+        OR (has_schema_privilege(propietario, n.oid, 'USAGE')
+          AND (has_table_privilege(propietario, c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
+            OR has_any_column_privilege(propietario, c.oid, 'INSERT,UPDATE,REFERENCES')
+            OR (c.oid NOT IN ('public.control_fichajes_config'::regclass, 'public.solicitudes_laborales'::regclass)
+              AND has_any_column_privilege(propietario, c.oid, 'SELECT')))))) THEN
     RAISE EXCEPTION 'ZX acceso directo o privilegios generales de datos';
   END IF;
 END $permisos$;
