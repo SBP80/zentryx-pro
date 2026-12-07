@@ -1,43 +1,65 @@
-# Instalación de la lectura de cobertura de apertura en Supabase Pruebas
+# Instalación de la cobertura de apertura en Supabase Pruebas
 
-Propuesta pendiente de aprobación para Zentryx PRO Pruebas, proyecto `vgjojudvojnhmnmmlhnz`, empresa `allcalor-pruebas`. El cambio instala una lectura privada. La activación del transporte de apertura requiere su propia revisión.
+Propuesta para Zentryx PRO Pruebas, proyecto `vgjojudvojnhmnmmlhnz`, empresa `allcalor-pruebas`. La referencia del esquema es el [inventario de dirección técnica del 7 de diciembre de 2026](https://github.com/SBP80/zentryx-pro/pull/6#issuecomment-7468516779). El inventario confirma que faltan las dos tablas canónicas y los roles de cobertura, y que existen las dependencias de identidad, calendario e historial. La comprobación TLS y el preflight completo quedan pendientes de la aprobación de instalación.
 
-## 1. Verificar el proyecto y las dependencias
+## Comprobaciones previas
 
-1. Confirmar el identificador de proyecto en el panel autorizado de Supabase y contrastarlo con el host TLS de la conexión directa `db.vgjojudvojnhmnmmlhnz.supabase.co`. Usar `sslmode=verify-full` con la CA aprobada. El ajuste `zx_fichaje.proyecto_pruebas` registra el destino declarado por el operador. La comprobación en la base exige además que `config_empresa` contenga exclusivamente la empresa de Pruebas y que exista la tabla privada de retos instalada en ese proyecto.
-2. Una vez autorizado el acceso, ejecutar el [inventario de solo lectura](../sql/pendientes/SQL_PREFLIGHT_COBERTURA_APERTURA_PRUEBAS_V1.sql). Conservar la salida como evidencia de revisión. Comprueba los propietarios, roles y membresías, las ACL por tabla y columna, los privilegios efectivos y las dependencias de identidad, calendario e historial. La salida contiene metadatos y un indicador de empresa.
-3. Verificar que `zx_identidad_privada.contexto_empresa(uuid)` resuelva la sesión autenticada a una sola cuenta de Pruebas y que `zx_rls_privado.estado_avisos_pruebas_v1()` sea el diagnóstico aprobado. Contrastar las huellas, los propietarios y los ajustes de seguridad con el catálogo autorizado. Confirmar que el operador tiene `CREATEROLE`, capacidad para crear el esquema privado y autoridad para conceder los permisos de lectura descritos en el SQL. La ausencia de `zx_fichaje_apertura_prueba` es compatible con esta instalación.
+1. Confirmar el proyecto en el panel autorizado y contrastar el destino TLS `db.vgjojudvojnhmnmmlhnz.supabase.co` con `sslmode=verify-full` y la CA aprobada. El ajuste `zx_fichaje.proyecto_pruebas` registra el destino declarado por el operador. El servidor exige además la empresa exclusiva `allcalor-pruebas` y el marcador privado de retos de Pruebas.
+2. Ejecutar el [preflight de solo lectura](../sql/pendientes/SQL_PREFLIGHT_COBERTURA_APERTURA_PRUEBAS_V1.sql) tras autorización, guardar su salida y contrastarla con el inventario. Revisar dependencias, propietarios, grants efectivos y que el operador pueda crear roles y delegar las lecturas indicadas. La instalación funciona con el rol de apertura ausente.
+3. Confirmar que las dos tablas canónicas faltan. Si aparecen ambas, comparar su DDL y permisos con el inventario antes de reutilizarlas. Si solo existe una, el instalador se detiene para revisar el estado parcial. Revisar también cualquier objeto con el nombre legado.
 
-## 2. Contrastar las tablas canónicas
+## Instalación, comprobación y retirada
 
-Comparar el inventario de `public.control_fichajes_config` y `public.solicitudes_laborales` con el DDL canónico aprobado. Cada tabla debe tener `PRIMARY KEY (id)`, RLS activa y las columnas y tipos que consume la pasarela. Mantener los tipos y valores por defecto de `id`, las restricciones, los índices, los propietarios y las políticas existentes. El ensayo usa dos tipos de `id` ficticios para comprobar que la pasarela no depende de un generador concreto.
+El [SQL de instalación](../sql/pendientes/SQL_COBERTURA_APERTURA_PRUEBAS_V1.sql) crea las tablas vacías con los tipos, valores por defecto, claves e índice del inventario y habilita RLS en la misma transacción que el lector. Usa políticas propias del piloto. El propietario funcional tiene lectura por columna y cuenta, y el rol lector solo puede ejecutar la pasarela privada. Ambos roles son `NOLOGIN`. Los roles web carecen de acceso directo a las tablas nuevas. El lector conserva como requisito la sesión autorizada de Pruebas y el calendario aprobado por el diagnóstico existente.
 
-La revisión de catálogo disponible acredita los campos de lectura, pero carece del DDL completo de claves, valores por defecto y restricciones, y registró que faltaban ambas tablas en Pruebas. Si el inventario confirma alguna ausencia, detener la instalación y llevar a revisión un artefacto de DDL **solo de esquema** con las definiciones canónicas completas y las políticas aprobadas para Pruebas. La propuesta adjunta consume las tablas ya verificadas y rechaza el nombre legado y las políticas `SELECT` aplicables a `PUBLIC` en esas fuentes.
-
-## 3. Instalar y comprobar
-
-Tras aprobar el inventario y resolver las dependencias, ejecutar la [propuesta transaccional](../sql/pendientes/SQL_COBERTURA_APERTURA_PRUEBAS_V1.sql) en esa misma conexión verificada, con parada ante el primer error. Ejemplo de comandos para un operador autorizado con credenciales gestionadas y la CA configurada:
+Ejemplo para un operador autorizado con credenciales gestionadas y la CA configurada:
 
 ```sh
 zentryx_pruebas='host=db.vgjojudvojnhmnmmlhnz.supabase.co port=5432 dbname=postgres user=postgres sslmode=verify-full'
 zentryx_marca="SET zx_fichaje.proyecto_pruebas = 'vgjojudvojnhmnmmlhnz'"
 psql -X -v ON_ERROR_STOP=1 --dbname="$zentryx_pruebas" \
   -c "$zentryx_marca" -f sql/pendientes/SQL_PREFLIGHT_COBERTURA_APERTURA_PRUEBAS_V1.sql
-# Ejecutar la siguiente línea únicamente tras la aprobación expresa del inventario y del DDL.
+# Tras la aprobación de instalación, ejecutar el SQL en la conexión verificada.
 psql -X -v ON_ERROR_STOP=1 --dbname="$zentryx_pruebas" \
   -c "$zentryx_marca" -f sql/pendientes/SQL_COBERTURA_APERTURA_PRUEBAS_V1.sql
+psql -X -v ON_ERROR_STOP=1 --dbname="$zentryx_pruebas" \
+  -c "$zentryx_marca" -f sql/pendientes/SQL_PREFLIGHT_COBERTURA_APERTURA_PRUEBAS_V1.sql
 ```
 
-Repetir el inventario y comprobar estos resultados:
+Verificar que cada tabla tiene `id uuid` como clave primaria, la unicidad de `control_fichajes_config.usuario_id` y el índice `idx_control_fichajes_config_usuario`. El preflight posterior debe mostrar RLS activa y al propietario explícito de la función. Contrastar la ejecución por el lector y la denegación de acceso directo y desde roles web. Probar con dos cuentas ficticias, una sesión inválida y una acreditación revocada antes de considerar la activación del transporte.
 
-- `zx_fichaje_cobertura_propietario` es el dueño de la función privada. Tiene `NOLOGIN`, `NOSUPERUSER`, `NOBYPASSRLS`, lectura solo sobre las columnas necesarias y RLS de cuenta propia. Los propietarios de las tablas conservan sus objetos y permisos.
-- `zx_fichaje_cobertura_lector` tiene `NOLOGIN` y ejecución de la pasarela. La lectura directa de las tablas y la ejecución por roles web deben aparecer denegadas. Ambos roles carecen de membresías de ejecución o herencia. PostgreSQL puede dejar al creador de los roles con `ADMIN` de administración, sin `SET` ni `INHERIT`.
-- Probar la pasarela con dos identidades sintéticas y una sesión inválida mediante un ensayo autorizado. Contrastar una lectura de cuenta propia, el rechazo de la cuenta ajena y el bloqueo cuando falte una política de cobertura. Mientras la pasarela siga aislada, el transporte de apertura carece de autorización para usar el rol lector.
+Un fallo de instalación revierte las tablas nuevas, las políticas, las funciones y los roles de esa transacción. Para retirar una instalación completada y todavía aislada, revisar las dependencias y ejecutar el [SQL de retirada](../sql/pendientes/SQL_RETIRAR_COBERTURA_APERTURA_PRUEBAS_V1.sql) con la misma conexión y el mismo operador. La retirada elimina la pasarela, sus políticas y roles dedicados. Conserva las tablas canónicas, su RLS, claves, índices, propietarios, políticas ajenas al paquete y datos.
 
-Si falla la validación transaccional, confirmar que se revirtió la instalación. Para retirar una instalación aprobada, retirar primero sus dos políticas `zx_cobertura_cuenta_propia`, después las funciones y el esquema privado con `RESTRICT`, y finalmente revocar los permisos específicos y eliminar los dos roles tras revisar dependencias. Conservar las tablas canónicas y sus datos.
+## Acreditación de ausencias del piloto
 
-## Acreditación de ausencias antes de activar
+La persona responsable del registro de ausencias que designe Allcalor revisa la fuente autorizada para la cuenta y la fecha y firma con Ed25519. La acreditación incluye un UUID propio, la empresa de Pruebas, el UUID del usuario, la fecha civil de Madrid, el emisor, una referencia opaca a la revisión y las horas UTC de emisión y vencimiento. La vigencia máxima es de 24 horas y termina como máximo al cerrar ese día civil. La clave privada permanece bajo control del emisor. El servidor recibe las claves públicas aprobadas y la lista explícita de cuentas piloto.
 
-`solicitudes_laborales` registra permisos y ausencias por intervalo. Su presencia o una consulta vacía carecen de valor como prueba de cobertura completa del piloto. `condiciones_importacion` conserva evidencia histórica por fecha y no acredita el día de una apertura nueva. En esta revisión no consta una fuente vigente que certifique esa cobertura.
+El [módulo de servidor](../server/fichaje/acreditacion_ausencias_pruebas_v1001.mjs) puede usar un directorio privado que sea fuente vigente para todas las instancias del piloto. Solo el operador responsable publica o revoca. El proceso de lectura necesita acceso para leer el registro. Publicar sustituye el documento de la cuenta y fecha en una operación atómica. Revocar crea una marca persistente por UUID, de modo que restaurar el archivo firmado anterior no reactiva la acreditación. Para emitir de nuevo se requiere comprobar la fuente y usar un UUID distinto. La falta de acceso al registro, una firma inválida, la expiración y una cuenta ajena bloquean el lector. Una ausencia aprobada en SQL también bloquea aunque exista una firma vigente.
 
-El mecanismo propuesto es una acreditación firmada y de alcance diario, mantenida por la persona responsable del registro de ausencias que Allcalor designe y revisada por dirección técnica. Debe identificar empresa, usuario, fecha civil en `Europe/Madrid`, fuente contrastada, emisor, vigencia y referencia de revisión. Una ausencia nueva, una revocación o el fin de vigencia invalida la acreditación. El proveedor privado de `acreditarAusencias` verificará la firma y la coincidencia del alcance antes de devolver cobertura completa. La propuesta deja ese proveedor sin activar. La apertura conserva `ZX_CONDICIONES_NO_VERIFICADAS` hasta disponer de esa evidencia y de lectura completa del historial en la transacción autorizada.
+Estas son las operaciones del módulo, para su uso desde el proceso privado del piloto y desde el puesto autorizado de firma:
+
+```js
+import {
+  crearAcreditadorAusencias,
+  crearRegistroAcreditacionesAusencias,
+  firmarAcreditacionAusencias
+} from "./server/fichaje/acreditacion_ausencias_pruebas_v1001.mjs";
+import {crearLectorCoberturaCanonica} from "./server/fichaje/cobertura_apertura_canonica_v1001.mjs";
+
+const registro = crearRegistroAcreditacionesAusencias(rutaPrivadaAbsoluta);
+// Emisor autorizado. datosRevisados contiene version, id, empresa_id, usuario_id, fecha,
+// emisor, referencia, emitida_en y vence_en. La clave privada se carga solo en este puesto.
+await registro.publicar(firmarAcreditacionAusencias(datosRevisados, clavePrivadaEd25519));
+// Revocación o corrección en el registro autorizado.
+await registro.revocar(idDeLaAcreditacionRetirada);
+
+// Servidor. Esta ruta recibe solo la lista del piloto y las claves públicas de los emisores.
+const acreditarAusencias = crearAcreditadorAusencias({
+  emisores: clavesPublicasPorEmisor,
+  usuariosPiloto,
+  leerVigente: registro.leerVigente
+});
+const leerCoberturaLaboral = crearLectorCoberturaCanonica({acreditarAusencias});
+```
+
+Inyectar `leerCoberturaLaboral` en `crearLectorContextoApertura` únicamente cuando se aprueben el emisor, las cuentas piloto, el registro privado compartido y el alcance de lectura con el rol real. Cada intento consulta la vigencia actual. Una revocación bloquea las lecturas siguientes y exige revisar las operaciones que ya estuvieran en curso. El proceso permanece aislado hasta esa validación y la autorización del transporte.

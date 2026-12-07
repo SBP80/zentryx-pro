@@ -5,7 +5,9 @@ on:
     paths:
       - '.github/workflows/test-contexto-apertura-fichaje.yml'
       - 'server/fichaje/*apertura*.mjs'
+      - 'server/fichaje/acreditacion_ausencias_pruebas_v1001.mjs'
       - 'sql/pendientes/SQL_COBERTURA_APERTURA_PRUEBAS_V1.sql'
+      - 'sql/pendientes/SQL_RETIRAR_COBERTURA_APERTURA_PRUEBAS_V1.sql'
       - 'sql/pendientes/SQL_PREFLIGHT_COBERTURA_APERTURA_PRUEBAS_V1.sql'
       - 'sql/pruebas/SQL_ESTADO_AVISOS_AUSENCIAS_V3.sql'
       - 'server/fichaje/condiciones_laborales_candidato_v1001.mjs'
@@ -14,6 +16,7 @@ on:
       - 'pruebas/fichaje-local/original-v1001/estado.mjs'
       - 'pruebas/fichaje-local/original-v1001/motor.mjs'
       - 'tests/fichaje/contexto_apertura_pruebas.test.mjs'
+      - 'tests/fichaje/acreditacion_ausencias_pruebas.test.mjs'
       - 'tests/fichaje/fixture_*_transaccional_v1.sql'
       - 'tests/fichaje/fixture_pausas_v1.sql'
       - 'tests/fichaje/fixture_cobertura_apertura_v1.sql'
@@ -22,7 +25,9 @@ on:
     paths:
       - '.github/workflows/test-contexto-apertura-fichaje.yml'
       - 'server/fichaje/*apertura*.mjs'
+      - 'server/fichaje/acreditacion_ausencias_pruebas_v1001.mjs'
       - 'sql/pendientes/SQL_COBERTURA_APERTURA_PRUEBAS_V1.sql'
+      - 'sql/pendientes/SQL_RETIRAR_COBERTURA_APERTURA_PRUEBAS_V1.sql'
       - 'sql/pendientes/SQL_PREFLIGHT_COBERTURA_APERTURA_PRUEBAS_V1.sql'
       - 'sql/pruebas/SQL_ESTADO_AVISOS_AUSENCIAS_V3.sql'
       - 'server/fichaje/condiciones_laborales_candidato_v1001.mjs'
@@ -31,6 +36,7 @@ on:
       - 'pruebas/fichaje-local/original-v1001/estado.mjs'
       - 'pruebas/fichaje-local/original-v1001/motor.mjs'
       - 'tests/fichaje/contexto_apertura_pruebas.test.mjs'
+      - 'tests/fichaje/acreditacion_ausencias_pruebas.test.mjs'
       - 'tests/fichaje/fixture_*_transaccional_v1.sql'
       - 'tests/fichaje/fixture_pausas_v1.sql'
       - 'tests/fichaje/fixture_cobertura_apertura_v1.sql'
@@ -78,4 +84,4 @@ jobs:
       - name: Probar lector de apertura
         env:
           ZX_TEST_DATABASE_URL: postgresql://postgres:local_fixture_only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/zx_contexto_test
-        run: node --test tests/fichaje/contexto_apertura_pruebas.test.mjs
+        run: node --test tests/fichaje/contexto_apertura_pruebas.test.mjs tests/fichaje/acreditacion_ausencias_pruebas.test.mjs

@@ -1,8 +1,13 @@
 // PostgreSQL efímero. Preparar con los fixtures de pausas, cierre y apertura, en ese orden.
 import assert from "node:assert/strict";
-import {readFile} from "node:fs/promises";
+import {generateKeyPairSync} from "node:crypto";
+import {mkdtemp, readFile, rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 import {after, before, test} from "node:test";
 import pg from "pg";
+import {crearAcreditadorAusencias, crearRegistroAcreditacionesAusencias, firmarAcreditacionAusencias}
+  from "../../server/fichaje/acreditacion_ausencias_pruebas_v1001.mjs";
 import {crearAperturaCandidata} from "../../server/fichaje/apertura_transaccional_candidato_v1001.mjs";
 import {crearLectorCoberturaCanonica} from "../../server/fichaje/cobertura_apertura_canonica_v1001.mjs";
 import {crearLectorContextoApertura} from "../../server/fichaje/contexto_apertura_pruebas_v1001.mjs";
@@ -108,6 +113,7 @@ async function instalarDiagnostico(dia) {
 }
 const calendarioInvalido = {codigo: "ZX_CALENDARIO_INVALIDO"};
 const propuesta = () => sql("../../sql/pendientes/SQL_COBERTURA_APERTURA_PRUEBAS_V1.sql");
+const retirada = () => sql("../../sql/pendientes/SQL_RETIRAR_COBERTURA_APERTURA_PRUEBAS_V1.sql");
 const preflight = () => sql("../../sql/pendientes/SQL_PREFLIGHT_COBERTURA_APERTURA_PRUEBAS_V1.sql");
 const rolLector = "zx_fichaje_cobertura_lector";
 const rolPropietario = "zx_fichaje_cobertura_propietario";
@@ -119,14 +125,25 @@ async function verificarRolesAusentes() {
   assert.deepEqual(inicio, {apertura: null, lector: null, propietario: null});
 }
 
+async function verificarCatalogoInicial() {
+  await verificarRolesAusentes();
+  const {rows: [inicio]} = await db.query(`SELECT to_regclass('public.control_fichajes_config') AS control,
+    to_regclass('public.solicitudes_laborales') AS solicitudes, to_regnamespace('zx_fichaje_cobertura_pruebas') AS esquema`);
+  assert.deepEqual(inicio, {control: null, solicitudes: null, esquema: null});
+}
+
 async function prepararInstalacion() {
   const ddl = await propuesta();
-  await verificarRolesAusentes();
+  await verificarCatalogoInicial();
   await db.query("SET zx_fichaje.proyecto_pruebas = 'vgjojudvojnhmnmmlhnz'");
   try {
+    const inventario = (await db.query(await preflight())).flatMap(resultado => resultado.rows);
+    assert.equal(inventario.find(fila => fila.relacion === "public.control_fichajes_config")?.existe, false);
+    assert.equal(inventario.find(fila => fila.relacion === "public.solicitudes_laborales")?.existe, false);
     for (const [cambio, error] of [
-      ["ALTER TABLE public.solicitudes_laborales RENAME TO fixture_tabla_ausente", /faltan estructuras canónicas/],
-      ["ALTER TABLE public.solicitudes_laborales DROP CONSTRAINT solicitudes_laborales_pkey", /clave, RLS o política/],
+      ["CREATE TABLE public.solicitudes_laborales (id uuid PRIMARY KEY)", /instalación parcial/],
+      ["ALTER DEFAULT PRIVILEGES FOR ROLE zx_fixture_instalador GRANT SELECT ON TABLES TO zx_fichaje_escritura_prueba",
+        /permisos por defecto en tablas nuevas/],
       ["GRANT SELECT ON public.usuarios TO PUBLIC", /acceso directo o privilegios generales/],
       ["ALTER DEFAULT PRIVILEGES FOR ROLE zx_fixture_instalador GRANT EXECUTE ON FUNCTIONS TO zx_fichaje_escritura_prueba",
         /permisos de cobertura inesperados/],
@@ -139,7 +156,7 @@ async function prepararInstalacion() {
       } finally {
         await db.query("ROLLBACK");
       }
-      await verificarRolesAusentes();
+      await verificarCatalogoInicial();
     }
     await db.query("SET ROLE zx_fixture_instalador");
     await db.query(ddl);
@@ -331,9 +348,7 @@ async function prepararCanonico() {
 
 enTransaccion("control canónico: mapeo completo, decimales y exclusión de otras filas", async () => {
   await prepararCanonico();
-  await insertarControl(uid, [false, ...datosControl.slice(1)]);
-  await insertarControl(uid, [null, ...datosControl.slice(1)]);
-  await insertarControl(otraCuenta);
+  await insertarControl(otraCuenta, [false, ...datosControl.slice(1)]);
   await solicitud("aprobada", fecha, fecha, null, null, otraCuenta);
   await solicitud("pendiente", fecha, fecha);
   await solicitud("rechazada", fecha, fecha);
@@ -349,11 +364,16 @@ enTransaccion("control canónico: mapeo completo, decimales y exclusión de otra
 
 enTransaccion("control canónico: duplicado, inactivo o límite ausente bloquean el lector", async () => {
   await prepararCanonico();
+  await db.query("SAVEPOINT fixture_duplicado");
+  await assert.rejects(insertarControl(), {code: "23505"});
+  await db.query("ROLLBACK TO SAVEPOINT fixture_duplicado");
+  await db.query("ALTER TABLE public.control_fichajes_config DROP CONSTRAINT control_fichajes_config_usuario_id_key");
   await insertarControl();
   assert.equal((await leerPrivado()).controles.length, 2);
   await assert.rejects(leerCanonico(), noVerificadas);
   await db.query("UPDATE public.control_fichajes_config SET activo = false WHERE usuario_id = $1", [uid]);
   await assert.rejects(leerCanonico(), noVerificadas);
+  await db.query("DELETE FROM public.control_fichajes_config WHERE usuario_id = $1", [uid]);
   await insertarControl(uid, [true, "07:15", "16:30", 0, 9, null, 45, 11.5]);
   await assert.rejects(leerCanonico(), noVerificadas);
   await db.query("UPDATE public.control_fichajes_config SET max_descanso_min = 18, max_jornada_horas = 0 WHERE activo IS TRUE");
@@ -483,20 +503,52 @@ test("el preflight es de solo lectura y muestra propietarios, claves y acceso ef
   }
 });
 
-test("la instalación preserva claves, índices, propietarios y políticas canónicas", async () => {
+test("la instalación aplica claves, índice y propietario canónicos con permisos mínimos", async () => {
   const {rows: [metadatos]} = await db.query(`SELECT
     (SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'public.control_fichajes_config'::regclass AND contype = 'p') AS control_pk,
     (SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'public.solicitudes_laborales'::regclass AND contype = 'p') AS solicitudes_pk,
     (SELECT relowner::regrole::text FROM pg_class WHERE oid = 'public.solicitudes_laborales'::regclass) AS propietario,
-    to_regclass('public.fixture_control_usuario_idx') IS NOT NULL AS mantiene_indice,
-    EXISTS(SELECT FROM pg_policy WHERE polrelid = 'public.solicitudes_laborales'::regclass AND polname = 'fixture_solicitudes_existe') AS mantiene_politica,
-    has_column_privilege($1, 'public.solicitudes_laborales', 'nota_fixture', 'SELECT') AS dato_ajeno,
+    to_regclass('public.idx_control_fichajes_config_usuario') IS NOT NULL AS mantiene_indice,
+    has_table_privilege('authenticated', 'public.solicitudes_laborales', 'SELECT,INSERT,UPDATE,DELETE') AS acceso_web,
+    has_column_privilege($1, 'public.solicitudes_laborales', 'nombre', 'SELECT') AS dato_ajeno,
     has_column_privilege($1, 'public.solicitudes_laborales', 'usuario_id', 'SELECT') AS dato_necesario,
     has_schema_privilege($1, 'zx_fichaje_cobertura_pruebas', 'CREATE') AS puede_crear,
     has_function_privilege('zx_fichaje_apertura_prueba', $2, 'EXECUTE') AS apertura_puede_ejecutar`, [rolPropietario, funcionCobertura]);
   assert.deepEqual(metadatos, {control_pk: "PRIMARY KEY (id)", solicitudes_pk: "PRIMARY KEY (id)",
-    propietario: "zx_fixture_instalador", mantiene_indice: true, mantiene_politica: true, dato_ajeno: false,
+    propietario: "zx_fixture_instalador", mantiene_indice: true, acceso_web: false, dato_ajeno: false,
     dato_necesario: true, puede_crear: false, apertura_puede_ejecutar: false});
+});
+
+test("el catálogo instalado coincide con los campos y valores por defecto acreditados", async () => {
+  const {rows} = await db.query(`SELECT c.relname AS tabla, a.attname AS columna, format_type(a.atttypid, a.atttypmod) AS tipo,
+    a.attnotnull AS requerida, pg_get_expr(d.adbin, d.adrelid) AS defecto
+    FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+    LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+    WHERE c.oid IN ('public.control_fichajes_config'::regclass, 'public.solicitudes_laborales'::regclass)
+      AND a.attnum > 0 AND NOT a.attisdropped ORDER BY c.relname, a.attnum`);
+  const inventario = {
+    control_fichajes_config: [
+      ["id", "uuid", true, "gen_random_uuid()"], ["usuario_id", "text", true], ["activo", "boolean", false, "true"],
+      ["hora_entrada", "time without time zone", false, "'08:00:00'::time without time zone"],
+      ["hora_salida", "time without time zone", false, "'17:00:00'::time without time zone"],
+      ["margen_entrada_min", "integer", false, "15"], ["margen_salida_min", "integer", false, "15"],
+      ["max_descanso_min", "integer", false, "30"], ["max_comida_min", "integer", false, "60"],
+      ["max_jornada_horas", "numeric", false, "12"], ["avisar_usuario", "boolean", false, "true"],
+      ["avisar_admin", "boolean", false, "true"], ["crear_incidencias", "boolean", false, "true"],
+      ["geolocalizacion_app_abierta", "boolean", false, "false"], ["updated_at", "timestamp with time zone", false, "now()"]
+    ],
+    solicitudes_laborales: [
+      ["id", "uuid", true, "gen_random_uuid()"], ["usuario_id", "text", true], ["usuario", "text"], ["nombre", "text"],
+      ["tipo", "text", true], ["estado", "text", false, "'pendiente'::text"], ["fecha_inicio", "date", true],
+      ["fecha_fin", "date"], ["hora_inicio", "time without time zone"], ["hora_fin", "time without time zone"],
+      ["total_horas", "numeric", false, "0"], ["total_dias", "numeric", false, "0"], ["motivo", "text"],
+      ["respuesta_admin", "text"], ["aprobado_por", "text"], ["aprobado_at", "timestamp with time zone"],
+      ["justificante_url", "text"], ["justificante_nombre", "text"], ["created_at", "timestamp with time zone", false, "now()"]
+    ]
+  };
+  const esperado = Object.entries(inventario).flatMap(([tabla, columnas]) =>
+    columnas.map(([columna, tipo, requerida = false, defecto = null]) => ({tabla, columna, tipo, requerida, defecto})));
+  assert.deepEqual(rows, esperado);
 });
 
 test("la propuesta rechaza otro destino, reaplicación y nombre legado", async () => {
@@ -519,5 +571,63 @@ test("la propuesta rechaza otro destino, reaplicación y nombre legado", async (
     assert.deepEqual(objetos, {control: true, solicitudes: true, sin_alias: true});
   } finally {
     await instalacion.end();
+  }
+});
+
+
+enTransaccion("acreditación firmada, retirada y ausencias aprobadas en el lector real", async () => {
+  await prepararCanonico();
+  const dir = await mkdtemp(join(tmpdir(), "zx-ausencias-"));
+  try {
+    const registro = crearRegistroAcreditacionesAusencias(dir);
+    const claves = generateKeyPairSync("ed25519");
+    const acreditar = crearAcreditadorAusencias({emisores: {fixture: claves.publicKey}, usuariosPiloto: [uid],
+      leerVigente: registro.leerVigente, reloj: () => Date.parse(ahora)});
+    const datos = {version: 1, id: id(501), empresa_id: empresa, usuario_id: uid, fecha, emisor: "fixture",
+      referencia: "ensayo-1", emitida_en: hora("08:00"), vence_en: hora("18:00")};
+    await assert.rejects(leerCanonico(peticion, acreditar), noVerificadas);
+    const documento = firmarAcreditacionAusencias(datos, claves.privateKey);
+    await registro.publicar(documento);
+    assert.equal((await leerCanonico(peticion, acreditar)).condiciones.ausencias_verificadas, true);
+    await solicitud("aprobada", fecha, fecha, "14:00", "15:00");
+    await assert.rejects(leerCanonico(peticion, acreditar), noVerificadas);
+    await db.query("DELETE FROM public.solicitudes_laborales WHERE usuario_id = $1", [uid]);
+    await registro.revocar(datos.id);
+    await registro.publicar(documento);
+    await assert.rejects(leerCanonico(peticion, acreditar), noVerificadas);
+  } finally {
+    await rm(dir, {recursive: true, force: true});
+  }
+});
+
+test("la retirada y reinstalación conservan las tablas, las claves, las políticas previas y los datos", async () => {
+  const {rows: [control]} = await db.query(`INSERT INTO public.control_fichajes_config (usuario_id) VALUES ($1)
+    RETURNING id, activo, hora_entrada, hora_salida, max_jornada_horas, geolocalizacion_app_abierta`, [uid]);
+  const {rows: [permiso]} = await db.query(`INSERT INTO public.solicitudes_laborales (usuario_id,tipo,fecha_inicio)
+    VALUES ($1,'otros','2026-12-04') RETURNING id, estado, total_dias`, [uid]);
+  assert.match(control.id, /^[a-f0-9-]{36}$/);
+  assert.match(permiso.id, /^[a-f0-9-]{36}$/);
+  assert.deepEqual([control.activo, control.hora_entrada, control.hora_salida, control.max_jornada_horas,
+    control.geolocalizacion_app_abierta, permiso.estado, permiso.total_dias], [true, "08:00:00", "17:00:00", "12", false, "pendiente", "0"]);
+  await db.query(`CREATE POLICY fixture_solicitudes_previa ON public.solicitudes_laborales FOR SELECT TO authenticated USING (false);
+    SET zx_fichaje.proyecto_pruebas = 'vgjojudvojnhmnmmlhnz'; SET ROLE zx_fixture_instalador`);
+  try {
+    await db.query(await retirada());
+    const {rows: [sinLector]} = await db.query(`SELECT to_regrole($1) IS NULL AS sin_lector,
+      to_regrole($2) IS NULL AS sin_propietario, to_regnamespace('zx_fichaje_cobertura_pruebas') IS NULL AS sin_esquema`,
+    [rolLector, rolPropietario]);
+    assert.deepEqual(sinLector, {sin_lector: true, sin_propietario: true, sin_esquema: true});
+    await db.query("BEGIN; ALTER TABLE public.solicitudes_laborales DROP CONSTRAINT solicitudes_laborales_pkey");
+    await assert.rejects(db.query(await propuesta()), {message: /clave, RLS o política/});
+    await db.query("ROLLBACK");
+    await db.query(await propuesta());
+    const {rows: [existentes]} = await db.query(`SELECT
+      (SELECT id FROM public.control_fichajes_config WHERE usuario_id = $1) AS control,
+      (SELECT id FROM public.solicitudes_laborales WHERE usuario_id = $1) AS solicitud,
+      EXISTS (SELECT FROM pg_policy WHERE polrelid = 'public.solicitudes_laborales'::regclass
+        AND polname = 'fixture_solicitudes_previa') AS politica`, [uid]);
+    assert.deepEqual(existentes, {control: control.id, solicitud: permiso.id, politica: true});
+  } finally {
+    await db.query("ROLLBACK; RESET ROLE; RESET zx_fichaje.proyecto_pruebas");
   }
 });

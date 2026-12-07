@@ -1,5 +1,6 @@
 -- Propuesta pendiente, exclusivamente Supabase Pruebas. Ver procedimiento y preflight.
--- Las tablas canónicas deben existir con el DDL contrastado. Esta fase solo añade acceso de lectura.
+-- Instala las tablas canónicas vacías si faltan ambas y añade el lector privado en la misma transacción.
+-- DDL de catálogo contrastado en la PR #6, comentario 7468516779 (07/12/2026).
 BEGIN;
 SET LOCAL search_path = pg_catalog;
 SET LOCAL lock_timeout = '3s';
@@ -28,8 +29,56 @@ BEGIN
      OR to_regrole('zx_fichaje_cobertura_lector') IS NOT NULL THEN
     RAISE EXCEPTION 'ZX revisar objeto legado o instalación previa';
   END IF;
-  IF to_regclass('public.control_fichajes_config') IS NULL OR to_regclass('public.solicitudes_laborales') IS NULL THEN
-    RAISE EXCEPTION 'ZX faltan estructuras canónicas con DDL acreditado';
+  IF (to_regclass('public.control_fichajes_config') IS NULL) <> (to_regclass('public.solicitudes_laborales') IS NULL) THEN
+    RAISE EXCEPTION 'ZX instalación parcial de las tablas canónicas';
+  END IF;
+  IF to_regclass('public.control_fichajes_config') IS NULL THEN
+    CREATE TABLE public.control_fichajes_config (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      usuario_id text NOT NULL UNIQUE,
+      activo boolean DEFAULT true,
+      hora_entrada time DEFAULT '08:00:00',
+      hora_salida time DEFAULT '17:00:00',
+      margen_entrada_min integer DEFAULT 15,
+      margen_salida_min integer DEFAULT 15,
+      max_descanso_min integer DEFAULT 30,
+      max_comida_min integer DEFAULT 60,
+      max_jornada_horas numeric DEFAULT 12,
+      avisar_usuario boolean DEFAULT true,
+      avisar_admin boolean DEFAULT true,
+      crear_incidencias boolean DEFAULT true,
+      geolocalizacion_app_abierta boolean DEFAULT false,
+      updated_at timestamptz DEFAULT now()
+    );
+    CREATE INDEX idx_control_fichajes_config_usuario ON public.control_fichajes_config (usuario_id);
+    CREATE TABLE public.solicitudes_laborales (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      usuario_id text NOT NULL,
+      usuario text,
+      nombre text,
+      tipo text NOT NULL,
+      estado text DEFAULT 'pendiente',
+      fecha_inicio date NOT NULL,
+      fecha_fin date,
+      hora_inicio time,
+      hora_fin time,
+      total_horas numeric DEFAULT 0,
+      total_dias numeric DEFAULT 0,
+      motivo text,
+      respuesta_admin text,
+      aprobado_por text,
+      aprobado_at timestamptz,
+      justificante_url text,
+      justificante_nombre text,
+      created_at timestamptz DEFAULT now()
+    );
+    ALTER TABLE public.control_fichajes_config ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE public.solicitudes_laborales ENABLE ROW LEVEL SECURITY;
+    REVOKE ALL ON public.control_fichajes_config, public.solicitudes_laborales
+      FROM PUBLIC, anon, authenticated, service_role;
+    IF EXISTS (SELECT FROM pg_class c, aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
+      WHERE c.oid IN ('public.control_fichajes_config'::regclass, 'public.solicitudes_laborales'::regclass)
+        AND a.grantee <> c.relowner) THEN RAISE EXCEPTION 'ZX permisos por defecto en tablas nuevas'; END IF;
   END IF;
   LOCK TABLE public.control_fichajes_config, public.solicitudes_laborales IN SHARE ROW EXCLUSIVE MODE;
   FOREACH tabla IN ARRAY ARRAY['public.control_fichajes_config'::regclass, 'public.solicitudes_laborales'::regclass] LOOP
@@ -37,11 +86,17 @@ BEGIN
        OR EXISTS (SELECT 1 FROM pg_inherits WHERE inhparent = tabla OR inhrelid = tabla)
        OR NOT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid
          WHERE k.conrelid = tabla AND k.contype = 'p' AND k.convalidated AND a.attname = 'id'
-           AND a.attnum > 0 AND NOT a.attisdropped AND a.attnotnull AND k.conkey = ARRAY[a.attnum])
+           AND a.attnum > 0 AND NOT a.attisdropped AND a.attnotnull AND a.atttypid = 'uuid'::regtype
+           AND k.conkey = ARRAY[a.attnum])
        OR EXISTS (SELECT 1 FROM pg_policy WHERE polrelid = tabla AND polcmd IN ('r', '*') AND 0 = ANY(polroles)) THEN
       RAISE EXCEPTION 'ZX clave, RLS o política pública incompatible en %', tabla;
     END IF;
   END LOOP;
+  IF NOT EXISTS (SELECT FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid
+      WHERE k.conrelid = 'public.control_fichajes_config'::regclass AND k.contype = 'u' AND k.convalidated
+        AND a.attname = 'usuario_id' AND a.attnotnull AND k.conkey = ARRAY[a.attnum]) THEN
+    RAISE EXCEPTION 'ZX falta la unicidad canónica del control individual';
+  END IF;
   IF EXISTS (
     SELECT FROM (VALUES
       ('public.control_fichajes_config', 'usuario_id', 'text'), ('public.control_fichajes_config', 'activo', 'boolean'),
@@ -106,14 +161,14 @@ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path = pg_catalog SET row_security = on AS $lector$
 DECLARE
   claims jsonb := nullif(current_setting('request.jwt.claims', true), '')::jsonb;
-  usuario text;
+  usuario_verificado text;
   tabla regclass;
   rol oid := (SELECT oid FROM pg_roles WHERE rolname = current_user);
   controles jsonb;
   solicitudes record;
   calendario jsonb;
 BEGIN
-  usuario := zx_fichaje_cobertura_pruebas.usuario_autorizado();
+  usuario_verificado := zx_fichaje_cobertura_pruebas.usuario_autorizado();
   IF current_setting('transaction_isolation') <> 'serializable' OR p_fecha IS NULL OR NOT isfinite(p_fecha) THEN
     RETURN NULL;
   END IF;
@@ -134,7 +189,7 @@ BEGIN
       margen_salida_min AS margen_salida, max_descanso_min AS descanso_max,
       max_comida_min AS comida_max, max_jornada_horas AS jornada_max_horas
     FROM public.control_fichajes_config
-    WHERE usuario_id = usuario AND activo IS TRUE
+    WHERE usuario_id = usuario_verificado AND activo IS TRUE
     LIMIT 2
   ) c;
 
@@ -151,13 +206,13 @@ BEGIN
     OR (s.tipo = 'asuntos_propios' AND s.hora_inicio IS NULL)
   ), false) AS intervalos_verificados INTO solicitudes
     FROM public.solicitudes_laborales s
-    WHERE s.usuario_id = usuario
+    WHERE s.usuario_id = usuario_verificado
       AND s.estado IS DISTINCT FROM 'pendiente' AND s.estado IS DISTINCT FROM 'rechazada'
       AND (p_fecha BETWEEN s.fecha_inicio AND s.fecha_fin OR s.fecha_inicio IS NULL OR s.fecha_fin IS NULL
         OR NOT isfinite(s.fecha_inicio) OR NOT isfinite(s.fecha_fin) OR s.fecha_fin < s.fecha_inicio);
 
   calendario := zx_rls_privado.estado_avisos_pruebas_v1();
-  RETURN jsonb_build_object('usuario_id', usuario, 'empresa_id', 'allcalor-pruebas',
+  RETURN jsonb_build_object('usuario_id', usuario_verificado, 'empresa_id', 'allcalor-pruebas',
     'propietario', (claims->>'sub')::uuid, 'sesion_id', (claims->>'session_id')::uuid, 'fecha', p_fecha, 'controles', controles,
     'sin_solicitudes_aplicables', solicitudes.sin_solicitudes_aplicables, 'intervalos_verificados', solicitudes.intervalos_verificados,
     'calendario_completo', coalesce(calendario->'calendario_completo_verificado' = 'true'::jsonb
