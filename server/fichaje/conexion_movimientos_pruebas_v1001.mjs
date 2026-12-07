@@ -13,10 +13,10 @@ export function crearConexionMovimientosPruebas({auth, conectarApertura, conecta
   }
   const verificar = crearVerificador(auth);
   const leerCoberturaLaboral = crearLectorCoberturaCanonica({acreditarAusencias});
-  const leerContexto = crearLectorContextoApertura({leerCoberturaLaboral, cotejarHistorialConRls: true});
+  const leerContexto = crearLectorContextoApertura({leerCoberturaLaboral, cotejarHistorialConRls: true, rolAcotado: true});
   const activo = habilitar === true;
   return Object.freeze({
-    apertura: crearAperturaCandidata({verificar, conectar: conectarApertura, leerContexto, habilitar: activo}),
+    apertura: crearAperturaCandidata({verificar, conectar: conectarApertura, leerContexto, rolAcotado: true, habilitar: activo}),
     pausas: crearTransportePausas({...auth, conectar: conectarPausas, habilitar: activo}),
     cierre: crearCierreCandidato({verificar, conectar: conectarCierre, habilitar: activo})
   });

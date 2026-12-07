@@ -11,6 +11,23 @@ const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const AMBITOS = ["empresa", "local", "provincial", "autonomico", "nacional"];
 const GEO = {local: "localidad", provincial: "provincia", autonomico: "comunidad"};
 
+const CAMPOS_HORARIO = ["empresa_id", "usuario_id", "activo", "anio", "laboral_meta", "entrada", "hora_entrada",
+  "salida", "hora_salida", "descanso_min", "minutos_descanso", "precio_extra", "precio_extra_nocturna", "precio_extra_festiva"];
+
+async function leerHorarios(db, usuarioId, rolAcotado) {
+  let horario = "to_jsonb(h)";
+  if (rolAcotado) {
+    // Conserva variantes históricas de nombre sin solicitar SELECT de la fila entera.
+    const {rows} = await db.query(`SELECT attname FROM pg_attribute
+      WHERE attrelid = 'public.horarios_usuario'::regclass AND attnum > 0 AND NOT attisdropped`);
+    const disponibles = new Set(rows.map(({attname}) => attname));
+    const campos = CAMPOS_HORARIO.filter(campo => disponibles.has(campo));
+    horario = `jsonb_build_object(${campos.map(campo => `'${campo}', h.${campo}`).join(", ")})`;
+  }
+  return (await db.query(`SELECT ${horario} AS horario FROM public.horarios_usuario h
+    WHERE h.usuario_id = $1 AND h.activo IS TRUE LIMIT 2`, [usuarioId])).rows;
+}
+
 function fallar(codigo) {
   throw Object.assign(Error(codigo), {codigo});
 }
@@ -64,7 +81,7 @@ async function consultarHistorial(db, identidad) {
 }
 
 // La fuente del servidor debe acreditar la cobertura para esta identidad y fecha, en la misma conexión.
-export function crearLectorContextoApertura({leerCoberturaLaboral, cotejarHistorialConRls = false} = {}) {
+export function crearLectorContextoApertura({leerCoberturaLaboral, cotejarHistorialConRls = false, rolAcotado = false} = {}) {
   return async function leerContexto(db, {identidad, peticion}) {
     const {usuario_id, empresa_id, propietario, sesion_id} = identidad ?? {};
     if (identidad?.entorno !== "pruebas" || empresa_id !== EMPRESA ||
@@ -80,9 +97,13 @@ export function crearLectorContextoApertura({leerCoberturaLaboral, cotejarHistor
         OR row_security_active('public.festivos')) AS laboral_completa,
       NOT (row_security_active('public.jornadas') OR row_security_active('public.fichajes')) AS historial_completo`)).rows;
     // Una política que puede ocultar filas impide distinguir un resultado vacío de una lectura parcial.
-    if (entorno?.serializable !== true || entorno.laboral_completa !== true) fallar(CONDICIONES);
+    if (entorno?.serializable !== true) fallar(CONDICIONES);
+    if (rolAcotado) {
+      const {rows: [fuentes]} = await db.query("SELECT zx_fichaje_apertura_privada.fuentes_laborales_completas() AS completas");
+      if (fuentes?.completas !== true) fallar(CONDICIONES);
+    } else if (entorno.laboral_completa !== true) fallar(CONDICIONES);
     let historialAcreditado = null;
-    if (entorno.historial_completo !== true) {
+    if (rolAcotado || entorno.historial_completo !== true) {
       if (cotejarHistorialConRls !== true) fallar(HISTORIAL);
       historialAcreditado = await consultarHistorial(db, identidad);
     }
@@ -93,8 +114,7 @@ export function crearLectorContextoApertura({leerCoberturaLaboral, cotejarHistor
     const empresas = (await db.query(`SELECT empresa_id, laboral FROM public.config_empresa
       WHERE empresa_id = $1 LIMIT 2`, [empresa_id])).rows;
     // horarios_usuario se vincula al UUID de usuario resuelto por el autorizador de empresa.
-    const horarios = (await db.query(`SELECT to_jsonb(h) AS horario FROM public.horarios_usuario h
-      WHERE h.usuario_id = $1 AND h.activo IS TRUE LIMIT 2`, [usuario_id])).rows;
+    const horarios = await leerHorarios(db, usuario_id, rolAcotado);
     if (empresas.length !== 1 || horarios.length !== 1) fallar(CONDICIONES);
 
     const empresa = empresas[0];
@@ -138,7 +158,10 @@ export function crearLectorContextoApertura({leerCoberturaLaboral, cotejarHistor
     [...params, peticion.jornada_id, peticion.operacion_id])).rows;
     if (estado.fichaje_incoherente) fallar(HISTORIAL);
 
-    const jornadas = (await db.query(`SELECT to_jsonb(j) AS jornada,
+    const camposJornada = [...Object.keys(snapshot), "usuario_id", "empresa_id", "fecha", "estado", "operacion_id",
+      "config_origen", "segundos_objetivo", "segundos_trabajados", "tipo_ausencia", "minutos_justificados", "es_festivo"];
+    const jornadaJson = `jsonb_build_object(${camposJornada.map(campo => `'${campo}', j.${campo}`).join(", ")})`;
+    const jornadas = (await db.query(`SELECT ${jornadaJson} AS jornada,
       to_char(j.entrada AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS entrada,
       to_char(j.salida AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS salida,
       (SELECT count(*) FILTER (WHERE f.tipo = 'entrada') = 1

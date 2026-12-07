@@ -70,15 +70,44 @@ async function prepararBase(db) {
   await db.query(pausas.replaceAll("clock_timestamp()", relojSql));
   await db.query(await sql("../../sql/pendientes/SQL_PAUSA_TRANSPORTE_CANDIDATA_V1.sql"));
   await db.query(await sql("./fixture_ciclo_jornada_v1.sql"));
-  // Autorizaciones ficticias del punto 5. No son una propuesta de permisos remotos.
-  await db.query(`GRANT USAGE ON SCHEMA zx_rls_privado TO authenticated, zx_fichaje_apertura_prueba;
-    GRANT USAGE ON SCHEMA zx_fichaje_cobertura_pruebas TO zx_fichaje_apertura_prueba;
+  // Sustituye el rol provisional del fixture por el SQL propuesto.
+  await db.query(`DROP OWNED BY zx_fichaje_apertura_prueba;
+    DROP ROLE zx_fichaje_apertura_prueba;
+    ALTER TABLE public.config_empresa ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE public.horarios_usuario ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE public.festivos ENABLE ROW LEVEL SECURITY;
+    GRANT USAGE ON SCHEMA zx_rls_privado TO authenticated;
+    ALTER TABLE public.config_empresa OWNER TO zx_fixture_instalador;
+    ALTER TABLE public.horarios_usuario OWNER TO zx_fixture_instalador;
+    ALTER TABLE public.festivos OWNER TO zx_fixture_instalador;
+    ALTER TABLE public.usuarios OWNER TO zx_fixture_instalador;
+    ALTER TABLE public.jornadas OWNER TO zx_fixture_instalador;
+    ALTER TABLE public.fichajes OWNER TO zx_fixture_instalador;
+    GRANT USAGE ON SCHEMA zx_fichaje_retos_prueba TO zx_fixture_instalador;
+    GRANT USAGE ON SCHEMA zx_fichaje_cobertura_pruebas TO zx_fixture_instalador WITH GRANT OPTION;
     GRANT EXECUTE ON FUNCTION public.zx_historial_movimientos_pruebas_v1(), zx_rls_privado.historial_movimientos_pruebas_v1(),
-      zx_fichaje_cobertura_pruebas.cobertura_apertura_pruebas_v1(date) TO zx_fichaje_apertura_prueba;
-    GRANT SELECT ON public.config_empresa, public.horarios_usuario, public.festivos TO zx_fichaje_apertura_prueba`);
+      zx_fichaje_cobertura_pruebas.cobertura_apertura_pruebas_v1(date) TO zx_fixture_instalador WITH GRANT OPTION
+  `);
+  const instalacion = await sql("../../sql/pendientes/SQL_AUTORIZACION_APERTURA_INACTIVA_V1.sql");
+  const guardia = "BEGIN; SET LOCAL zx_fichaje.proyecto_pruebas = 'vgjojudvojnhmnmmlhnz';";
+  const preflight = await sql("../../sql/pendientes/SQL_PREFLIGHT_AUTORIZACION_APERTURA_PRUEBAS_V1.sql");
+  await db.query("SET ROLE zx_fixture_instalador");
+  const antes = await db.query(preflight);
+  assert.equal(antes[2].rows[0].empresa_pruebas, true);
+  assert.equal(antes[2].rows[0].esquema_apertura, false);
+  await assert.rejects(db.query(instalacion), {message: "ZX destino exclusivo de Pruebas no acreditado"});
+  await db.query("ROLLBACK");
+  await db.query(instalacion.replace("BEGIN;", guardia).replace("COMMIT;", "ROLLBACK;"));
+  assert.equal((await db.query("SELECT to_regrole('zx_fichaje_apertura_prueba') AS rol")).rows[0].rol, null);
+  await db.query(instalacion.replace("BEGIN;", guardia));
+  const despues = await db.query(preflight);
+  assert.equal(despues[2].rows[0].esquema_apertura, true);
+  assert.deepEqual(despues[5].rows.filter(r => !r.rolname.includes("apertura")), antes[5].rows);
+  assert.deepEqual(despues[6].rows.filter(r => !r.rolname.includes("apertura") && !r.firma.includes("uuids_libres")), antes[6].rows);
+  await db.query("RESET ROLE");
 }
 
-test("conexión de seis movimientos, con cobertura firmada, historial bajo RLS y registro local vinculado", async () => {
+test("conexión de seis movimientos, con cobertura firmada, historial bajo RLS y registro local vinculado", async t => {
   const db = await conectar();
   const directorio = await mkdtemp(join(tmpdir(), "zx-piloto-movimientos-"));
   try {
@@ -205,6 +234,84 @@ test("conexión de seis movimientos, con cobertura firmada, historial bajo RLS y
     assert.deepEqual(await total(), {jornadas: 0, fichajes: 0, extras: 0});
     await flujo.registroAusencias.publicar(firmarAcreditacionAusencias({...documento.datos, id: id(501)}, firma.privateKey));
 
+    await t.test("permisos por columna y alcance de cuenta, empresa y sesión", async () => {
+      const otro = id(82), jornadaAjena = id(601), entradaAjena = id(602);
+      const {rows: [ajena]} = await db.query(`INSERT INTO public.jornadas
+        (usuario_id, empresa_id, estado, fecha, entrada, operacion_id)
+        VALUES ($1, $2, 'abierta', $3, $4, $5) RETURNING id`, [otro, empresa, fecha, hora("08:00"), jornadaAjena]);
+      await db.query(`INSERT INTO public.fichajes (usuario_id, empresa_id, jornada_id, tipo, created_at, fecha, operacion_id)
+        VALUES ($1, $2, $3, 'entrada', $4, $4, $5)`, [otro, empresa, ajena.id, hora("08:00"), entradaAjena]);
+      // Una política histórica permisiva de PUBLIC tampoco amplía el alcance de apertura.
+      await db.query("CREATE POLICY fixture_lectura_publica ON public.jornadas FOR SELECT TO PUBLIC USING (true)");
+      const cliente = await conectarRol("zx_fichaje_apertura_prueba")();
+      async function conSesion(claimsDb, run) {
+        await cliente.query("BEGIN ISOLATION LEVEL SERIALIZABLE");
+        try {
+          await cliente.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify(claimsDb)]);
+          await run();
+        } finally {
+          await cliente.query("ROLLBACK");
+        }
+      }
+      const ver = "SELECT usuario_id FROM public.jornadas";
+      const denegar = async (consulta, params) => conSesion(claims,
+        () => assert.rejects(cliente.query(consulta, params), {code: "42501"}));
+      try {
+        await conSesion(claims, async () => {
+          assert.deepEqual((await cliente.query(ver)).rows, []);
+          assert.deepEqual((await cliente.query("SELECT id FROM public.usuarios")).rows, [{id: uid}]);
+          const {rows: [hist]} = await cliente.query("SELECT public.zx_historial_movimientos_pruebas_v1() AS datos");
+          assert.equal(hist.datos.cobertura_completa, true);
+          assert.deepEqual(hist.datos.jornadas, []);
+        });
+        await conSesion({...claims, session_id: id(92)}, async () => {
+          assert.deepEqual((await cliente.query(ver)).rows, []);
+          const {rows: [cotejo]} = await cliente.query(
+            "SELECT zx_fichaje_apertura_privada.uuids_libres($1,$2) AS libres", [id(611), id(612)]);
+          assert.equal(cotejo.libres, false);
+        });
+        await conSesion({...claims, sub: id(72)}, async () => {
+          assert.deepEqual((await cliente.query(ver)).rows, []);
+        });
+        for (const consulta of ["SELECT nombre FROM public.jornadas", "SELECT fuente_url FROM public.festivos",
+          "SELECT * FROM public.solicitudes_laborales", "SELECT * FROM public.control_fichajes_config",
+          "UPDATE public.jornadas SET estado = 'cerrada'", "DELETE FROM public.fichajes",
+          "SELECT * FROM public.jornadas_id_seq"]) await denegar(consulta);
+
+        const insertar = `INSERT INTO public.jornadas
+          (usuario_id, empresa_id, estado, fecha, entrada, created_at, operacion_id)
+          VALUES ($1, $2, 'abierta', $3, $4, $4, $5)`;
+        await denegar(insertar, [otro, empresa, fecha, hora("17:05"), id(613)]);
+        await denegar(insertar, [uid, "otra-empresa", fecha, hora("17:05"), id(613)]);
+        await denegar(insertar, [uid, empresa, fecha, hora("17:05"), entradaAjena]);
+        await denegar(`INSERT INTO public.fichajes (usuario_id, empresa_id, jornada_id, tipo, created_at, fecha, operacion_id)
+          VALUES ($1, $2, $3, 'entrada', $4, $4, $5)`, [uid, empresa, ajena.id, hora("08:00"), id(614)]);
+        for (const ids of [{jornada_id: entradaAjena}, {operacion_id: jornadaAjena}, {jornada_id: jornadaAjena}]) {
+          const resultado = await flujo.transporte.apertura({token,
+            body: {jornada_id: id(301), operacion_id: id(302), fecha: hora("07:00"), confirmar_continuacion: false, ...ids}});
+          assert.equal(resultado.status, 409);
+          assert.equal(resultado.body.codigo, "ZX_APERTURA_REQUIERE_COTEJO");
+        }
+        assert.deepEqual(await total(), {jornadas: 1, fichajes: 1, extras: 0});
+        await db.query("ALTER POLICY zx_cotejo_apertura_limite ON public.jornadas USING (false)");
+        try {
+          await conSesion(claims, async () => {
+            const {rows: [cotejo]} = await cliente.query(
+              "SELECT zx_fichaje_apertura_privada.uuids_libres($1,$2) AS libres", [id(611), id(612)]);
+            assert.equal(cotejo.libres, false);
+          });
+        } finally {
+          await db.query(`ALTER POLICY zx_cotejo_apertura_limite ON public.jornadas
+            USING (empresa_id = 'allcalor-pruebas' AND (SELECT zx_fichaje_apertura_privada.cuenta()) IS NOT NULL)`);
+        }
+      } finally {
+        await cliente.end();
+        await db.query("DROP POLICY fixture_lectura_publica ON public.jornadas");
+        await db.query("DELETE FROM public.fichajes WHERE usuario_id = $1", [otro]);
+        await db.query("DELETE FROM public.jornadas WHERE usuario_id = $1", [otro]);
+      }
+    });
+
     assert.equal((await flujo.coordinador.sincronizar()).codigo, "ZX_MOVIMIENTO_COTEJADO");
     assert.equal(envios[0].respuesta.body.codigo, "ZX_APERTURA_GUARDADA");
     perderPausa = true;
@@ -233,6 +340,46 @@ test("conexión de seis movimientos, con cobertura firmada, historial bajo RLS y
     const entradaAdicional = {jornada_id: id(301), operacion_id: id(302), fecha: hora("17:05"), confirmar_continuacion: false};
     const exigeConfirmacion = await flujo.transporte.apertura({token, body: entradaAdicional});
     assert.equal(exigeConfirmacion.body.codigo, "ZX_CONTINUACION_REQUIERE_CONFIRMACION");
+    await t.test("dos cuentas no pueden confirmar UUID cruzados simultáneamente", async () => {
+      const cuentas = [claims, {...claims, sub: id(72), session_id: id(92)}];
+      const ids = [id(621), id(622)];
+      const clientes = await Promise.all(cuentas.map(() => conectar()));
+      try {
+        await Promise.all(clientes.map(async (cliente, i) => {
+          await cliente.query("BEGIN ISOLATION LEVEL SERIALIZABLE");
+          await cliente.query("SET LOCAL ROLE zx_fichaje_apertura_prueba");
+          await cliente.query("SELECT set_config('request.jwt.claims', $1, true), set_config('zx_fixture.sesion', $2, true)",
+            [JSON.stringify(cuentas[i]), cuentas[i].session_id]);
+          assert.equal((await cliente.query("SELECT zx_fichaje_apertura_privada.uuids_libres($1,$2) AS libres", ids)).rows[0].libres, true);
+        }));
+        const jornadas = await Promise.all(clientes.map(async (cliente, i) => {
+          const {rows: [fila]} = await cliente.query(`INSERT INTO public.jornadas
+            (usuario_id, empresa_id, estado, fecha, entrada, created_at, operacion_id)
+            VALUES ($1, $2, 'abierta', $3, $4, $4, $5) RETURNING id`, [id(81 + i), empresa, fecha, hora("17:05"), ids[i]]);
+          return fila.id;
+        }));
+        const resultados = await Promise.allSettled(clientes.map(async (cliente, i) => {
+          await cliente.query(`INSERT INTO public.fichajes (usuario_id, empresa_id, jornada_id, tipo, created_at, fecha, operacion_id)
+            VALUES ($1, $2, $3, 'entrada', $4, $4, $5)`, [id(81 + i), empresa, jornadas[i], hora("17:05"), ids[1 - i]]);
+          await cliente.query("COMMIT");
+        }));
+        assert.equal(resultados.filter(r => r.status === "fulfilled").length, 1);
+        assert.equal(resultados.find(r => r.status === "rejected")?.reason.code, "40001");
+        assert.deepEqual(await total(), {jornadas: 2, fichajes: 7, extras: 1});
+      } finally {
+        await Promise.all(clientes.map(async cliente => {
+          await cliente.query("ROLLBACK");
+          await cliente.end();
+        }));
+        await db.query("DELETE FROM public.fichajes WHERE operacion_id = ANY($1::uuid[])", [ids]);
+        await db.query("DELETE FROM public.jornadas WHERE operacion_id = ANY($1::uuid[])", [ids]);
+      }
+    });
+    await db.query(`CREATE POLICY fixture_oculta_festivos ON public.festivos AS RESTRICTIVE
+      FOR SELECT TO zx_fichaje_apertura_prueba USING (false)`);
+    const calendarioParcial = await flujo.transporte.apertura({token, body: {...entradaAdicional, confirmar_continuacion: true}});
+    assert.equal(calendarioParcial.body.codigo, "ZX_CONDICIONES_NO_VERIFICADAS");
+    await db.query("DROP POLICY fixture_oculta_festivos ON public.festivos");
     await db.query(`CREATE POLICY fixture_oculta_apertura ON public.jornadas AS RESTRICTIVE
       FOR SELECT TO zx_fichaje_apertura_prueba USING (false)`);
     const incompleta = await flujo.transporte.apertura({token, body: {...entradaAdicional, confirmar_continuacion: true}});
