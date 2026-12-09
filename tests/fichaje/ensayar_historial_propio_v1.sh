@@ -34,7 +34,7 @@ GRANT EXECUTE ON FUNCTION public.zx_historial_movimientos_pruebas_v1(), zx_rls_p
 SQL
 
 if psql_local postgres < "$candidato" > "$carpeta/rechazo.log" 2>&1 ||
-   ! rg -q 'ZX destino exclusivo de Pruebas no acreditado' "$carpeta/rechazo.log"; then
+   ! grep -Fq 'ZX destino exclusivo de Pruebas no acreditado' "$carpeta/rechazo.log"; then
   cat "$carpeta/rechazo.log"
   exit 1
 fi
@@ -44,7 +44,7 @@ sed 's/^-- SET LOCAL zx_fichaje.proyecto_pruebas/SET LOCAL zx_fichaje.proyecto_p
 sed '/^BEGIN;$/a ALTER FUNCTION zx_rls_privado.historial_movimientos_pruebas_v1() RESET TimeZone;' \
   "$carpeta/ensayo.sql" > "$carpeta/catalogo_distinto.sql"
 if psql_local postgres < "$carpeta/catalogo_distinto.sql" > "$carpeta/rechazo.log" 2>&1 ||
-   ! rg -q 'ZX historial V1007 instalado distinto del validado' "$carpeta/rechazo.log"; then
+   ! grep -Fq 'ZX historial V1007 instalado distinto del validado' "$carpeta/rechazo.log"; then
   cat "$carpeta/rechazo.log"
   exit 1
 fi
