@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Historial propio | ZX Fichaje Pruebas</title>
+  <link rel="stylesheet" href="./vista.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <p>ZX Fichaje · Pruebas</p>
+      <h1>Historial propio</h1>
+    </header>
+    <p id="aviso" role="status" aria-live="polite"></p>
+    <form id="acceso" method="post">
+      <label for="correo">Correo de la cuenta ficticia</label>
+      <input id="correo" type="email" autocomplete="username" maxlength="320" required>
+      <label for="clave">Contraseña</label>
+      <input id="clave" type="password" autocomplete="current-password" maxlength="4096" required>
+      <button id="entrar" type="submit" disabled>Entrar y consultar</button>
+    </form>
+    <button id="salir" type="button" class="secundario" hidden>Cerrar sesión</button>
+    <section id="historial" aria-label="Historial de jornadas" hidden>
+      <h2>Jornadas</h2>
+      <div id="jornadas"></div>
+    </section>
+  </main>
+</body>
+</html>

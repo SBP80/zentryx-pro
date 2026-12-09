@@ -1,0 +1,24 @@
+name: Historial propio en WebKit móvil
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/test-historial-propio-webkit.yml'
+      - 'pruebas/fichaje-local/historial-propio-pruebas/**'
+      - 'pruebas/fichaje-local/src/core/acceso_historial_pruebas_v1007.mjs'
+      - 'pruebas/fichaje-local/src/core/adaptador_historial_pruebas_v1001.mjs'
+      - 'tests/fichaje/historial_propio_webkit.test.mjs'
+permissions:
+  contents: read
+jobs:
+  webkit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false playwright@1.62.1
+      - run: npx playwright install --with-deps webkit
+      - run: |
+          node --test --test-timeout=20000 tests/fichaje/historial_propio_webkit.test.mjs tests/fichaje/adaptador_historial_pruebas.test.mjs tests/fichaje/acceso_online_v1007_webkit.test.mjs

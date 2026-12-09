@@ -3,10 +3,18 @@
 export const ZX_VERSION="1007";
 const BASE="https://vgjojudvojnhmnmmlhnz.supabase.co";
 const RPC="zx_historial_movimientos_pruebas_v1";
+const RPC_PROPIO="zx_historial_propio_pruebas_v1";
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const jwt=/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 const fallo=c=>Object.assign(Error(c),{codigo:c});
-export function crearAccesoHistorialPruebas({clavePublica,fetcher=globalThis.fetch?.bind(globalThis),reloj=()=>Date.now(),origenEmisor=null}){
+export function crearAccesoHistorialPruebas(opciones){
+ return crearAcceso(opciones,RPC);
+}
+export function crearAccesoHistorialPropioPruebas({clavePublica,fetcher,reloj}){
+ const {entrar,cerrarLocal,sesion,rpc}=crearAcceso({clavePublica,fetcher,reloj},RPC_PROPIO);
+ return Object.freeze({entrar,cerrarLocal,sesion,rpc});
+}
+function crearAcceso({clavePublica,fetcher=globalThis.fetch?.bind(globalThis),reloj=()=>Date.now(),origenEmisor=null},nombreRpc){
  if(typeof clavePublica!=="string"||!/^sb_publishable_[A-Za-z0-9_-]+$/.test(clavePublica)||typeof fetcher!=="function"||typeof reloj!=="function")throw fallo("ZX_CONFIG_INVALIDA");
  if(origenEmisor!==null&&(typeof origenEmisor!=="string"||!origenEmisor.startsWith("https://")||new URL(origenEmisor).origin!==origenEmisor||globalThis.location?.origin!==origenEmisor))throw fallo("ZX_CONFIG_INVALIDA");
  let generacion=0,actual=null;
@@ -36,10 +44,10 @@ export function crearAccesoHistorialPruebas({clavePublica,fetcher=globalThis.fet
   return sesion();
  }
  async function rpc(nombre,body,g){
-  if(nombre!==RPC||!body||typeof body!=="object"||Array.isArray(body)||Object.keys(body).length!==0)throw fallo("ZX_RPC_NO_AUTORIZADA");
+  if(nombre!==nombreRpc||!body||typeof body!=="object"||Array.isArray(body)||Object.keys(body).length!==0)throw fallo("ZX_RPC_NO_AUTORIZADA");
   const s=actual,n=generacion;
   if(g!==String(n)||!vigente())throw fallo("ZX_SESION_INVALIDA");
-  const r=await peticion("/rest/v1/rpc/"+RPC,{},s.token);
+  const r=await peticion("/rest/v1/rpc/"+nombreRpc,{},s.token);
   exigir(n,s);
   if(!r.ok){if(r.status===401||r.status===403){cerrarLocal();throw fallo("ZX_SESION_INVALIDA");}throw fallo("ZX_LECTURA_NO_DISPONIBLE");}
   const d=await datos(r);exigir(n,s);return d;
