@@ -14,9 +14,10 @@ try{guardada=JSON.parse(localStorage.getItem(CLAVE_CUENTA)||"null");}catch{}
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
 const bytes=s=>Uint8Array.from(atob(s.replaceAll("-","+").replaceAll("_","/")),x=>x.charCodeAt(0));
 function botones(){
- $("vincular").hidden=servicio?.modo()!=="online"||!!reto;
+ const permisoLocal=servicio?.permisoLocalDisponible()===true;
+ $("vincular").hidden=!permisoLocal||servicio?.modo()!=="online"||!!reto;
  $("confirmar-vinculo").hidden=reto?.tipo!=="vinculo";
- $("abrir-local").hidden=!guardada||!!reto;
+ $("abrir-local").hidden=!permisoLocal||!guardada||!!reto;
  $("confirmar-local").hidden=reto?.tipo!=="local";
  for(const id of ["vincular","confirmar-vinculo","abrir-local","confirmar-local"])$(id).disabled=ocupado||((id==="vincular"||id==="confirmar-vinculo")&&!navigator.onLine);
 }
@@ -35,10 +36,11 @@ function dibuja(){
  const locales=datos.vinculaciones.length;
  $("pendientes").textContent=cotejo?.codigo==="ZX_HISTORIAL_COINCIDE"?"Historial cotejado; registros locales conservados.":Number.isInteger(cotejo?.pendientes)?cotejo.pendientes+" movimientos pendientes de envío.":locales+" movimientos guardados en este dispositivo; cotejo pendiente.";
  $("cotejar").disabled=ocupado||!navigator.onLine||servicio.modo()!=="online";botones();
- const nueva=JSON.stringify([r.estado,ocupado,datos.local.jornadas,datos.vinculaciones.length]);
+ const pausaSinRed=!navigator.onLine&&!servicio.permisoLocalDisponible();
+ const nueva=JSON.stringify([r.estado,ocupado,pausaSinRed,datos.local.jornadas,datos.vinculaciones.length]);
  if(nueva===firma)return;firma=nueva;
  $("acciones").replaceChildren();
- for(const tipo of acciones[r.estado]){const b=elemento("button",tipos[tipo]);b.type="button";b.dataset.tipo=tipo;b.disabled=ocupado;b.addEventListener("click",()=>marcar(tipo));$("acciones").append(b);}
+ for(const tipo of acciones[r.estado]){const b=elemento("button",tipos[tipo]);b.type="button";b.dataset.tipo=tipo;b.disabled=ocupado||pausaSinRed;b.addEventListener("click",()=>marcar(tipo));$("acciones").append(b);}
  $("dias").replaceChildren();
  const fechas=[...new Set(datos.local.jornadas.map(j=>j.fecha))].reverse();
  if(!fechas.length)$("dias").append(elemento("p","Sin movimientos."));

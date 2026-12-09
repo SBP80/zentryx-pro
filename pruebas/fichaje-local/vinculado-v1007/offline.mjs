@@ -2,7 +2,10 @@
 const aviso=document.getElementById("offline");
 let lista=false,revision=0;
 function pintar(){
- aviso.textContent=lista?(navigator.onLine?"Interfaz preparada para abrir sin conexión.":"Interfaz sin conexión. Puedes identificarte con un permiso local vigente."):"Apertura sin conexión todavía no confirmada.";
+ if(!lista){aviso.textContent="Apertura sin conexión todavía no confirmada.";return;}
+ if(navigator.onLine){aviso.textContent="Interfaz preparada para abrir sin conexión.";return;}
+ const emisor=window.ZX_FICHAJE_PRUEBAS_CONFIG?.claveEmisorSPKI;
+ aviso.textContent=emisor?"Interfaz sin conexión. Puedes identificarte con un permiso local vigente.":"Interfaz sin conexión. Conéctate a Internet para fichar en esta prueba.";
 }
 function version(c){return c?.scriptURL.endsWith("/sw.js?v=1007");}
 function consultar(c,reparar){

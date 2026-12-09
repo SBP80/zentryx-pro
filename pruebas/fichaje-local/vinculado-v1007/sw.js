@@ -1,6 +1,6 @@
 // ZX Fichaje V1007: solamente recursos públicos de la interfaz.
 // No guarda sesiones, credenciales, peticiones RPC ni datos de trabajadores.
-const ZX_VERSION="1007",CACHE="zx-fichaje-vinculado-real-estatico-v"+ZX_VERSION;
+const ZX_VERSION="1007",CACHE="zx-fichaje-vinculado-real-estatico-v"+ZX_VERSION+"-acceso-online";
 const archivos=[
  ["./index.html","text/html"],["./app.mjs?v=1007","javascript"],["./vista.css?v=1001","text/css"],["./config.js?v=1007","javascript"],
  ["./offline.mjs?v=1007","javascript"],["./manifest.webmanifest?v=1007","json"],["./icon.svg?v=1007","image/svg+xml"],

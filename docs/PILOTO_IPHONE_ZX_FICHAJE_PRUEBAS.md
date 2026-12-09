@@ -4,20 +4,24 @@ Destino exclusivo **Zentryx PRO Pruebas** `vgjojudvojnhmnmmlhnz`, empresa `allca
 
 ## Preparación
 
-- El catálogo del 7 de diciembre de 2026 identifica una única cuenta activa vinculada y confirmada que cumple el rol y los módulos `inicio`, `fichaje` y `horas_extra`. Tiene un horario activo compatible con los cinco bloques heredados. Hay una sesión en el catálogo, cuya validez desde Safari se confirma al iniciar la prueba. Falta su control en `control_fichajes_config`. Usar esa cuenta y completar únicamente su fila canónica cuando se aprueben sus valores.
+- La cuenta ficticia del piloto está confirmada, vinculada y marcada en Auth. Tiene horario de 08:00 a 17:00 y control individual activo. El RPC de historial exige sesión auténtica y el rol piloto de desarrollador con los módulos `inicio`, `fichaje` y `horas_extra`. La prueba con trabajadores ordinarios queda pendiente de una revisión de acceso específica. [Operación 1 verificada](https://github.com/SBP80/zentryx-pro/pull/6#issuecomment-7497203850)
 - Los roles de apertura, pausas y cierre tienen acceso a sus pasarelas previstas. Permanecen sin login ni delegación efectiva. La validación en servidor requiere conexiones separadas y autenticadas con TLS verificado. En pausas el candidato exige el rol dedicado como `session_user` y `current_user`. La composición candidata todavía carece de rutas HTTP publicadas para estos tres movimientos.
-- El calendario registrado marca festivos el 7 y el 8 de diciembre. El primer día ordinario candidato es el miércoles 9 de diciembre, sujeto a que la sesión, el día, la plantilla y la cobertura sean válidos en el momento del ensayo. La prueba se agenda después de contar con autorización y configuración.
-- Allcalor debe designar a quien revisa la fuente de ausencias, aprobar esa fuente y facilitar el identificador de emisor y la clave **pública** Ed25519. La acreditación se emite para la única cuenta y la fecha civil de Madrid. La clave privada permanece con el emisor. El emisor de retos de dispositivo cumple otra función.
+- La configuración de Storage se acotó al 9 de diciembre de 2026. Si el ensayo se agenda para otro día, hace falta aprobar el nuevo inventario y revisar ambas rutas de Storage para esa fecha civil de Madrid.
+- Allcalor designó a Sergio Barro Parejo como responsable autorizador y aprobó un inventario ficticio vacío para el 9 de diciembre. El 9 de diciembre aplazó la operación 3 y la creación de la clave Ed25519. La custodia y la firma se probaron con claves de laboratorio. El secreto real, el registro de su huella y la publicación quedan pendientes. El emisor del permiso local del dispositivo usa ES256 y cumple otra función. [Ensayo de firma](https://github.com/SBP80/zentryx-pro/pull/6#issuecomment-7498027756) · [Atajo ensayado](https://github.com/SBP80/zentryx-pro/pull/6#issuecomment-7499871376)
 
-## Registro persistente propuesto
+## Registro persistente en Pruebas
 
-El inventario de Pruebas carece de buckets y de un registro específico de acreditaciones. La propuesta usa la infraestructura existente de Supabase Storage con el bucket privado `zx-fichaje-acreditaciones-pruebas`. Su creación y las políticas de acceso requieren autorización. Las tablas canónicas conservan la configuración y las solicitudes laborales.
+El bucket privado `zx-fichaje-acreditaciones-pruebas` está creado y vacío. La migración `20261207220317` instaló tres políticas acotadas a las identidades técnicas y a las dos rutas del piloto. Las tablas canónicas conservan la configuración y las solicitudes laborales. [Operación 2 verificada](https://github.com/SBP80/zentryx-pro/pull/6#issuecomment-7497563412)
 
 El [lector de servidor](../server/fichaje/acreditacion_ausencias_pruebas_v1001.mjs) descarga dos objetos privados en cada intento. Usa una identidad técnica de lectura sin vínculo con la cuenta laboral y limita los nombres a la cuenta y fecha. `acreditaciones/<usuario_id>/<fecha>.json` contiene la acreditación firmada. `revocaciones/<usuario_id>/<fecha>.json` contiene `{"version":1,"revocadas":[]}` o la lista acumulada de UUID retirados. La lista debe existir y ser legible incluso si está vacía.
 
-La política de lectura debe limitarse al UUID Auth del lector, al bucket y a los prefijos de la cuenta aprobada. El operador de publicación necesita su propia identidad autorizada y permisos en esos mismos prefijos. La prueba previa debe demostrar que un usuario web, una cuenta distinta y el lector al intentar escribir reciben un rechazo. La sesión técnica se gestiona solo en servidor. La apertura conserva el bloqueo ante ausencia aprobada, firma inválida, caducidad o revocación.
+El lector y el publicador tienen identidades independientes. El ensayo de instalación y la verificación posterior de sus políticas pasaron 120 comprobaciones cada uno. La sesión técnica se gestiona solo en servidor. La apertura conserva el bloqueo ante ausencia aprobada, firma inválida, caducidad o revocación.
 
 El publicador autorizado mantiene un único escritor por cuenta y fecha. En una corrección agrega primero el UUID retirado al índice, conserva íntegra la lista y emite una acreditación con UUID distinto después de volver a comprobar la fuente. Las lecturas de servidor usan el índice actual sin caché. Los objetos son privados y la evidencia se conserva durante el ensayo.
+
+## Acceso online independiente
+
+V1007 permite iniciar sesión, validar el historial de la cuenta, capturar marcas locales con conexión y cotejarlas cuando el emisor del permiso offline está sin configurar. Para la prueba hace falta inyectar la clave publicable de Supabase Pruebas y usar una cuenta elegible. En ese modo se ocultan el vínculo y el acceso offline, se bloquean nuevas marcas si se pierde Internet y el envío histórico permanece desactivado. La prueba de WebKit usa una cuenta ficticia y solo admite las llamadas de Auth y del RPC de historial. Falta comprobar este acceso con una sesión real de Safari en el iPhone.
 
 ## Guion de aceptación
 
