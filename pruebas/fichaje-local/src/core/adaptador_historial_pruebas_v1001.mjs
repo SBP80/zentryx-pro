@@ -6,10 +6,17 @@ import {instanteFichaje} from "../../original-v1001/estado.mjs";
 import {planificar} from "./plan_movimientos_v1001.mjs";
 export const ZX_VERSION="1001";
 const RPC="zx_historial_movimientos_pruebas_v1";
+const RPC_PROPIO="zx_historial_propio_pruebas_v1";
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const fallo=c=>Object.assign(Error(c),{codigo:c});
 const copia=x=>JSON.parse(JSON.stringify(x));
-export function crearAdaptadorHistorial({sesion,rpc,ahora=()=>new Date().toISOString()}){
+export function crearAdaptadorHistorial(opciones){
+ return crearAdaptador(opciones,RPC);
+}
+export function crearAdaptadorHistorialPropio(opciones){
+ return crearAdaptador(opciones,RPC_PROPIO);
+}
+function crearAdaptador({sesion,rpc,ahora=()=>new Date().toISOString()},nombreRpc){
  if([sesion,rpc,ahora].some(f=>typeof f!=="function"))throw fallo("ZX_DEPENDENCIAS_INVALIDAS");
  let vinculo=null,enCurso=null,bloqueado=null;
  function acceso(){
@@ -24,7 +31,7 @@ export function crearAdaptadorHistorial({sesion,rpc,ahora=()=>new Date().toISOSt
  }
  async function consultar(s){
   exigir(s);
-  const r=copia(await rpc(RPC,{},s.generacion));
+  const r=copia(await rpc(nombreRpc,{},s.generacion));
   exigir(s);
   if(r?.version!==1||r.entorno!=="pruebas"||r.empresa_id!=="allcalor-pruebas"||r.propietario!==s.propietario||!uuid.test(r.usuario_id||"")||r.cobertura_completa!==true||r.otras_jornadas_abiertas!==false||r.escritura_permitida!==false||r.borrado_local_permitido!==false||r.sincronizacion_dispositivo_verificada!==false)throw fallo("ZX_LECTURA_NO_VERIFICADA");
   let t,l;try{t=instanteFichaje(ahora()).micro;l=instanteFichaje(r.leida_en).micro;}catch{throw fallo("ZX_LECTURA_NO_VERIFICADA");}
