@@ -1,0 +1,22 @@
+name: Historial propio ZX Fichaje Pruebas
+on:
+  pull_request:
+    branches: [codex/zx-fichaje-acceso-online-pruebas]
+    paths:
+      - '.github/workflows/test-historial-propio-pruebas.yml'
+      - 'sql/pendientes/SQL_HISTORIAL_PROPIO_TRABAJADORES_PRUEBAS_V1.sql'
+      - 'sql/pruebas/SQL_HISTORIAL_MOVIMIENTOS_PRUEBAS_V1.sql'
+      - 'tests/fichaje/*historial_propio*'
+permissions:
+  contents: read
+jobs:
+  postgres:
+    name: Aislamiento del historial con PostgreSQL 17
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: bash tests/fichaje/ensayar_historial_propio_v1.sh
