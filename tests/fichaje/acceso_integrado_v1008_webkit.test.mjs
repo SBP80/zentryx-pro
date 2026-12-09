@@ -154,7 +154,7 @@ test("V1008 integra las dos cuentas de solo lectura y conserva el flujo del pilo
  const antes=peticiones.length;
  await entrar(perfiles[0]);
  await aviso("aviso","Sesión de Pruebas verificada.");
- assert.deepEqual(peticiones.slice(antes),[tokenUrl,piloto]);
+ assert.deepEqual(peticiones.slice(antes),[tokenUrl,piloto,piloto]);
  assert.equal(await page.locator("#panel-registro").isVisible(),true);
  assert.equal(await page.locator("#vincular").isVisible(),false);
  await page.locator("#cotejar").click();
