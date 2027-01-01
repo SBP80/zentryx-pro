@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="es"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net; connect-src https://idtaamivqbiuxtjywuux.supabase.co; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Recuperar acceso · Zentryx PRO</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#08152f;color:#f5f8ff;font:17px/1.45 system-ui;padding:40px 18px}main{max-width:450px;margin:auto}section{border:1px solid #334463;border-radius:22px;background:#10223f;padding:22px;margin-top:24px}h1{font-size:27px;margin:0}p{color:#c5d5ef}label{font-weight:650}input,button{display:block;width:100%;border-radius:13px;font:inherit;padding:15px;margin:8px 0 18px}input{background:#071731;color:white;border:1px solid #839cc1}button{background:#88c6ff;border:0;color:#061a36;font-weight:800}button:disabled{opacity:.6}a{display:block;color:#9ed3ff;padding:14px 0}#nota{color:white;font-weight:650} [hidden]{display:none!important}
+</style></head>
+<body><main><b>Zentryx PRO · Producción</b><section><h1>Recuperar contraseña</h1>
+<p role="status" id="nota">Comprobando el acceso…</p>
+<form id="solicitud" hidden>
+<p>Solicita el enlace en Safari y ábrelo en Safari en este mismo iPhone. Usa una pestaña normal.</p>
+<label>Correo de propietario<input id="correo" type="email" autocomplete="email" autocapitalize="none" required></label>
+<button>Enviar enlace de recuperación</button></form>
+<form id="cambio" hidden>
+<label>Nueva contraseña<input type="password" id="clave" minlength="12" maxlength="72" autocomplete="new-password" required></label>
+<label>Repite la contraseña<input type="password" id="copia" minlength="12" maxlength="72" autocomplete="new-password" required></label>
+<button>Guardar nueva contraseña</button></form>
+<a href="index.html?acceso=propietario&amp;v=28">Volver al acceso de propietario</a>
+</section></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.8/dist/umd/supabase.js"></script>
+<script src="src/core/backend_config.js?acceso=27"></script><script src="recuperar.js?v=28"></script>
+</body></html>

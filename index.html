@@ -1224,6 +1224,7 @@ function accesoTitular(){
   <label for="zxClave">Contraseña</label>
   <input id="zxClave" type="password" autocomplete="current-password" required>
   <button class="btn" type="submit">Entrar como propietario</button>
+  <a href="recuperar.html" style="display:block;text-align:center;padding:16px;color:inherit;font-weight:700">He olvidado mi contraseña</a>
   <button type="button" class="btn btn_sec" id="zxVolver">Volver</button>
   <p role="status" aria-live="polite"></p></form>`;
   const form=document.getElementById('zxAcceso'),volver=document.getElementById('zxVolver');
@@ -1241,6 +1242,10 @@ function accesoTitular(){
       const p=c.auth.signInWithPassword({email:document.getElementById('zxCorreo').value.trim(),password:clave.value});
       clave.value='';
       const r=await p,id=r.data?.user?.id;
+      if(r.error?.code==='invalid_credentials'){
+        estado.textContent='El correo o la contraseña de Producción no coinciden. Puedes solicitar un enlace en «He olvidado mi contraseña».';
+        return;
+      }
       if(r.error||!id||r.data.user.is_anonymous!==false||r.data.session?.user?.id!==id)throw Error();
       const {data:t,error}=await c.rpc('zx_titular_actual',{});
       if(error||t?.propietario!==true||t.sujeto!==id||!t.usuario_id||!t.rol||!t.usuario||t.empresa_id!=='demo')throw Error();
@@ -1250,7 +1255,7 @@ function accesoTitular(){
       ok=true;
       location.replace('app.html?acceso=27&t='+Date.now());
     }catch{
-      estado.textContent='No se pudo confirmar la cuenta de propietario. Comprueba el correo y la contraseña de Producción.';
+      estado.textContent='No se pudo verificar el acceso de propietario. Comprueba la conexión o vuelve a entrar.';
     }finally{
       clave.value='';
       if(!ok){
