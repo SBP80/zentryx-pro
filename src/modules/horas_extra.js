@@ -51,11 +51,7 @@ function sesion(){
   catch(e){return {}}
 }
 
-function esAdmin(){
-  const s=sesion();
-  return String(s.rol||"").toLowerCase()==="administrador" ||
-         String(s.usuario||"").toLowerCase()==="admin";
-}
+function esAdmin(){return window.ZENTRYX?.esAdmin?.()===true}
 
 function limpiar(v){
   return String(v ?? "")

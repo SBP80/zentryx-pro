@@ -94,7 +94,7 @@ function fechaES(f){
 
 function rol(){return normalizar(sesion().rol || "")}
 function usuario(){return normalizar(sesion().usuario || "")}
-function esAdmin(){return rol()==="administrador" || usuario()==="admin"}
+function esAdmin(){return window.ZENTRYX?.esAdmin?.()===true}
 function puedeEntrar(){return rol()!=="invitado" && rol()!==""}
 
 function permisosSesion(){
@@ -125,6 +125,7 @@ function rolSesion(){
 }
 
 function tienePermisoMaterial(nombre){
+  if(window.ZENTRYX?.esPropietario?.()===true) return true;
   const permisos=permisosSesion();
   const clave=normalizar(nombre);
   if(permisos.has(clave)) return true;
@@ -355,7 +356,7 @@ async function pedirPinAdmin(){
         return;
       }
 
-      const admin=normalizar(r.data.rol)==="administrador" || normalizar(r.data.usuario)==="admin";
+      const admin=normalizar(r.data.rol)==="administrador" || window.ZENTRYX?.esPropietario?.(r.data.id)===true;
 
       if(!admin){
         error.textContent="Solo un administrador puede continuar.";

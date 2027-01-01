@@ -74,14 +74,9 @@ function guardar(d){
 function hoySesion(){
   return String(Date.now())+"_"+Math.random().toString(36).slice(2,8);
 }
-function esAdmin(){
-  const u=usuario();
-  const r=normalizar(u.rol);
-  return r==="administrador" || normalizar(u.usuario)==="admin";
-}
+function esAdmin(){return window.ZENTRYX?.esAdmin?.()===true}
 function esDev(){
-  const r=normalizar(usuario().rol);
-  return ["desarrollador","developer","dev"].includes(r);
+  return window.ZENTRYX?.esDesarrollador?.()===true;
 }
 function esEncargado(){
   const r=normalizar(usuario().rol);
@@ -167,19 +162,19 @@ function interpretarPeticion(texto){
   }
 
   if(contiene("crear usuario","nuevo usuario","alta usuario","añadir usuario","anadir usuario")){
-    if(!(esAdmin()||esDev())) return {tipo:"manual",busqueda:texto};
+    if(!(esAdmin())) return {tipo:"manual",busqueda:texto};
     return {tipo:"accion",modulo:"usuarios",ids:["btn_crear_usuario","btn_nuevo_usuario"],mensaje:"Voy a abrir el alta de usuario."};
   }
   if(contiene("crear vehículo","crear vehiculo","nuevo vehículo","nuevo vehiculo","añadir vehículo","anadir vehiculo")){
-    if(!(esAdmin()||esDev())) return {tipo:"manual",busqueda:texto};
+    if(!(esAdmin())) return {tipo:"manual",busqueda:texto};
     return {tipo:"accion",modulo:"vehiculos",ids:["btn_nuevo_vehiculo"],mensaje:"Voy a abrir el alta de vehículo."};
   }
   if(contiene("crear cliente","nuevo cliente","alta cliente","añadir cliente","anadir cliente")){
-    if(!(esAdmin()||esDev()||esEncargado())) return {tipo:"manual",busqueda:texto};
+    if(!(esAdmin()||esEncargado())) return {tipo:"manual",busqueda:texto};
     return {tipo:"accion",modulo:"clientes",ids:["btn_nuevo_cliente"],mensaje:"Voy a abrir el alta de cliente."};
   }
   if(contiene("crear trabajo","nuevo trabajo","alta trabajo","añadir trabajo","anadir trabajo")){
-    if(!(esAdmin()||esDev()||esEncargado())) return {tipo:"manual",busqueda:texto};
+    if(!(esAdmin()||esEncargado())) return {tipo:"manual",busqueda:texto};
     return {tipo:"accion",modulo:"trabajos",ids:["btn_nuevo_trabajo"],mensaje:"Voy a abrir un nuevo trabajo."};
   }
   if(contiene("agenda","calendario","planificación","planificacion")){
@@ -195,14 +190,14 @@ function interpretarPeticion(texto){
     return {tipo:"modulo",modulo:"clientes",mensaje:"Voy a abrir Clientes."};
   }
   if(contiene("usuario","usuarios","trabajador","empleado")){
-    if(!(esAdmin()||esDev()||esEncargado())) return {tipo:"manual",busqueda:texto};
+    if(!(esAdmin()||esEncargado())) return {tipo:"manual",busqueda:texto};
     return {tipo:"modulo",modulo:"usuarios",mensaje:"Voy a abrir Usuarios."};
   }
   if(contiene("trabajo","trabajos","obra","servicio")){
     return {tipo:"modulo",modulo:"trabajos",mensaje:"Voy a abrir Trabajos."};
   }
   if(contiene("configuración","configuracion","ajustes","empresa","módulos","modulos")){
-    if(!(esAdmin()||esDev())) return {tipo:"manual",busqueda:texto};
+    if(!(esAdmin())) return {tipo:"manual",busqueda:texto};
     return {tipo:"modulo",modulo:"configuracion",mensaje:"Voy a abrir Ajustes."};
   }
   if(contiene("manual","ayuda","cómo","como","explica","qué es","que es")){
@@ -238,7 +233,7 @@ function recomendaciones(){
     lista.push(x);
   }
 
-  if(esAdmin() || esDev()){
+  if(esAdmin()){
     if(d.sesiones<=8 && visitado("usuarios")<2){
       add({
         id:"admin_crear_usuario",

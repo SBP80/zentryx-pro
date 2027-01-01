@@ -71,10 +71,7 @@ function normalizar(v){
     .trim();
 }
 
-function esAdmin(){
-  const s=sesion();
-  return normalizar(s.rol)==="administrador" || normalizar(s.usuario)==="admin";
-}
+function esAdmin(){return window.ZENTRYX?.esAdmin?.()===true}
 
 function puedeVerVehiculos(){
   const z=zx();

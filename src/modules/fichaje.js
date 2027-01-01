@@ -53,11 +53,7 @@ function sesion(){
   catch(e){return {}}
 }
 
-function esAdmin(){
-  const s=sesion();
-  return String(s.rol||"").toLowerCase()==="administrador" ||
-         String(s.usuario||"").toLowerCase()==="admin";
-}
+function esAdmin(){return window.ZENTRYX?.esAdmin?.()===true}
 
 function puedeVerModuloVehiculos(){
   const z=window.ZENTRYX || window.ZX || null;
@@ -1007,7 +1003,7 @@ async function validarAdminOperacion(){
 
     const rol=String(r.data.rol||"").toLowerCase();
     const usuario=String(r.data.usuario||"").toLowerCase();
-    const admin=rol==="administrador" || usuario==="admin";
+    const admin=rol==="administrador" || window.ZENTRYX?.esPropietario?.(r.data.id)===true;
 
     if(!admin){
       alert("Solo administrador.");

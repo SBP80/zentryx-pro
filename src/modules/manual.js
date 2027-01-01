@@ -237,11 +237,11 @@ function usuario(){
     permisos:s.permisos || s.permissions || {}
   };
 }
-function esAdmin(u){return u.rol==="administrador" || u.rol==="admin"}
-function esDev(u){return ["desarrollador","developer","dev"].includes(u.rol)}
+function esAdmin(u){return window.ZENTRYX?.esAdmin?.()===true}
+function esDev(u){return window.ZENTRYX?.puede?.("ver","desarrollador")===true}
 function esEncargado(u){return ["encargado","responsable","jefe","supervisor"].includes(u.rol)}
 function tienePermiso(u,nombre){
-  if(esAdmin(u) || esDev(u)) return true;
+  if(esAdmin(u)) return true;
   if(Object.prototype.hasOwnProperty.call(u.permisos || {},nombre)) return u.permisos[nombre]===true;
   return false;
 }
@@ -1993,8 +1993,8 @@ function accesoModuloManual(id){
 function visiblePara(u,item){
   if(item.roles.includes("todos")) return accesoModuloManual(item.id);
   if(item.roles.includes("dev") && esDev(u)) return accesoModuloManual(item.id);
-  if(item.roles.includes("admin") && (esAdmin(u)||esDev(u))) return accesoModuloManual(item.id);
-  if(item.roles.includes("encargado") && (esEncargado(u)||esAdmin(u)||esDev(u))) return accesoModuloManual(item.id);
+  if(item.roles.includes("admin") && (esAdmin(u))) return accesoModuloManual(item.id);
+  if(item.roles.includes("encargado") && (esEncargado(u)||esAdmin(u))) return accesoModuloManual(item.id);
   return false;
 }
 function contenidos(){

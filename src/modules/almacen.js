@@ -86,11 +86,12 @@ function usuarioActual(){
   };
 }
 function esGestion(){
+  if(window.ZENTRYX?.esPropietario?.()===true) return true;
   const rol=usuarioActual().rol;
   return [
-    "administrador","admin","desarrollador","compras",
+    "administrador","compras",
     "administracion","encargado","responsable de obra"
-  ].some(x=>rol.includes(x));
+  ].includes(rol);
 }
 function permisosSesion(){
   const s=sesion();

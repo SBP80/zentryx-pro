@@ -263,7 +263,7 @@ function sesion(){
 
 function rolLocal(){return String(sesion().rol || "").toLowerCase()}
 function usuarioLocal(){return String(sesion().usuario || "").toLowerCase()}
-function esAdminLocal(){return rolLocal()==="administrador" || usuarioLocal()==="admin"}
+function esAdminLocal(){return window.ZENTRYX?.esAdmin?.()===true}
 function esEncargadoLocal(){return rolLocal()==="encargado"}
 function esGerenteLocal(){return rolLocal()==="gerente"}
 function esSupervisorLocal(){return rolLocal()==="supervisor"}
@@ -272,7 +272,7 @@ function idSesion(){return String(sesion().id || "")}
 function esMismoUsuario(u){return String(u && u.id || "")===idSesion()}
 function esRolGestion(){return esGerenteLocal() || esSupervisorLocal() || esEncargadoLocal()}
 
-function puedeEntrarUsuarios(){return !["invitado",""].includes(rolLocal()) || usuarioLocal()==="admin"}
+function puedeEntrarUsuarios(){return window.ZENTRYX?.puede?.("ver","usuarios")===true}
 function puedeCrear(){return esAdminLocal()}
 function puedeEditar(){return esAdminLocal()}
 function puedeReset(){return esAdminLocal()}
@@ -738,7 +738,7 @@ async function pedirPinConPermiso(accion,callback){
     const rol=String(u.rol || "").toLowerCase();
     const usuario=String(u.usuario || "").toLowerCase();
 
-    const admin=rol==="administrador" || usuario==="admin";
+    const admin=rol==="administrador" || window.ZENTRYX?.esPropietario?.(u.id)===true;
     const encargado=rol==="encargado";
     const gerente=rol==="gerente";
     const supervisor=rol==="supervisor";
@@ -2015,6 +2015,33 @@ function selectVia(valor){
   ]);
 }
 
+const ZX_ROLES_ASIGNABLES=Object.freeze([
+      "Administrador",
+      "Gerente",
+      "Supervisor",
+      "Encargado",
+      "Administrativo",
+      "Comercial",
+      "Técnico",
+      "Operario",
+      "Oficina",
+      "Invitado"
+    ]);
+function zxSelectorRol(u){
+  const previo=u.id ? String(u.rol||"") : "";
+  const especial=previo && !ZX_ROLES_ASIGNABLES.includes(previo);
+  const lista=especial ? [previo] : ["",...ZX_ROLES_ASIGNABLES];
+  const campo=selectSimple("u_rol","Rol",previo,lista);
+  return especial ? campo.replace('<select id="u_rol"','<select disabled id="u_rol"')+
+    '<p>Se conserva el rol actual. No se puede cambiar desde esta ficha.</p>' : campo;
+}
+function zxRolPermitido(id,antes,original,valor){
+  if(id && (!antes || String(antes.id)!==String(id) || String(antes.rol||"")!==original)) return false;
+  if(!valor) return false;
+  if(id && original===valor) return true;
+  return (!original || ZX_ROLES_ASIGNABLES.includes(original)) && ZX_ROLES_ASIGNABLES.includes(valor);
+}
+
 function formulario(u){
   const editando=!!u.id;
   ZX_USUARIOS_PERMISOS_EDITANDO=JSON.parse(JSON.stringify(zxPermisosUsuario(u)));
@@ -2064,18 +2091,7 @@ function formulario(u){
     <label class="zx_label" for="u_emergencia_observaciones">Observaciones emergencia</label>
     <textarea id="u_emergencia_observaciones" rows="4" placeholder="Observaciones emergencia">${limpiar(u.emergencia_observaciones || "")}</textarea>
 
-    ${selectSimple("u_rol","Rol",u.rol,[
-      "Administrador",
-      "Gerente",
-      "Supervisor",
-      "Encargado",
-      "Administrativo",
-      "Comercial",
-      "Técnico",
-      "Operario",
-      "Oficina",
-      "Invitado"
-    ])}
+    ${zxSelectorRol(u)}
 
     ${zxPermisosEditorHTML(u)}
 
@@ -2084,7 +2100,7 @@ function formulario(u){
   `);
 
   const guardarActual=function(){
-    guardarUsuario(u.id || null,u.foto_url || null);
+    guardarUsuario(u.id || null,u.foto_url || null,String(u.rol||""));
   };
 
   const cancelarArriba=document.getElementById("btn_cancelar_usuario_top");
@@ -2342,7 +2358,7 @@ async function cargarUsuarioAntesDeGuardar(id){
   return null;
 }
 
-async function guardarUsuario(id,fotoActual){
+async function guardarUsuario(id,fotoActual,rolOriginal){
   if(id && !puedeEditar()){
     alert("No tienes permiso para editar usuarios.");
     return;
@@ -2355,6 +2371,8 @@ async function guardarUsuario(id,fotoActual){
 
   if(!validarFormulario()) return;
 
+  const elegido=document.getElementById("u_rol").value;
+  if(!elegido){alert("Selecciona el rol del usuario.");return;}
   const usuario=document.getElementById("u_usuario").value.trim();
 
   const dup=await sb()
@@ -2374,14 +2392,31 @@ async function guardarUsuario(id,fotoActual){
   }
 
   const antes=await cargarUsuarioAntesDeGuardar(id);
+  if(!zxRolPermitido(id,antes,rolOriginal,elegido)){
+    alert("No se pudo validar el rol. Vuelve a abrir la ficha.");
+    return;
+  }
+  if(id && elegido!==rolOriginal && !confirm("¿Cambiar el rol de "+(rolOriginal||"sin asignar")+" a "+elegido+"?")) return;
 
   const file=document.getElementById("u_foto").files[0] || null;
   const nuevaFoto=await subirFoto(file,usuario);
   const datos=datosFormulario(nuevaFoto || fotoActual || null,id);
+  if(datos.rol!==elegido){alert("El rol cambió durante el guardado. Revisa la ficha.");return;}
+  const cambiosFicha={...datos};
+  if(id && elegido===rolOriginal) delete cambiosFicha.rol;
 
-  const res=id
-    ? await sb().from("usuarios").update(datos).eq("id",id)
-    : await sb().from("usuarios").insert([datos]).select("id").limit(1);
+  let res;
+  if(id){
+    const cambio=sb().from("usuarios").update(cambiosFicha).eq("id",id);
+    const condicionado=antes.rol==null ? cambio.is("rol",null) : cambio.eq("rol",antes.rol);
+    res=await condicionado.select("id").maybeSingle();
+    if(!res.error && !res.data){
+      alert("No se confirmó la actualización. Vuelve a abrir la ficha y revisa el rol.");
+      return;
+    }
+  }else{
+    res=await sb().from("usuarios").insert([datos]).select("id").limit(1);
+  }
 
   if(res.error){
     alert("Error guardando: "+res.error.message);

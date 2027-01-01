@@ -377,6 +377,7 @@ function instalarCSS(){
 }
 
 window.ZX_configLaboralReal=async function(){
+  if(window.ZENTRYX?.puede?.("ver","config_laboral")!==true) return;
   instalarCSS();
   const c=await cargarConfig(),festivos=await cargarFestivosLista(c),r=resumenFestivos(festivos),l=laboral();
   conveniosEdicion=catalogoDesdeConfig(c);

@@ -790,6 +790,7 @@ function instalarCSSDesktopV3122(){
 }
 
 window.ZX_configuracion=async function(){
+  if(window.ZENTRYX?.puede?.("ver","configuracion")!==true) return;
   instalarCSS();
   instalarCSSDesktopV3122();
 

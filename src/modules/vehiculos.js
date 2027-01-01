@@ -141,7 +141,7 @@ function fechaES(f){
 
 function rol(){return normalizar(sesion().rol || "")}
 function usuario(){return normalizar(sesion().usuario || "")}
-function esAdmin(){return rol()==="administrador" || usuario()==="admin"}
+function esAdmin(){return window.ZENTRYX?.esAdmin?.()===true}
 function puedeEntrar(){
   const z=zx();
   if(z && typeof z.puede==="function"){
@@ -476,7 +476,7 @@ async function validarPinAdministrador(){
     const s=sesion();
     const r=await sb().from("usuarios").select("id,usuario,rol,pin_hash,debe_crear_pin").eq("id",String(s.id||"")).maybeSingle();
     if(r.error || !r.data){alert("No se pudo validar el PIN.");return false}
-    if(normalizar(r.data.rol)!=="administrador" && normalizar(r.data.usuario)!=="admin"){alert("Solo administrador.");return false}
+    if(normalizar(r.data.rol)!=="administrador" && window.ZENTRYX?.esPropietario?.(r.data.id)!==true){alert("Solo administrador.");return false}
     if(r.data.debe_crear_pin || !r.data.pin_hash){alert("El administrador no tiene PIN activo.");return false}
     const seguridad=window.ZENTRYX_SECURITY;
     if(!seguridad || typeof seguridad.verifyPin!=="function"){

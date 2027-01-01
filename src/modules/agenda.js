@@ -74,10 +74,7 @@ function normalizar(v){
     .trim();
 }
 
-function esAdmin(){
-  const s=sesion();
-  return normalizar(s.rol)==="administrador" || normalizar(s.usuario)==="admin";
-}
+function esAdmin(){return window.ZENTRYX?.esAdmin?.()===true}
 
 function hoy(){
   const d=new Date();
@@ -1546,7 +1543,7 @@ async function pedirPinAdminAgenda(){
           return;
         }
 
-        const admin=normalizar(r.data.rol)==="administrador" || normalizar(r.data.usuario)==="admin";
+        const admin=normalizar(r.data.rol)==="administrador" || window.ZENTRYX?.esPropietario?.(r.data.id)===true;
         if(!admin){
           error.textContent="Solo un administrador puede borrar eventos.";
           return;

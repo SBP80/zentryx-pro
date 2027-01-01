@@ -154,7 +154,7 @@ function soloNumeros(v){return String(v ?? "").replace(/\D/g,"")}
 
 function rol(){return normalizar(sesion().rol || "")}
 function usuario(){return normalizar(sesion().usuario || "")}
-function esAdmin(){return rol()==="administrador" || usuario()==="admin"}
+function esAdmin(){return window.ZENTRYX?.esAdmin?.()===true}
 function esInvitado(){return rol()==="invitado" || rol()===""}
 function puedeEntrar(){return !esInvitado()}
 function puedeGestionar(){return esAdmin() || ["gerente","supervisor","encargado","administrativo","oficina"].includes(rol())}
@@ -247,7 +247,7 @@ async function pedirPinAdmin(accion){
         return;
       }
 
-      const admin=normalizar(r.data.rol)==="administrador" || normalizar(r.data.usuario)==="admin";
+      const admin=normalizar(r.data.rol)==="administrador" || window.ZENTRYX?.esPropietario?.(r.data.id)===true;
 
       if(!admin){
         error.textContent="Solo un administrador puede realizar esta acción.";
