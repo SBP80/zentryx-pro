@@ -68,13 +68,7 @@ function sesion(){
   catch(e){return {};}
 }
 
-function esDesarrollador(){
-  const s=sesion();
-  const rol=normalizar(s.rol);
-  const usuario=normalizar(s.usuario);
-  return rol==="desarrollador" || rol==="developer" || rol==="dev" ||
-         usuario==="desarrollador" || usuario==="developer" || usuario==="dev";
-}
+function esDesarrollador(){return window.ZENTRYX?.puede?.("ver","desarrollador")===true}
 
 function logs(){
   const l=leerJSON(LOG_KEY,[]);

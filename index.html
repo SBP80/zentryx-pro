@@ -22,7 +22,7 @@ window.ZX_APP_VERSION=ZX_APP_VERSION;
 </script>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="src/core/backend_config.js?v=1001"></script>
+<script src="src/core/backend_config.js?v=1001&acceso=27"></script>
 
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -299,7 +299,7 @@ const ZX_DEV_LAST_KEY="zentryx_dev_last_access";
 </script>
 
 <script src="src/core/security.js?v=3152&build=20260829a"></script>
-<script src="src/core/session.js?v=3157&build=20261003a"></script>
+<script src="src/core/session.js?acceso=27&v=3157&build=20261003a"></script>
 
 <script>
 let usuarioActual=null;
@@ -853,6 +853,7 @@ function pantallaLogin(){
 
   app.innerHTML=`
     <h2>Entrar</h2>
+    <button class="btn btn_sec" type="button" id="zxPropietario">Acceso de propietario</button>
     <div class="sub">Introduce tu usuario para continuar.</div>
     <label for="usuario">Usuario</label>
     <input id="usuario" placeholder="Usuario" autocomplete="username" autocapitalize="none" spellcheck="false">
@@ -860,6 +861,7 @@ function pantallaLogin(){
     <div id="msg" class="msg"></div>
   `;
 
+  document.getElementById("zxPropietario").onclick=accesoTitular;
   document.getElementById("btn_login").onclick=login;
   document.getElementById("usuario").addEventListener("keydown",function(e){if(e.key==="Enter") login()});
   setTimeout(()=>{const input=document.getElementById("usuario");if(input) input.focus()},250);
@@ -871,6 +873,7 @@ function pantallaUltimoUsuario(u){
 
   app.innerHTML=`
     <h2>Entrar</h2>
+    <button class="btn btn_sec" type="button" id="zxPropietario">Acceso de propietario</button>
     <div class="sub">Último usuario utilizado.</div>
     ${tarjetaUsuario(u)}
     <button class="btn" id="btn_continuar_ultimo">Continuar</button>
@@ -878,6 +881,7 @@ function pantallaUltimoUsuario(u){
     <div id="msg" class="msg"></div>
   `;
 
+  document.getElementById("zxPropietario").onclick=accesoTitular;
   document.getElementById("btn_continuar_ultimo").onclick=continuarUltimoUsuario;
   document.getElementById("btn_cambiar_usuario").onclick=function(){borrarUltimoUsuario();pantallaLogin()};
 }
@@ -1209,6 +1213,54 @@ async function entrar(){
   }
 }
 
+function accesoTitular(){
+  clearInterval(bloqueoTimer);
+  usuarioActual=null;
+  app.innerHTML=`<h2>Acceso de propietario</h2>
+  <div class="sub">Usa el correo y la contraseña de tu cuenta de Producción.</div>
+  <form id="zxAcceso">
+  <label for="zxCorreo">Correo electrónico</label>
+  <input id="zxCorreo" type="email" autocomplete="username" autocapitalize="none" required>
+  <label for="zxClave">Contraseña</label>
+  <input id="zxClave" type="password" autocomplete="current-password" required>
+  <button class="btn" type="submit">Entrar como propietario</button>
+  <button type="button" class="btn btn_sec" id="zxVolver">Volver</button>
+  <p role="status" aria-live="polite"></p></form>`;
+  const form=document.getElementById('zxAcceso'),volver=document.getElementById('zxVolver');
+  const boton=form.querySelector('button'),estado=form.querySelector('p');
+  volver.onclick=pantallaLogin;
+  form.onsubmit=async ev=>{
+    ev.preventDefault();
+    if(boton.disabled)return;
+    const c=cliente(),clave=document.getElementById('zxClave');
+    boton.disabled=volver.disabled=true;
+    estado.textContent='Comprobando identidad…';
+    let ok=false;
+    try{
+      if(!window.isSecureContext||c?.supabaseUrl!=='https://idtaamivqbiuxtjywuux.supabase.co')throw Error();
+      const p=c.auth.signInWithPassword({email:document.getElementById('zxCorreo').value.trim(),password:clave.value});
+      clave.value='';
+      const r=await p,id=r.data?.user?.id;
+      if(r.error||!id||r.data.user.is_anonymous!==false||r.data.session?.user?.id!==id)throw Error();
+      const {data:t,error}=await c.rpc('zx_titular_actual',{});
+      if(error||t?.propietario!==true||t.sujeto!==id||!t.usuario_id||!t.rol||!t.usuario||t.empresa_id!=='demo')throw Error();
+      const ses=await c.auth.getSession();
+      if(ses.error||ses.data?.session?.user?.id!==id||!form.isConnected||c!==cliente())throw Error();
+      if(window.ZENTRYX_createSession({id:t.usuario_id,usuario:t.usuario,nombre:t.nombre,empresa_id:t.empresa_id,rol:t.rol,activo:true})!==true)throw Error();
+      ok=true;
+      location.replace('app.html?acceso=27&t='+Date.now());
+    }catch{
+      estado.textContent='No se pudo confirmar la cuenta de propietario. Comprueba el correo y la contraseña de Producción.';
+    }finally{
+      clave.value='';
+      if(!ok){
+        try{await c.auth.signOut({scope:'local'})}catch{}
+        boton.disabled=volver.disabled=false;
+      }
+    }
+  };
+}
+
 async function iniciar(){
   clearInterval(bloqueoTimer);
 
@@ -1217,6 +1269,7 @@ async function iniciar(){
     return;
   }
 
+  if(new URLSearchParams(location.search).get("acceso")==="propietario")return accesoTitular();
   const ultimo=leerUltimoUsuario();
 
   if(ultimo && (ultimo.id || ultimo.usuario)){

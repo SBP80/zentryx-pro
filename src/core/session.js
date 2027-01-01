@@ -197,6 +197,13 @@ function broadcastSessionEvent(type){
 }
 
 function clearSession(options){
+  try{
+    if(sessionStorage.getItem('zx-propietario-v1')){
+      window.sb?.auth?.signOut?.({scope:'local'})?.catch(()=>{});
+      sessionStorage.removeItem('zx-propietario-v1');
+    }
+  }catch{}
+
   const opts=options || {};
   removeRaw(SESSION_KEY);
   removeRaw(USER_KEY);

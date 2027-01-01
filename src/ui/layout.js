@@ -91,18 +91,9 @@ function normalizar(v){
     .trim();
 }
 
-function esAdmin(){
-  const u=usuarioActual();
-  return normalizar(u.rol)==="administrador" || normalizar(u.usuario)==="admin";
-}
+function esAdmin(){return window.ZENTRYX?.esAdmin?.()===true}
 
-function esDesarrollador(){
-  const u=usuarioActual();
-  const rol=normalizar(u.rol);
-  const usuario=normalizar(u.usuario);
-  return rol==="desarrollador" || rol==="developer" || rol==="dev" ||
-         usuario==="desarrollador" || usuario==="developer" || usuario==="dev";
-}
+function esDesarrollador(){return window.ZENTRYX?.esDesarrollador?.()===true}
 
 function puedeUsarNotasRapidas(){
   const u=usuarioActual();
@@ -2500,18 +2491,7 @@ function puedeVerModulo(modulo){
   const m=MODULOS.find(function(x){return x.id===modulo});
   if(!m) return false;
 
-  // Dev nunca se delega a la regla general de administrador.
-  // Debe quedar oculto y bloqueado salvo para Desarrollador.
-  if(m.dev) return esDesarrollador();
-
-  if(zx() && typeof zx().puede==="function"){
-    return zx().puede("ver",modulo)===true;
-  }
-
-  // Respaldo para una carga incompleta del núcleo.
-  if(!moduloActivo(modulo)) return false;
-  if(!m.admin) return true;
-  return esAdmin() || esDesarrollador();
+  return zx()?.puede?.("ver",modulo)===true;
 }
 
 function modulosVisibles(){
@@ -4035,3 +4015,4 @@ window.ZENTRYX_UI_LAYOUT={
 console.log("ZENTRYX layout.js V"+ZX_VERSION+" cargado");
 
 })();
+

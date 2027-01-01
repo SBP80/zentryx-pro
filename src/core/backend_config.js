@@ -28,7 +28,7 @@ function createClient(){
     return null;
   }
 
-  const client=window.supabase.createClient(CONFIG.url,CONFIG.publishableKey);
+  const client=window.supabase.createClient(CONFIG.url,CONFIG.publishableKey,{auth:{storage:sessionStorage,storageKey:'zx-propietario-v1',detectSessionInUrl:false}});
   window.sb=client;
   window.supabaseClient=client;
   return client;
@@ -46,3 +46,4 @@ createClient();
 
 console.log("Zentryx backend_config.js V"+VERSION+" cargado");
 })();
+

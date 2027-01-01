@@ -500,20 +500,57 @@ function usuario(){
   return normalizar(usuarioActual().usuario);
 }
 
-function esDesarrollador(){
-  const r=rol();
-  const u=usuario();
+function zxRolSesion(){
+  try{
+    if(window.ZENTRYX_sessionValid?.()!==true) return "";
+    const s=sesion();
+    return s?.id && s.usuario ? normalizar(s.rol||"") : "";
+  }catch{ return ""; }
+}
 
-  return r==="desarrollador" ||
-         r==="developer" ||
-         r==="dev" ||
-         u==="desarrollador" ||
-         u==="developer" ||
-         u==="dev";
+// Confirmación remota efímera. No se guarda en la sesión local.
+let zxTitular=null,zxRevision=0;
+function zxClaveSesion(){
+  if(!zxRolSesion()) return "";
+  const s=sesion();
+  return s.empresa_id && s.created_at ? JSON.stringify([s.id,s.empresa_id,s.created_at]) : "";
+}
+function esPropietario(id){
+  const t=zxTitular;
+  return !!t && Date.now()<t.limite && t.clave===zxClaveSesion() &&
+    (id===undefined || (id!=null && String(id)===t.id));
+}
+function zxRetirarTitular(){
+  ++zxRevision;
+  if(zxTitular){
+    zxTitular=null;
+    window.ZENTRYX_UI_LAYOUT?.refrescarModulos?.();
+  }
+}
+async function comprobarTitular(){
+  const rev=++zxRevision,clave=zxClaveSesion();
+  let verificado=null;
+  try{
+    if(clave && sesion().empresa_id==="demo" && window.ZENTRYX_BACKEND_CONFIG?.url==="https://idtaamivqbiuxtjywuux.supabase.co"){
+      const r=await getSupabase()?.rpc("zx_titular_actual",{});
+      const t=r?.data,s=sesion();
+      if(!r?.error && t?.propietario===true && t.usuario_id===String(s.id) && t.empresa_id===s.empresa_id)
+        verificado={clave,id:t.usuario_id,sujeto:t.sujeto,limite:Date.now()+60000};
+    }
+  }catch{}
+  if(rev!==zxRevision) return false;
+  const anterior=!!zxTitular;
+  zxTitular=clave && clave===zxClaveSesion()?verificado:null;
+  if(anterior!==!!zxTitular) window.ZENTRYX_UI_LAYOUT?.refrescarModulos?.();
+  return esPropietario();
+}
+
+function esDesarrollador(){
+  return esPropietario() || ["desarrollador","developer","dev"].includes(zxRolSesion());
 }
 
 function esAdmin(){
-  return esDesarrollador() || rol()==="administrador" || usuario()==="admin";
+  return esPropietario() || zxRolSesion()==="administrador";
 }
 
 function esTecnicoSistema(){
@@ -728,6 +765,7 @@ function aliasModulo(nombre){
 }
 
 function moduloActivo(nombre){
+  if(esPropietario()) return true;
   const key=aliasModulo(nombre);
   const cfg=leerConfig();
 
@@ -1360,30 +1398,26 @@ const ZX_MODULOS_LEGACY_VISIBLES=new Set([
 ]);
 
 function permisosModulosUsuario(){
-  const p=usuarioActual().permisos || {};
+  const p=sesion().permisos || {};
   if(p.modulos && typeof p.modulos==="object" && !Array.isArray(p.modulos)){
     return p.modulos;
   }
   return {};
 }
 
+const ZX_TECNICOS=new Set(["diagnostico","logs","sistema","backend","offline","cache","sync","desarrollo","desarrollador"]);
 function puedeVerModuloUsuario(modulo){
   modulo=aliasModulo(modulo || "");
 
-  // El panel Dev es una excepción de seguridad: solo el rol/usuario
-  // Desarrollador puede verlo. Un Administrador normal no hereda este acceso.
-  if(modulo==="desarrollador") return esDesarrollador();
-
-  if(esDesarrollador()) return true;
+  const perfil=zxRolSesion();
+  if(!perfil || !modulo) return false;
+  if(esPropietario()) return true;
   if(!moduloActivo(modulo)) return false;
-  if(esAdmin()) return true;
-
-  // Inicio permanece disponible para cualquier usuario con sesión válida.
+  if(ZX_TECNICOS.has(modulo)) return esTecnicoSistema() && moduloActivo("desarrollador");
   if(modulo==="inicio") return true;
-  // Invitado conserva el perfil sin acceso operativo.
-  if(rol()==="invitado") return false;
-  // Ajustes queda reservado al administrador/desarrollador.
-  if(modulo==="configuracion") return false;
+  if(perfil==="invitado") return false;
+  if(["configuracion","config_laboral"].includes(modulo)) return esAdmin() && moduloActivo("configuracion");
+  if(esAdmin()) return true;
 
   const permisos=permisosModulosUsuario();
   if(Object.prototype.hasOwnProperty.call(permisos,modulo)){
@@ -1398,19 +1432,15 @@ function puede(accion,modulo){
   modulo=aliasModulo(modulo || "");
   accion=normalizar(accion || "");
 
-  if(esDesarrollador()) return true;
+  if(!zxRolSesion() || !modulo || !accion) return false;
 
-  if(["diagnostico","logs","sistema","backend","offline","cache","sync","desarrollo"].includes(modulo)){
-    return esTecnicoSistema();
-  }
-
-  if(accion==="ver"){
-    return puedeVerModuloUsuario(modulo);
-  }
-
+  if(esPropietario()) return true;
+  if(!puedeVerModuloUsuario(modulo)) return false;
+  if(accion==="ver" || (esTecnicoSistema() && ZX_TECNICOS.has(modulo))) return true;
+  if(zxRolSesion()==="invitado") return false;
   if(esAdmin()) return true;
 
-  const u=usuarioActual();
+  const u=sesion();
   const permisos=u.permisos || {};
   const acciones=permisos.acciones && typeof permisos.acciones==="object" ? permisos.acciones : {};
 
@@ -1447,7 +1477,7 @@ function aplicarTemaGuardado(){
 }
 
 function estadoTecnico(){
-  if(!esTecnicoSistema()){
+  if(!puede("ver","desarrollador")){
     return {ok:false,error:"Acceso reservado a desarrollador"};
   }
 
@@ -1582,6 +1612,24 @@ function iniciarServiciosLigeros(){
 }
 
 function bootDOM(){
+  if(sesion().empresa_id==="demo" && window.ZENTRYX_BACKEND_CONFIG?.url==="https://idtaamivqbiuxtjywuux.supabase.co"){
+    const revisar=()=>{if(!document.hidden) void comprobarTitular()};
+    window.addEventListener("pagehide",zxRetirarTitular);
+    window.addEventListener("pageshow",e=>{if(e.persisted) revisar()});
+    window.addEventListener("offline",zxRetirarTitular);
+    window.addEventListener("online",revisar);
+    window.addEventListener("storage",e=>{if(!e.key||e.key===SESSION_KEY){zxRetirarTitular();revisar()}});
+    document.addEventListener("visibilitychange",()=>document.hidden?zxRetirarTitular():revisar());
+    getSupabase()?.auth?.onAuthStateChange?.((evento,actual)=>{
+      if(evento==="SIGNED_OUT") zxRetirarTitular();
+      else if(evento==="SIGNED_IN"||evento==="USER_UPDATED"){
+        if(evento==="USER_UPDATED" || !actual?.user?.id || actual.user.id!==zxTitular?.sujeto) zxRetirarTitular();
+        setTimeout(revisar,0);
+      }
+    });
+    revisar();
+    window.setInterval(()=>{if(zxTitular && !esPropietario()) zxRetirarTitular(); else if(zxTitular && zxTitular.limite-Date.now()<20000) revisar()},5000);
+  }
   instalarFetchProtegido();
   ensureEstadoConexion();
   renderEstadoConexion(navigator.onLine ? "online" : "offline");
@@ -1603,6 +1651,8 @@ window.ZENTRYX.sesion=sesion;
 window.ZENTRYX.usuarioActual=usuarioActual;
 window.ZENTRYX.usuario=usuario;
 window.ZENTRYX.rol=rol;
+window.ZENTRYX.esPropietario=esPropietario;
+window.ZENTRYX.comprobarTitular=comprobarTitular;
 window.ZENTRYX.esAdmin=esAdmin;
 window.ZENTRYX.esDesarrollador=esDesarrollador;
 window.ZENTRYX.esTecnicoSistema=esTecnicoSistema;
@@ -1698,3 +1748,4 @@ if(document.readyState==="loading"){
 console.log("Zentryx PRO app.js V"+ZX_VERSION+" cargado");
 
 })();
+
