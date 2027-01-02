@@ -1819,7 +1819,12 @@ async function abrirFichaUsuario(u){
       ${puedeEditar() ? `<button type="button" class="zx_user_top_primary" id="f_editar_top">✏️ Editar</button>` : ``}
     </div>
 
-    <small style="display:block;text-align:right;color:#51657e">V3682</small>
+    <small style="display:block;text-align:right;color:#51657e">V3683</small>
+    ${window.ZENTRYX?.esPropietario?.(u.id)===true && window.ZENTRYX_BACKEND_CONFIG?.url==='https://idtaamivqbiuxtjywuux.supabase.co' ? `
+      <div style="display:grid;gap:8px;margin:10px 0">
+        <button type="button" class="zx_action_btn zx_blue" id="zx_res_btn">Preparar copia de archivos</button>
+        <small id="zx_res_estado" role="status">67 archivos privados · 129 MB. Mantén esta ficha abierta.</small>
+      </div>` : ""}
     ${renderFichaUsuario(u,ultimoFichaje,resumenRapido,resumenLaboralMini)}
 
     <div class="zx_ficha_acciones">
@@ -1854,6 +1859,7 @@ async function abrirFichaUsuario(u){
     if(el) el.onclick=fn;
   };
 
+  asignar("zx_res_btn",e=>window.ZXCopia.iniciar(e.currentTarget,u.id));
   asignar("f_volver_top",cerrarModal);
   asignar("f_editar_top",()=>pedirPinConPermiso("editar",()=>editarUsuario(u.id)));
   asignar("f_tel_personal",()=>menuTelefono(u.telefono_personal));
