@@ -1117,6 +1117,7 @@ function tarjetaDocumentoCliente(d){
 }
 
 async function compartirDocumentoCliente(d){
+  if(ZXArchivos.privado(d?.url)) return ZXArchivos.compartir(d.url,d.nombre);
   if(!d || !d.url) return;
   try{
     if(navigator.share){
@@ -1140,8 +1141,8 @@ async function compartirDocumentoCliente(d){
       alert("Enlace del documento copiado.");
       return;
     }
-    window.open(d.url,"_blank");
-  }catch(e){if(!e || e.name!=="AbortError") window.open(d.url,"_blank")}
+    ZXArchivos.abrir(d.url);
+  }catch(e){if(!e || e.name!=="AbortError") ZXArchivos.abrir(d.url)}
 }
 
 function pintarListaDocumentosCliente(lista,contenedor){
@@ -1320,7 +1321,7 @@ function abrirOpcionesDocumentoCliente(c,d){
     ${puedeBorrar()?`<button class="zx_btn_big zx_rojo" type="button" id="cli_doc_opts_delete">🗑️ Borrar documento</button>`:""}
   `);
   document.getElementById("cli_doc_opts_volver").onclick=function(){abrirGestorDocumentosCliente(c)};
-  document.getElementById("cli_doc_opts_ver").onclick=function(){window.open(d.url,"_blank")};
+  document.getElementById("cli_doc_opts_ver").onclick=function(){ZXArchivos.abrir(d.url)};
   document.getElementById("cli_doc_opts_share").onclick=function(){compartirDocumentoCliente(d)};
   document.getElementById("cli_doc_opts_edit").onclick=function(){editarDatosDocumentoCliente(c,d)};
   document.getElementById("cli_doc_opts_replace").onclick=function(){reemplazarDocumentoCliente(c,d)};
@@ -1364,7 +1365,7 @@ async function abrirGestorDocumentosCliente(c){
       return txt.includes(q);
     });
     pintarListaDocumentosCliente(filtrados,listaEl);
-    listaEl.querySelectorAll("[data-doc-open]").forEach(function(btn){btn.onclick=function(){const d=docs.find(function(x){return String(x.id)===String(btn.dataset.docOpen)});if(d) window.open(d.url,"_blank")}});
+    listaEl.querySelectorAll("[data-doc-open]").forEach(function(btn){btn.onclick=function(){const d=docs.find(function(x){return String(x.id)===String(btn.dataset.docOpen)});if(d) ZXArchivos.abrir(d.url)}});
     listaEl.querySelectorAll("[data-doc-more]").forEach(function(btn){btn.onclick=function(){const d=docs.find(function(x){return String(x.id)===String(btn.dataset.docMore)});if(d) abrirOpcionesDocumentoCliente(c,d)}});
   };
   if(buscar) buscar.oninput=pintar;
@@ -1388,7 +1389,7 @@ async function refrescarResumenDocumentosFicha(c){
     if(c.documento_url){
       if(count) count.textContent="1";
       box.innerHTML=`<div class="zx_cli_doc_summary_item"><span>📎</span><div><b>${limpiar(c.documento_nombre || "Documento del cliente")}</b><small>Documento actual</small></div><button type="button" data-doc-legacy-open>Ver</button></div>`;
-      const b=box.querySelector("[data-doc-legacy-open]");if(b) b.onclick=function(){window.open(c.documento_url,"_blank")};
+      const b=box.querySelector("[data-doc-legacy-open]");if(b) b.onclick=function(){ZXArchivos.abrir(c.documento_url)};
     }else{
       if(count) count.textContent="0";
       box.innerHTML=`<div class="zx_cli_ficha_vacio">Sin documentos.</div>`;
@@ -1398,7 +1399,7 @@ async function refrescarResumenDocumentosFicha(c){
   const docs=res.lista || [];
   if(count) count.textContent=String(docs.length);
   box.innerHTML=docs.length ? docs.slice(0,3).map(function(d){return `<div class="zx_cli_doc_summary_item"><span>${iconoDocumentoCliente(d)}</span><div><b>${limpiar(d.nombre || "Documento")}</b><small>${limpiar(textoTipoDocumentoCliente(d.tipo))} · ${limpiar(fechaDocumentoES(d.fecha_documento || d.created_at))}</small></div><button type="button" data-doc-summary-open="${limpiar(d.id)}">Ver</button></div>`}).join("") : `<div class="zx_cli_ficha_vacio">Sin documentos.</div>`;
-  box.querySelectorAll("[data-doc-summary-open]").forEach(function(btn){btn.onclick=function(){const d=docs.find(function(x){return String(x.id)===String(btn.dataset.docSummaryOpen)});if(d) window.open(d.url,"_blank")}});
+  box.querySelectorAll("[data-doc-summary-open]").forEach(function(btn){btn.onclick=function(){const d=docs.find(function(x){return String(x.id)===String(btn.dataset.docSummaryOpen)});if(d) ZXArchivos.abrir(d.url)}});
 }
 
 async function refrescarResumenDocumentosEdicion(c){
@@ -1859,7 +1860,7 @@ function conectarAcciones(){
   document.querySelectorAll("[data-cli-doc]").forEach(btn=>{
     btn.onclick=function(e){
       if(e) e.stopPropagation();
-      window.open(btn.dataset.cliDoc,"_blank");
+      ZXArchivos.abrir(btn.dataset.cliDoc);
     };
   });
 

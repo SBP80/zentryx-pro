@@ -477,7 +477,7 @@ function inicialUsuario(u){
 
 function avatar(u){
   if(u.foto_url){
-    return `<img class="zx_user_avatar" src="${limpiar(u.foto_url)}" alt="Foto">`;
+    return `<img class="zx_user_avatar" ${ZXArchivos.atributo(u.foto_url,limpiar)} alt="Foto">`;
   }
 
   return `<div class="zx_user_avatar zx_user_avatar_empty">${inicialUsuario(u)}</div>`;
@@ -485,7 +485,7 @@ function avatar(u){
 
 function avatarMini(u){
   if(u.foto_url){
-    return `<img class="zx_user_row_avatar" src="${limpiar(u.foto_url)}" alt="Foto">`;
+    return `<img class="zx_user_row_avatar" ${ZXArchivos.atributo(u.foto_url,limpiar)} alt="Foto">`;
   }
 
   return `<div class="zx_user_row_avatar zx_user_avatar_empty">${inicialUsuario(u)}</div>`;
@@ -2941,7 +2941,7 @@ async function zxLabCompartirConvenio(c){
   const url=zxLabUrlSegura(c?.documento_url);if(!url){alert("Este convenio no tiene documento asociado.");return}
   try{const b=await zxLabBlobConvenio(c),f=new File([b],zxLabNombreDocumentoConvenio(c),{type:b.type||"application/pdf"});if(navigator.share&&(!navigator.canShare||navigator.canShare({files:[f]}))){await navigator.share({title:c?.nombre||"Convenio",files:[f]});return}}catch(e){}
   if(navigator.share){try{await navigator.share({title:c?.nombre||"Convenio",url});return}catch(e){}}
-  window.open(url,"_blank","noopener");
+  ZXArchivos.abrir(url);
 }
 async function zxLabImprimirConvenio(c){
   // Usa exactamente el mismo flujo de archivo que Compartir, ya validado en iPhone.
@@ -4224,11 +4224,11 @@ async function subirDocumentoUsuario(file,usuarioId,tipo){
 
 function vistaPreviaDocumento(d){
   if(esImagen(d.url,d.nombre)){
-    return `<img class="zx_doc_preview_img" src="${limpiar(d.url)}" alt="${limpiar(d.nombre || "Documento")}">`;
+    return `<img class="zx_doc_preview_img" ${ZXArchivos.atributo(d.url,limpiar)} alt="${limpiar(d.nombre || "Documento")}">`;
   }
 
   if(esPDF(d.url,d.nombre)){
-    return `<iframe class="zx_doc_preview_pdf" src="${limpiar(d.url)}"></iframe>`;
+    return `<iframe class="zx_doc_preview_pdf" ${ZXArchivos.atributo(d.url,limpiar)}></iframe>`;
   }
 
   return `<div class="zx_text">Vista previa no disponible para este tipo de archivo.</div>`;
@@ -4243,7 +4243,7 @@ function abrirVistaDocumento(d,u,origen="ficha"){
   `);
 
   document.getElementById("doc_preview_abrir").onclick=function(){
-    window.open(d.url,"_blank");
+    ZXArchivos.abrir(d.url);
   };
 
   document.getElementById("doc_preview_cerrar").onclick=function(){
@@ -4371,10 +4371,10 @@ async function verDniUsuario(u){
   };
 
   const b1=document.getElementById("dni_frontal_abrir");
-  if(b1 && frontal) b1.onclick=function(){window.open(frontal.url,"_blank")};
+  if(b1 && frontal) b1.onclick=function(){ZXArchivos.abrir(frontal.url)};
 
   const b2=document.getElementById("dni_trasero_abrir");
-  if(b2 && trasero) b2.onclick=function(){window.open(trasero.url,"_blank")};
+  if(b2 && trasero) b2.onclick=function(){ZXArchivos.abrir(trasero.url)};
 
   document.getElementById("dni_ir_docs").onclick=function(){
     verDocumentosUsuario(u,"dni");
@@ -4496,7 +4496,7 @@ async function verDocumentosUsuario(u,origen="ficha"){
   }
 
   document.querySelectorAll("[data-doc-open]").forEach(btn=>{
-    btn.onclick=function(){window.open(btn.dataset.docOpen,"_blank")};
+    btn.onclick=function(){ZXArchivos.abrir(btn.dataset.docOpen)};
   });
 
   document.querySelectorAll("[data-doc-preview]").forEach(btn=>{

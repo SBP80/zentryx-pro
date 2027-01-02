@@ -645,7 +645,7 @@ async function abrirBibliotecaDocumental(trabajoId){
       : `<div class="zx_tr_empty">No se encontraron documentos.</div>`;
 
     box.querySelectorAll("[data-doc-open]").forEach(btn=>{
-      btn.onclick=function(){window.open(btn.dataset.docOpen,"_blank","noopener")};
+      btn.onclick=function(){ZXArchivos.abrir(btn.dataset.docOpen)};
     });
     box.querySelectorAll("[data-doc-attach]").forEach(btn=>{
       btn.onclick=async function(){
@@ -3319,7 +3319,7 @@ async function abrirParteJornada(id,historialId){
       <button type="button" class="zx_tr_clear_text" id="tr_parte_borrar">🗑️ Borrar texto</button>
     </div>
 
-    ${archivosPrevios.filter(a=>String(a.tipo||"")==="foto" && a.url).length ? `<div class="zx_tr_part_existing"><b>Fotografías guardadas</b><div>${archivosPrevios.filter(a=>String(a.tipo||"")==="foto" && a.url).map(a=>`<img src="${limpiar(a.url)}" alt="${limpiar(a.nombre || "Foto")}">`).join("")}</div></div>` : ""}
+    ${archivosPrevios.filter(a=>String(a.tipo||"")==="foto" && a.url).length ? `<div class="zx_tr_part_existing"><b>Fotografías guardadas</b><div>${archivosPrevios.filter(a=>String(a.tipo||"")==="foto" && a.url).map(a=>`<img ${ZXArchivos.atributo(a.url,limpiar)} alt="${limpiar(a.nombre || "Foto")}">`).join("")}</div></div>` : ""}
 
     <label class="zx_tr_label">Añadir fotografías (opcional)</label>
     <div class="zx_tr_part_photo_row">
@@ -3335,7 +3335,7 @@ async function abrirParteJornada(id,historialId){
     <label class="zx_tr_label">Nombre de quien firma (opcional)</label>
     <input id="tr_parte_firmante" value="${limpiar(datosExistentes.firmante || "")}" placeholder="Nombre del cliente o responsable">
 
-    ${firmaPrevia ? `<div class="zx_tr_part_existing_signature"><b>Firma actual</b><img src="${limpiar(firmaPrevia)}" alt="Firma actual"><small>Dibuja una nueva firma para sustituirla.</small></div>` : ""}
+    ${firmaPrevia ? `<div class="zx_tr_part_existing_signature"><b>Firma actual</b><img ${ZXArchivos.atributo(firmaPrevia,limpiar)} alt="Firma actual"><small>Dibuja una nueva firma para sustituirla.</small></div>` : ""}
     <div class="zx_tr_signature_title">
       <label class="zx_tr_label">${firmaPrevia ? "Nueva firma (opcional)" : "Firma (opcional)"}</label>
       <button type="button" id="tr_parte_limpiar_firma">Limpiar</button>
@@ -4428,7 +4428,7 @@ function renderPartesJornada(hist,archivosTrabajo,t,jornadas){
 
                 ${fotos.length ? `<div class="zx_tr_part_photos">${fotos.map(x=>`<figure>
                   <button class="zx_tr_part_photo_open" onclick="ZX_tr_ver_foto('${limpiar(x.a.url)}','${limpiar(x.a.nombre || "Foto")}')">
-                    <img src="${limpiar(x.a.url)}" alt="${limpiar(x.a.nombre || "Foto")}">
+                    <img ${ZXArchivos.atributo(x.a.url,limpiar)} alt="${limpiar(x.a.nombre || "Foto")}">
                     <span>Ver foto</span>
                   </button>
                   <figcaption>${limpiar(x.a.nombre || "")}</figcaption>
@@ -4440,7 +4440,7 @@ function renderPartesJornada(hist,archivosTrabajo,t,jornadas){
                     <b>✓ Firmado${firmaInfo.nombre ? ` por ${limpiar(firmaInfo.nombre)}` : ""}</b>
                     <small>Toca para ampliar la firma</small>
                   </span>
-                  <img src="${limpiar(firmaInfo.firma)}" alt="Firma">
+                  <img ${ZXArchivos.atributo(firmaInfo.firma,limpiar)} alt="Firma">
                 </button>` : ""}
               </article>`;
             }).join("")}
@@ -5612,7 +5612,7 @@ function esImagenArchivo(a){
 function miniaturaArchivo(a){
   const url=String(a.url || a.archivo_url || "");
   if(esImagenArchivo(a) && url){
-    return `<img class="zx_tr_file_thumb" src="${limpiar(url)}" alt="" loading="lazy">`;
+    return `<img class="zx_tr_file_thumb" ${ZXArchivos.atributo(url,limpiar)} alt="" loading="lazy">`;
   }
   return `<span class="zx_tr_file_icon">${iconoArchivo(a)}</span>`;
 }
@@ -5823,8 +5823,8 @@ function htmlImpresionParte(h,tituloTrabajo){
       <div class="box"><b>Firmante</b><br>${esc(firma.nombre || "Sin firma")}</div>
     </div>
     <h2>Trabajo realizado</h2><div class="box text">${esc(texto)}</div>
-    ${fotos.length ? `<h2>Fotografías</h2><div class="photos">${fotos.map(a=>`<img src="${esc(a.url)}" alt="${esc(a.nombre || "Foto")}">`).join("")}</div>` : ""}
-    ${firma.firma ? `<h2>Firma</h2><div class="firma"><b>${esc(firma.nombre || "Cliente")}</b><img src="${esc(firma.firma)}" alt="Firma"></div>` : ""}
+    ${fotos.length ? `<h2>Fotografías</h2><div class="photos">${fotos.map(a=>`<img ${ZXArchivos.atributo(a.url,esc)} alt="${esc(a.nombre || "Foto")}">`).join("")}</div>` : ""}
+    ${firma.firma ? `<h2>Firma</h2><div class="firma"><b>${esc(firma.nombre || "Cliente")}</b><img ${ZXArchivos.atributo(firma.firma,esc)} alt="Firma"></div>` : ""}
   </main></body></html>`;
 }
 
@@ -5838,8 +5838,10 @@ async function imprimirParteJornada(historialId,trabajoId){
   }catch(e){}
   const ventana=window.open("","_blank");
   if(!ventana){alert("El navegador ha bloqueado la ventana de impresión.");return}
+  let html;
+  try {html=await ZXArchivos.imprimir(htmlImpresionParte(h,titulo));} catch {ventana.close(); ZXArchivos.aviso(); return;}
   ventana.document.open();
-  ventana.document.write(htmlImpresionParte(h,titulo));
+  ventana.document.write(html);
   ventana.document.close();
 }
 
@@ -5918,12 +5920,13 @@ function verFotoParte(url,nombre){
       <a href="${limpiar(url)}" target="_blank" rel="noopener">Abrir</a>
       <a href="${limpiar(url)}" download="${limpiar(nombre || "archivo")}">Guardar</a>
     </div>
-    <img src="${limpiar(url)}" alt="${limpiar(nombre||"Foto")}">
+    <img ${ZXArchivos.atributo(url,limpiar)} alt="${limpiar(nombre||"Foto")}">
     <b>${limpiar(nombre||"")}</b>
   </div>`);
   const m=document.getElementById("zx_modal_trabajo");if(m)m.classList.add("zx_tr_photo_fullscreen");
   document.getElementById("tr_photo_close").onclick=cerrarModal;
   document.getElementById("tr_photo_share").onclick=async function(){
+    if(ZXArchivos.privado(url)) return ZXArchivos.compartir(url,nombre);
     try{
       if(navigator.share){
         await navigator.share({title:nombre || "Archivo",url:url});
@@ -6546,6 +6549,7 @@ async function compartirArchivo(archivo){
   const url=archivo.url || archivo.archivo_url || "";
   const nombre=archivo.nombre || archivo.filename || "Archivo";
   if(!url){alert("Este archivo no tiene una dirección válida.");return}
+  if(ZXArchivos.privado(url)) return ZXArchivos.compartir(url,nombre);
   try{
     if(navigator.share){
       await navigator.share({title:nombre,text:nombre,url:url});
@@ -6556,10 +6560,10 @@ async function compartirArchivo(archivo){
       alert("Enlace copiado.");
       return;
     }
-    window.open(url,"_blank","noopener");
+    ZXArchivos.abrir(url);
   }catch(e){
     if(e && e.name==="AbortError") return;
-    window.open(url,"_blank","noopener");
+    ZXArchivos.abrir(url);
   }
 }
 
@@ -6578,7 +6582,7 @@ async function abrirMenuArchivo(archivoId,trabajoId){
   const esCompartido=refs.conocido && refs.compartido;
   modal(`
     <h2>${limpiar(nombre)}</h2>
-    ${esImagenArchivo(archivo) && url ? `<img class="zx_tr_file_preview" src="${limpiar(url)}" alt="Vista previa de ${limpiar(nombre)}">` : ""}
+    ${esImagenArchivo(archivo) && url ? `<img class="zx_tr_file_preview" ${ZXArchivos.atributo(url,limpiar)} alt="Vista previa de ${limpiar(nombre)}">` : ""}
     <div class="zx_tr_file_info"><strong>${limpiar(metaPrincipal)}</strong>${metaFecha ? `<span>${limpiar(metaFecha)}</span>` : ""}</div>
     <button class="zx_btn_big zx_azul" id="tr_file_view">👁 Ver archivo</button>
     <button class="zx_btn_big" id="tr_file_rename_btn" style="background:#ffffff!important;color:#0f2348!important;-webkit-text-fill-color:#0f2348!important;border:2px solid #b9d2f3!important;box-shadow:0 2px 8px rgba(15,35,72,.08)!important;opacity:1!important;">✏️ Renombrar</button>
@@ -6589,7 +6593,7 @@ async function abrirMenuArchivo(archivoId,trabajoId){
   `);
   document.getElementById("tr_file_close").onclick=function(){abrirFicha(archivo.trabajo_id || trabajoId)};
   document.getElementById("tr_file_view").onclick=()=>{
-    if(url) window.open(url,"_blank","noopener");
+    if(url) ZXArchivos.abrir(url);
     else alert("Este archivo no tiene una dirección válida.");
   };
   document.getElementById("tr_file_rename_btn").onclick=()=>renombrarArchivo(archivo);
