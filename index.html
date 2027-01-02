@@ -1225,16 +1225,16 @@ function accesoTitular(){
   <input id="zxClave" type="password" autocomplete="current-password" required>
   <button class="btn" type="submit">Entrar como propietario</button>
   <a href="recuperar.html" style="display:block;text-align:center;padding:16px;color:inherit;font-weight:700">He olvidado mi contraseña</a>
-  <button type="button" class="btn btn_sec" id="zxVolver">Volver</button>
+
   <p role="status" aria-live="polite"></p></form>`;
-  const form=document.getElementById('zxAcceso'),volver=document.getElementById('zxVolver');
+  const form=document.getElementById('zxAcceso');
   const boton=form.querySelector('button'),estado=form.querySelector('p');
-  volver.onclick=pantallaLogin;
+
   form.onsubmit=async ev=>{
     ev.preventDefault();
     if(boton.disabled)return;
     const c=cliente(),clave=document.getElementById('zxClave');
-    boton.disabled=volver.disabled=true;
+    boton.disabled=true;
     estado.textContent='Comprobando identidad…';
     let ok=false;
     try{
@@ -1260,7 +1260,7 @@ function accesoTitular(){
       clave.value='';
       if(!ok){
         try{await c.auth.signOut({scope:'local'})}catch{}
-        boton.disabled=volver.disabled=false;
+        boton.disabled=false;
       }
     }
   };
@@ -1268,21 +1268,19 @@ function accesoTitular(){
 
 async function iniciar(){
   clearInterval(bloqueoTimer);
-
-  if(typeof window.ZENTRYX_sessionValid==="function" && window.ZENTRYX_sessionValid()){
-    location.replace("app.html?v="+ZX_APP_VERSION+"&t="+Date.now());
-    return;
+  if(new URLSearchParams(location.search).get("acceso")!=="propietario" && window.ZENTRYX_sessionValid?.()){
+    try{
+      const c=cliente(), local=window.ZENTRYX_readSession();
+      if(sessionStorage.getItem('zx-propietario-v1') && local?.id){
+        const {data:t,error}=await c.rpc('zx_titular_actual',{});
+        if(!error && t?.propietario===true && t.usuario_id===String(local.id) && t.empresa_id==='demo' && local.empresa_id===t.empresa_id){
+          location.replace("app.html?v="+ZX_APP_VERSION+"&t="+Date.now());
+          return;
+        }
+      }
+    }catch{}
   }
-
-  if(new URLSearchParams(location.search).get("acceso")==="propietario")return accesoTitular();
-  const ultimo=leerUltimoUsuario();
-
-  if(ultimo && (ultimo.id || ultimo.usuario)){
-    pantallaUltimoUsuario(ultimo);
-    return;
-  }
-
-  pantallaLogin();
+  accesoTitular();
 }
 
 iniciar();
