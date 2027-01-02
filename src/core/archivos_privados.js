@@ -48,9 +48,38 @@ window.ZXArchivos = (() => {
   function atributo(url,esc) {
     return privado(url) ? 'data-zx-privado="'+esc(url)+'"' : 'src="'+esc(url)+'"';
   }
+  async function foto(el,url) {
+    const actual=()=>el.isConnected && el.dataset.zxPrivado===url;
+    function reintentar() {
+      if(!actual()) return;
+      const boton=document.createElement('button');
+      boton.type='button';
+      boton.className=el.className;
+      boton.style.cssText='font-size:12px;color:#114586;border:1px solid #aac6e8;padding:2px;overflow-wrap:anywhere';
+      boton.textContent='Reintentar foto';
+      boton.onclick=e=>{
+        e.stopPropagation();
+        const nueva=el.cloneNode(false);
+        nueva.removeAttribute('src');
+        boton.replaceWith(nueva);
+      };
+      el.replaceWith(boton);
+    }
+    try {
+      const [cliente,ruta]=objeto(url);
+      const {data,error}=await cliente.download(ruta);
+      if(!actual()) return;
+      if(error || !data?.size) return reintentar();
+      const local=URL.createObjectURL(data);
+      el.onload=()=>URL.revokeObjectURL(local);
+      el.onerror=()=>{ URL.revokeObjectURL(local); reintentar(); };
+      el.src=local;
+    } catch {reintentar();}
+  }
   async function cargar(el) {
     const url=el.dataset.zxPrivado;
     if(!privado(url)) return;
+    if(el.matches(".zx_user_avatar,.zx_user_row_avatar")) return foto(el,url);
     try {
       const src=await firmar(url);
       if(el.isConnected && el.dataset.zxPrivado===url) el.src=src;

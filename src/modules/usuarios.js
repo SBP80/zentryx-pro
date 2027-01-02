@@ -1819,6 +1819,7 @@ async function abrirFichaUsuario(u){
       ${puedeEditar() ? `<button type="button" class="zx_user_top_primary" id="f_editar_top">✏️ Editar</button>` : ``}
     </div>
 
+    <small style="display:block;text-align:right;color:#51657e">V3682</small>
     ${renderFichaUsuario(u,ultimoFichaje,resumenRapido,resumenLaboralMini)}
 
     <div class="zx_ficha_acciones">
