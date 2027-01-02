@@ -3563,7 +3563,7 @@ function zxAbrirAvisosPersonales(){
     '<div id="zx_modal_fichaje" class="zx_modal_fondo"><div class="zx_modal_caja">'+
     '<button type="button" class="zx_btn_big zx_gris" id="zx_aviso_cerrar">Cerrar</button>'+
     '<h2>Mis notificaciones</h2>'+
-    '<div class="zx_modal_contexto">Avisos de entrada, comida, salida y documentos semanales.</div>'+
+    '<div class="zx_modal_contexto">Registro de este dispositivo para avisos de fichaje.</div>'+
     '<p id="zx_aviso_estado" role="status" aria-live="polite">Comprobando disponibilidad...</p>'+
     '<div id="zx_aviso_identidad" hidden style="display:none">'+
     '<label class="zx_label" for="zx_aviso_correo">Correo de tu cuenta autorizada</label>'+
@@ -3636,13 +3636,13 @@ function zxAbrirAvisosPersonales(){
       if(!api.compatible()){error("Abre Zentryx PRO desde la pantalla de inicio de un dispositivo compatible.");return;}
       const auth=segura();
       if(auth){
-        const r=await auth.getSession();
+        const vinculada=window.ZX_AVISOS_SESION_DISPONIBLE?await window.ZX_AVISOS_SESION_DISPONIBLE():!!(await auth.getSession())?.data?.session;
         if(!vigente()||auth!==segura())return;
-        if(!r?.data?.session){
+        if(!vinculada){
           const local=!gestionar&&typeof api.estadoRegistroLocal==="function"?await api.estadoRegistroLocal():null;
           if(!vigente()||auth!==segura())return;
           if(local){
-            texto("Este dispositivo tiene un registro confirmado anteriormente y conserva su permiso. No necesitas verificarte para recibir avisos. El estado actual del servidor no se ha consultado.");
+            texto("El permiso sigue activo en el teléfono. El registro anterior puede haber caducado. Pulsa Gestionar notificaciones para renovarlo.");
             revisar.textContent="Gestionar notificaciones";mostrar(revisar,true,true);
             return;
           }
@@ -3655,7 +3655,7 @@ function zxAbrirAvisosPersonales(){
       if(!vigente())return;
       acceso=p;
       if(p.permiso==="denied"){texto("Permiso de notificaciones denegado. Puedes revisarlo en Ajustes del dispositivo.");mostrar(activar,false,false);mostrar(baja,true,true);}
-      else{texto("Puedes autorizar o renovar las notificaciones de este dispositivo. El permiso del navegador no confirma el registro en el servidor.");mostrar(activar,true,true);mostrar(baja,true,true);}
+      else{activar.textContent=p.permiso==="granted"?"Renovar registro":"Activar notificaciones";texto("Pulsa "+activar.textContent+" para registrar este dispositivo durante un máximo de 30 días.");mostrar(activar,true,true);mostrar(baja,true,true);}
     }catch(e){if(vigente())error(e.message||"No se pudo comprobar el dispositivo.");}
     finally{ocupado=false;cerrar.disabled=false;}
   }
@@ -3667,7 +3667,7 @@ function zxAbrirAvisosPersonales(){
       const r=await acceso.activar();
       if(!vigente())return;
       if(r?.ok!==true)throw Error("El servidor no ha confirmado el dispositivo.");
-      texto(r.simulacion===true?"Prueba correcta. No se han activado los avisos reales.":"Dispositivo registrado. Recibirás avisos cuando el servicio esté activado.");
+      texto(r.simulacion===true?"Prueba correcta. No se han activado los avisos reales.":"Dispositivo registrado. El envío de avisos se comprueba por separado.");
       mostrar(activar,true,true);activar.textContent="Renovar registro";mostrar(baja,true,true);
     }catch(e){if(vigente())error(e.message||"No se pudo registrar el dispositivo.");}
     finally{ocupado=false;cerrar.disabled=false;}

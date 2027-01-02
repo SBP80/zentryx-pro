@@ -1,4 +1,4 @@
-// ZENTRYX PRO - Transporte HTTP de avisos V1003.
+// ZENTRYX PRO - Transporte HTTP de avisos V1004.
 // Utiliza la sesión de Supabase Auth, nunca el PIN o la sesión local como credencial.
 // Admite el mismo origen (futuro NAS) o exclusivamente la Edge Function de Zentryx PRO.
 (function(){
@@ -66,7 +66,27 @@ window.ZX_crearTransporteAvisos=crearTransporte;
 // Activación explícita desde la configuración del alojamiento, una vez publicada la API.
 // No se cambia el acceso habitual ni se crea una cuenta de manera automática.
 if(window.ZX_AVISOS_API_HABILITADA===true&&!window.ZX_AVISOS_DISPOSITIVOS_TRANSPORTE&&window.isSecureContext===true){
- const auth=window.ZX_SESION_SEGURA_INFORMES;
+ const aislada=window.ZX_SESION_SEGURA_INFORMES;
+ const auth=aislada&&Object.freeze({
+  async getSession(){
+   const previa=await aislada.getSession();
+   if(previa?.data?.session)return previa;
+   try{
+    const s=window.ZENTRYX_readSession(),sb=window.sb;
+    if(window.ZENTRYX_BACKEND_CONFIG?.url!==EDGE_ZX||!window.ZENTRYX_sessionValid()||!esUUID(s?.id)||!s.created_at||!s.empresa_id||!sb?.auth?.getSession)return previa;
+    const r=await sb.auth.getSession(),user=r?.data?.session?.user,m=user?.app_metadata;
+    if(r?.error||!esUUID(user?.id)||user.role!=="authenticated"||user.is_anonymous!==false||
+       m?.zentryx_avisos_piloto!==true||m.zentryx_informes_habilitado!==true||
+       m.zentryx_usuario_id!==s.id||m.zentryx_empresa_id!==s.empresa_id)return previa;
+    const {data:t,error}=await sb.rpc("zx_titular_actual",{});
+    const actual=window.ZENTRYX_readSession();
+    if(!error&&t?.propietario===true&&t.sujeto===user.id&&t.usuario_id===s.id&&t.empresa_id===s.empresa_id&&
+       window.sb===sb&&window.ZENTRYX_sessionValid()&&actual?.id===s.id&&actual.empresa_id===s.empresa_id&&actual.created_at===s.created_at)return r;
+   }catch(_){}
+   return previa;
+  }
+ });
+ if(auth)window.ZX_AVISOS_SESION_DISPONIBLE=async()=>!!(await auth.getSession())?.data?.session;
  if(auth&&typeof window.ZENTRYX_readSession==="function"&&typeof window.ZENTRYX_sessionValid==="function"){
   window.ZX_AVISOS_DISPOSITIVOS_TRANSPORTE=crearTransporte({auth,leerSesion:window.ZENTRYX_readSession,validarSesion:window.ZENTRYX_sessionValid,origen:location.origin,fetcher:window.fetch.bind(window),backend:window.ZENTRYX_BACKEND_CONFIG});
  }
