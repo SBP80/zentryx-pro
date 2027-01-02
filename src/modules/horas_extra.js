@@ -784,7 +784,10 @@ function documentoSemana(d,extra){
     avisos.add("Revisa las marcas del "+fechaES(j.fecha)+".");
   const ordinarios=j.trabajo-j.extra;
   min+=ordinarios;
-  filas.push([fechaES(j.fecha),...[ini,b[0],c[0],fin].map(v=>marca(v,j.fecha)),formatoDuracion(ordinarios),""]);
+  const fila=[fechaES(j.fecha),...[ini,b[0],c[0],fin].map(v=>marca(v,j.fecha)),formatoDuracion(ordinarios),""];
+  fila.firma=d.firmas?.[j.id]||null;
+  if(ordinarios>0&&j.estado==="cerrada"&&Date.parse(j.entrada)<Date.parse(j.salida)&&a.length<=1&&e.length<=1&&b.length===c.length&&b.length<=1&&!avisos.has("Revisa las marcas del "+fechaES(j.fecha)+"."))fila.jornada=j;
+  filas.push(fila);
  }
  if(extra)for(const h of d.extras){
   if(!d.jornadas.some(j=>j.id===h.id&&j.fecha===h.fecha)||!valido(h.minutos)||!Number.isFinite(h.precio)||!Number.isFinite(h.importe)||h.precio<0||h.importe<0||Math.abs(h.minutos*h.precio/60-h.importe)>0.011||h.estado==="rechazada"){
@@ -793,7 +796,7 @@ function documentoSemana(d,extra){
   min+=h.minutos;cent+=Math.round(h.importe*100);
   filas.push([fechaES(h.fecha),textoTipo(h.tipo),formatoDuracion(h.minutos),formatoPrecio(h.precio),formatoDinero(h.importe),textoEstado(h.estado)]);
  }
- return {filas,extra,avisos:[...avisos],total:formatoDuracion(min)+(extra?" · "+formatoDinero(cent/100):""),
+ return {viernes:dia(d.hasta,1),filas,extra,avisos:[...avisos],total:formatoDuracion(min)+(extra?" · "+formatoDinero(cent/100):""),
   titulo:extra?"Horas extra":"Registro de jornada",persona:(extra?"":d.empresa+"   /   ")+d.nombre,
   periodo:fechaES(d.desde)+" al "+fechaES(d.hasta),archivo:(extra?"horasextras":"horasnormales")+"_"+d.desde+"_"+d.hasta+".pdf",
   columnas:extra?["Fecha","Tipo","Duración","Tarifa","Importe","Estado"]:["Fecha","Entrada","Inicio comida","Fin comida","Salida","Ordinarias","Firma"]};
@@ -806,6 +809,11 @@ function paginaSemana(doc,filas,i,n){
   let x=36;
   if(cab)c+="0.9 0.94 1 rg 36 "+(y-10)+" 770 30 re f 0.04 0.12 0.25 rg\n";
   celdas.forEach((v,k)=>{c+=txt(cortarPDF(v,Math.floor(anchos[k]/6.6)),x+5,y,10,cab);x+=anchos[k];});
+  if(!cab&&!doc.extra&&celdas.firma){
+   c+="q 0.02 0.16 0.42 RG 0.9 w 1 J 1 j\n";
+   for(const line of celdas.firma)c+=line.map(([u,v],k)=>(673+u*.118).toFixed(2)+" "+(y+14-v*.118).toFixed(2)+(k?" l":" m")).join(" ")+" S\n";
+   c+="Q\n";
+  }
   c+="0.76 0.8 0.85 RG 36 "+(y-12)+" m 806 "+(y-12)+" l S\n";
  }
  fila(doc.columnas,465,true);filas.forEach((f,j)=>fila(f,435-j*28,false));
@@ -829,6 +837,51 @@ window.ZX_misInformesSemana=function(){
  function limpiarVista(){panel.replaceChildren();while(urls.length)URL.revokeObjectURL(urls.pop());}
  function pendientes(){try{return JSON.parse(localStorage.getItem("zentryx_backend_queue")||"[]").some(x=>["fichajes","jornadas","horas_extra_pro"].includes(x.table));}catch{return true;}}
  const hoy=()=>madrid(new Date());
+ function firmar(doc,f){
+  if(!valida()||esOffline()||pendientes()){cargar();return;}
+  const box=document.createElement("dialog");
+  box.style.cssText=dlg.style.cssText+";overscroll-behavior:contain";
+  box.innerHTML=`<h3 style="margin:0">Firmar jornada</h3><p></p><canvas aria-label="Firma con el dedo" width="600" height="200" style="display:block;width:100%;height:auto;background:#f3f8ff;outline:2px solid #94b9ed;border-radius:10px;touch-action:none;user-select:none;-webkit-touch-callout:none"></canvas>
+  <p role="status">Firma con el dedo dentro del recuadro.</p>
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><button>Cancelar</button><button>Limpiar</button><button class="primario" style="flex:1">Guardar firma</button></div>`;
+  dlg.appendChild(box);
+  box.querySelector("p").textContent=doc.persona+" · "+f.slice(0,6).map((v,i)=>doc.columnas[i]+" "+v).join(" · ");
+  const cv=box.querySelector("canvas"),ctx=cv.getContext("2d"),msg=box.querySelector("[role=status]");
+  const [cancel,clear,save]=box.querySelectorAll("button");
+  let lines=[],ptr=null,num=0,busy=false,full=false;
+  ctx.lineWidth=4;ctx.lineCap="round";ctx.strokeStyle="#06296b";
+  function punto(e){
+   if(ptr!==e.pointerId||busy||full)return;
+   const r=cv.getBoundingClientRect(),coord=(v,m)=>Math.max(0,Math.min(m,Math.round(v*m)));
+   const x=coord((e.clientX-r.left)/r.width,600),y=coord((e.clientY-r.top)/r.height,200);
+   const line=lines[lines.length-1],prev=line[line.length-1];
+   if(prev&&prev[0]===x&&prev[1]===y)return;
+   if(num>=3000||lines.length>60){full=true;msg.textContent="Firma demasiado larga. Pulsa Limpiar y repite.";return;}
+   if(prev){ctx.beginPath();ctx.moveTo(...prev);ctx.lineTo(x,y);ctx.stroke();}
+   line.push([x,y]);num++;
+  }
+  cv.onpointerdown=e=>{if(ptr!==null||busy||full)return;e.preventDefault();cv.setPointerCapture(e.pointerId);ptr=e.pointerId;lines.push([]);punto(e);};
+  cv.onpointermove=punto;
+  cv.onpointerup=e=>{punto(e);if(ptr===e.pointerId)ptr=null;};
+  cv.onpointercancel=cv.onlostpointercapture=e=>{if(ptr===e.pointerId){ptr=null;full=true;msg.textContent="Trazo interrumpido. Pulsa Limpiar y repite.";}};
+  clear.onclick=()=>{ptr=null;lines=[];num=0;full=false;ctx.clearRect(0,0,600,200);msg.textContent="Firma con el dedo.";};
+  cancel.onclick=()=>box.close();box.oncancel=e=>{if(busy)e.preventDefault();};
+  box.onclose=()=>{lines=[];box.remove();};
+  save.onclick=async()=>{
+   if(busy||ptr!==null||full)return;
+   const trazos=lines.filter(l=>l.length>1);
+   if(trazos.reduce((n,l)=>n+l.length,0)<3){msg.textContent="Falta la firma.";return;}
+   if(!valida()){box.close();dlg.close();return;}
+   if(esOffline()||pendientes()){msg.textContent="Conéctate y sincroniza antes de firmar.";return;}
+   busy=save.disabled=clear.disabled=cancel.disabled=true;msg.textContent="Guardando…";
+   try{
+    const {data,error}=await sb().rpc("zx_firmar_jornada_v1",{p_viernes:doc.viernes,p_ficha:f.jornada,p_trazos:trazos});
+    if(error||typeof data!=="boolean")throw Error();
+    box.close();if(dlg.open)await cargar();
+   }catch{busy=save.disabled=clear.disabled=cancel.disabled=false;msg.textContent="No se pudo confirmar la firma. Cancela y vuelve a consultar la jornada.";}
+  };
+  box.showModal();
+ }
  function vista(doc,completo){
   const card=document.createElement("article");panel.appendChild(card);
   card.innerHTML="<h3>"+doc.titulo+"</h3>";
@@ -836,6 +889,12 @@ window.ZX_misInformesSemana=function(){
   if(doc.avisos.length)aviso(doc.avisos.join(" "));
   if(!doc.filas.length){if(!doc.avisos.length)aviso("Sin registros en este periodo.");return;}
   aviso(doc.total);
+  if(!doc.extra)for(const f of doc.filas){
+   if(f.firma){aviso(f[0]+" · "+f[1]+" · Firmada");continue;}
+   if(!f.jornada||f.jornada.fecha>hoy())continue;
+   const b=document.createElement("button");b.style.cssText="margin:8px 0;width:100%";b.textContent="Firmar "+f[0]+" · "+f[1]+" – "+f[4];
+   b.onclick=()=>firmar(doc,f);card.appendChild(b);
+  }
   const det=document.createElement("details");det.innerHTML="<summary>Vista previa</summary>";
   for(const f of doc.filas){
    const fila=document.createElement("p");fila.style.borderTop="1px solid #dde6ef";fila.style.paddingTop="8px";
@@ -843,6 +902,7 @@ window.ZX_misInformesSemana=function(){
   }
   card.appendChild(det);
   if(!completo||doc.avisos.length)return;
+  if(!doc.extra&&doc.filas.some(f=>!f.firma))aviso("Hay jornadas sin firmar. El PDF dejará esos espacios en blanco.");
   const blob=crearPDFHorasExtra(doc.filas,doc),url=URL.createObjectURL(blob);urls.push(url);
   const link=document.createElement("a");link.href=url;link.download=doc.archivo;link.textContent="Guardar PDF";link.className="primario";
   function permitir(ev){if(!valida()||pendientes()){ev.preventDefault();dlg.close();return false;}return true;}
@@ -865,7 +925,7 @@ window.ZX_misInformesSemana=function(){
    if(!valida()){dlg.close();return;}
    if(esOffline()||pendientes()){panel.textContent="Conéctate y sincroniza los fichajes antes de preparar los informes.";return;}
    panel.textContent="Consultando jornadas…";
-   const {data:d,error}=await sb().rpc("zx_mi_semana_v1",{p_viernes:viernes});
+   const {data:d,error}=await sb().rpc("zx_semana_firmada_v1",{p_viernes:viernes});
    if(!dlg.open||n!==turno)return;
    if(!valida()){dlg.close();return;}
    if(error||d?.usuario_id!==s.id||d.empresa_id!==s.empresa_id||d.desde!==desde||d.hasta!==hasta||!d.nombre||!d.empresa||pendientes())throw Error();
