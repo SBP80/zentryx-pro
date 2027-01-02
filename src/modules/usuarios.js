@@ -1819,10 +1819,11 @@ async function abrirFichaUsuario(u){
       ${puedeEditar() ? `<button type="button" class="zx_user_top_primary" id="f_editar_top">✏️ Editar</button>` : ``}
     </div>
 
-    <small style="display:block;text-align:right;color:#51657e">V3683</small>
+    <small style="display:block;text-align:right;color:#51657e">V3684</small>
     ${window.ZENTRYX?.esPropietario?.(u.id)===true && window.ZENTRYX_BACKEND_CONFIG?.url==='https://idtaamivqbiuxtjywuux.supabase.co' ? `
       <div style="display:grid;gap:8px;margin:10px 0">
         <button type="button" class="zx_action_btn zx_blue" id="zx_res_btn">Preparar copia de archivos</button>
+        <label style="font-size:14px"><input type="checkbox" id="zx_res_partes"> Usar ZIP pequeños (hasta 32 MB cada uno)</label>
         <small id="zx_res_estado" role="status">67 archivos privados · 129 MB. Mantén esta ficha abierta.</small>
       </div>` : ""}
     ${renderFichaUsuario(u,ultimoFichaje,resumenRapido,resumenLaboralMini)}

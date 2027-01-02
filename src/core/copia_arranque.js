@@ -32,12 +32,12 @@ window.ZXCopia = (() => {
       partes.push(a,ruta,blob); indice.push(b,ruta);
       pos+=30+n+blob.size;
     }
-    function terminar(){
+    function terminar(nombre='Zentryx_Archivos_20270102.zip'){
       const fin=new DataView(new ArrayBuffer(22)),central=new Blob(indice);
       fin.setUint32(0,0x06054b50,true);
       fin.setUint16(8,indice.length/2,true); fin.setUint16(10,indice.length/2,true);
       fin.setUint32(12,central.size,true); fin.setUint32(16,pos,true);
-      return new File([...partes,central,fin],'Zentryx_Archivos_20270102.zip',{type:'application/zip'});
+      return new File([...partes,central,fin],nombre,{type:'application/zip'});
     }
     return {agregar,terminar};
   }
@@ -59,12 +59,28 @@ window.ZXCopia = (() => {
     if(filas.length!==67 || await hex(enc.encode(lineas.join('\n')))!==huella) throw Error('inventario');
     return filas;
   }
-  async function preparar(sb,id,progreso){
+  function agrupar(filas){
+    const grupos=[];
+    let suma=0;
+    for(const o of filas){
+      if(!grupos.length||suma+o.bytes>31900000){grupos.push([]);suma=0;}
+      grupos[grupos.length-1].push(o);suma+=o.bytes;
+    }
+    return grupos;
+  }
+  async function preparar(sb,id,progreso,plan){
     const {data:t,error}=await sb.rpc('zx_titular_actual',{});
     if(error||!t?.propietario||t.usuario_id!==String(id)||t.empresa_id!=='demo') throw Error('sesion');
     const filas=await inventario(sb),zip=archivo(),detalle=[];
-    for(const o of filas){
-      progreso('Descargando '+(detalle.length+1)+' de 67');
+    if(plan){
+      if(plan.inicial && plan.inicial!==JSON.stringify(filas)) throw Error('inventario');
+      plan.inicial=JSON.stringify(filas);
+    }
+    const grupos=plan?.pequenos?agrupar(filas):[filas];
+    if(plan) plan.total=grupos.length;
+    const lote=grupos[plan?.indice||0];
+    for(const o of lote){
+      progreso('Descargando '+(detalle.length+1)+' de '+lote.length);
       const {data,error}=await sb.storage.from(o.bucket).download(o.ruta);
       if(error||!data||data.size!==o.bytes) throw Error('descarga');
       const bytes=new Uint8Array(await data.arrayBuffer()),nombre=o.bucket+'/'+o.ruta;
@@ -75,7 +91,8 @@ window.ZXCopia = (() => {
     if(JSON.stringify(filas)!==JSON.stringify(await inventario(sb))) throw Error('inventario');
     const resumen=enc.encode(JSON.stringify(detalle,null,2));
     zip.agregar('inventario.json',new Blob([resumen]),crc32(resumen));
-    return zip.terminar();
+    if(plan) plan.cantidad=lote.length;
+    return zip.terminar(grupos.length>1?'Zentryx_20270102_'+(plan.indice+1)+'_de_'+grupos.length+'.zip':undefined);
   }
   async function firma(blob){
     const hashes=[];
@@ -87,40 +104,82 @@ window.ZXCopia = (() => {
     btn.disabled=true;
     const estado=document.getElementById('zx_res_estado');
     const progreso=s=>{if(!btn.isConnected)throw Error('cerrado');estado.textContent=s;};
-    try {
-      progreso('Revisando el acceso de propietario…');
-      let zip=await preparar(window.sb,id,progreso);
-      const sello=await firma(zip);
-      progreso('Copia privada de 129 MB sin cifrar. Guárdala en Archivos y vuelve aquí para comprobarla.');
-      btn.textContent='Guardar copia';btn.disabled=false;
-      const comprobar=document.createElement('button');
-      comprobar.type='button';comprobar.className=btn.className;comprobar.textContent='Verificar copia guardada';
-      const input=document.createElement('input');input.type='file';input.accept='.zip,application/zip';input.hidden=true;
-      btn.after(comprobar,input);
-      comprobar.onclick=()=>{input.value='';input.click();};
-      input.onchange=async()=>{
-        const f=input.files[0]; if(!f)return;
-        comprobar.disabled=true;
-        try{
-          progreso('Leyendo la copia guardada…');
-          if(f.size!==zip.size||await firma(f)!==sello) throw Error();
-          progreso('Copia verificada · 67 de 67 archivos');
-          zip=null;input.remove();comprobar.remove();btn.remove();
-        }catch{estado.textContent='No coincide. Selecciona el ZIP recién guardado.';comprobar.disabled=false;}
-      };
-      btn.onclick=async()=>{
-        try {
-          if(navigator.canShare?.({files:[zip]})) await navigator.share({files:[zip]});
-          else {
-            const a=document.createElement('a');a.href=URL.createObjectURL(zip);a.download=zip.name;
-            document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),120000);
-          }
-        }catch(e){if(e.name!=='AbortError') estado.textContent='No se pudo guardar. Comprueba el espacio disponible.';}
-      };
-    }catch(e){
-      estado.textContent=e.message==='inventario'?'El inventario ha cambiado. Revisa la copia antes de continuar.':'Copia incompleta. Revisa tu sesión y la conexión y vuelve a intentarlo.';
-      btn.disabled=false;
+    const modo=document.getElementById('zx_res_partes');
+    const plan={pequenos:modo.checked,indice:0,verificados:0};
+    modo.disabled=true;
+    const zona=document.createElement('div');
+    zona.style.cssText='display:grid;gap:8px';
+    btn.after(zona);
+    let enlace=null,zip=null,sello='';
+    function limpiar(){
+      if(enlace) URL.revokeObjectURL(enlace);
+      enlace=null;zip=null;zona.replaceChildren();
     }
+    const observador=new MutationObserver(()=>{
+      if(!btn.isConnected){observador.disconnect();limpiar();}
+    });
+    observador.observe(document.body,{subtree:true,childList:true});
+    function control(tag,nombre){
+      const el=document.createElement(tag);
+      if(tag==='button') el.type='button';
+      el.className=btn.className;
+      el.style.cssText='display:block;text-align:center;background:#155dcc;color:white;text-decoration:none;padding:14px;border-radius:12px';
+      el.textContent=nombre;zona.append(el);return el;
+    }
+    async function siguiente(){
+      btn.disabled=true;
+      try {
+        progreso('Revisando el acceso de propietario…');
+        zip=await preparar(window.sb,id,progreso,plan);
+        sello=await firma(zip);
+        const parte=plan.total>1?' '+(plan.indice+1)+' de '+plan.total:'';
+        progreso('ZIP'+parte+' listo. Contiene datos privados sin cifrar. Guárdalo en Archivos y vuelve a verificarlo.');
+        enlace=URL.createObjectURL(zip);
+        const a=control('a','Descargar ZIP'+parte+' · '+Math.ceil(zip.size/1e6)+' MB');
+        a.href=enlace;a.download=zip.name;
+        a.onclick=()=>{estado.textContent='Si aparece el aviso, pulsa Descargar. Busca el ZIP en Archivos → Descargas. Si no aparece, prueba la otra opción.';};
+        if(typeof navigator.share==='function'){
+          const compartir=control('button','Compartir → Guardar en Archivos');
+          compartir.onclick=async()=>{
+            try{
+              await navigator.share({files:[zip]});
+              estado.textContent='Si lo guardaste, pulsa Verificar copia guardada.';
+            }catch(e){
+              estado.textContent=e.name==='AbortError'?'Se canceló el envío. Pulsa Descargar ZIP.':'No se pudo compartir el ZIP. Pulsa Descargar ZIP o usa ZIP pequeños.';
+            }
+          };
+        }
+        const comprobar=control('button','Verificar copia guardada');
+        const input=document.createElement('input');
+        input.type='file';input.accept='.zip,application/zip';input.hidden=true;
+        zona.append(input);
+        comprobar.onclick=()=>{input.value='';input.click();};
+        input.onchange=async()=>{
+          const f=input.files[0];if(!f||comprobar.disabled)return;
+          comprobar.disabled=true;
+          try{
+            progreso('Leyendo la copia guardada…');
+            if(f.size!==zip.size||await firma(f)!==sello) throw Error();
+            plan.verificados+=plan.cantidad;plan.indice++;
+            limpiar();
+            if(plan.indice===plan.total){
+              progreso('Copia verificada · '+plan.verificados+' de 67 archivos');
+              observador.disconnect();btn.remove();modo.parentElement.remove();zona.remove();
+            }else{
+              progreso('Verificados '+plan.verificados+' de 67. Conserva todos los ZIP y prepara el siguiente.');
+              btn.textContent='Preparar ZIP '+(plan.indice+1)+' de '+plan.total;
+              btn.disabled=false;btn.hidden=false;btn.onclick=siguiente;
+            }
+          }catch{estado.textContent='No coincide. Selecciona '+(zip?.name||'el ZIP recién guardado')+'.';comprobar.disabled=false;}
+        };
+        btn.hidden=true;
+      }catch(e){
+        limpiar();
+        estado.textContent=e.message==='inventario'?'El inventario ha cambiado. Revisa la copia antes de continuar.':'Copia incompleta. Revisa tu sesión y la conexión y vuelve a intentarlo.';
+        btn.disabled=false;btn.hidden=false;btn.onclick=siguiente;
+      }
+    }
+    await siguiente();
   }
   return {iniciar};
 })();
