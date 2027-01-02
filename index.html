@@ -6,7 +6,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<title>Zentryx PRO V3686 · Piloto</title>
+<title>Zentryx PRO V3687 · Piloto</title>
 
 <link rel="manifest" href="manifest.json?v=3550">
 <meta name="theme-color" content="#2563eb">
@@ -15,14 +15,15 @@
 <meta name="apple-mobile-web-app-title" content="Zentryx PRO">
 
 <script>
-const ZX_VERSION="3686";
-const ZX_APP_VERSION="3686";
+const ZX_VERSION="3687";
+const ZX_APP_VERSION="3687";
 window.ZX_VERSION=ZX_VERSION;
 window.ZX_APP_VERSION=ZX_APP_VERSION;
 </script>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="src/core/backend_config.js?v=1001&acceso=27"></script>
+<script src="src/core/pin_movil.js?v=3687"></script>
 
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -286,7 +287,7 @@ body.zx_login_page.zx_alto_contraste .user_card{
 
   <div class="box" id="app"></div>
 
-  <div class="footer" id="zxVersionFooter">Zentryx PRO · V3686 PILOTO</div>
+  <div class="footer" id="zxVersionFooter">Zentryx PRO · V3687 PILOTO</div>
 </div>
 
 <script>
@@ -299,7 +300,7 @@ const ZX_DEV_LAST_KEY="zentryx_dev_last_access";
 </script>
 
 <script src="src/core/security.js?v=3152&build=20260829a"></script>
-<script src="src/core/session.js?acceso=28&v=3157&build=20261003a"></script>
+<script src="src/core/session.js?acceso=29&v=3157&build=20261003a"></script>
 
 <script>
 let usuarioActual=null;
@@ -1213,6 +1214,56 @@ async function entrar(){
   }
 }
 
+function accesoHabitual(){
+  clearInterval(bloqueoTimer);
+  usuarioActual=null;
+  const listo=!!window.ZX_PIN_MOVIL?.read();
+  app.innerHTML=`<h2>Acceso habitual</h2>
+  <div class="sub">${listo?"Entra con tu usuario y PIN.":"Para activar el PIN, identifica este dispositivo una vez con tu correo y contraseña."}</div>
+  ${listo?"":'<button class="btn" type="button" id="zxActivarMovil">Activar usuario y PIN</button>'}
+  <form id="zxRapido" ${listo?"":"hidden"}>
+    <label for="zxNombre">Usuario</label>
+    <input id="zxNombre" autocapitalize="none" autocorrect="off" autocomplete="off" maxlength="80" required>
+    <label for="zxNumero">PIN</label>
+    <input id="zxNumero" type="password" inputmode="numeric" pattern="[0-9]{4,8}" maxlength="8" autocomplete="off" required>
+    <button class="btn" type="submit" ${listo?"":"disabled"}>Entrar con PIN</button>
+    <p role="status" aria-live="polite"></p>
+  </form>
+  <button class="btn btn_sec" type="button" id="zxOtroAcceso">Acceso de propietario</button>`;
+  const form=document.getElementById("zxRapido"),boton=form.querySelector("button"),estado=form.querySelector("p");
+  const otro=document.getElementById("zxOtroAcceso");
+  otro.onclick=accesoTitular;
+  if(!listo){document.getElementById("zxActivarMovil").onclick=()=>{accesoTitular();document.getElementById("zxVincular").checked=true;};return;}
+  form.onsubmit=async ev=>{
+    ev.preventDefault();
+    if(boton.disabled)return;
+    const c=cliente(),usuario=document.getElementById("zxNombre").value.trim().toLowerCase(),campo=document.getElementById("zxNumero");
+    const pin=campo.value;campo.value="";
+    boton.disabled=otro.disabled=true;estado.textContent="Comprobando…";
+    let abierta=false;
+    try{
+      const r=await window.ZX_PIN_MOVIL.open(c,usuario,pin);
+      abierta=true;
+      const {data:t,error}=await c.rpc("zx_titular_actual",{});
+      const ses=await c.auth.getSession(),id=r.data.session.user.id;
+      if(error||ses.error||!id||t?.propietario!==true||t.sujeto!==id||t.empresa_id!=="demo"||!t.usuario_id||!t.rol||
+        t.usuario.toLowerCase()!==usuario||ses.data.session?.user?.id!==id||r.data.session.user.is_anonymous!==false||!form.isConnected||c!==cliente())throw Error();
+      if(window.ZENTRYX_createSession({id:t.usuario_id,usuario:t.usuario,nombre:t.nombre,empresa_id:t.empresa_id,rol:t.rol,activo:true})!==true)throw Error();
+      irApp();
+    }catch(e){
+      if(abierta){try{await c.auth.signOut({scope:"local"});}catch{}}
+      if(e.status===403||abierta){
+        window.ZX_PIN_MOVIL.forget();
+        estado.textContent="Vuelve a entrar como propietario para activar el PIN.";
+      }else{
+        estado.textContent=e.status===401?"Revisa el usuario y el PIN. Tras tres fallos tendrás que volver a vincular el dispositivo.":"No se pudo conectar. Inténtalo de nuevo o entra como propietario.";
+        boton.disabled=false;
+      }
+      otro.disabled=false;
+    }
+  };
+}
+
 function accesoTitular(){
   clearInterval(bloqueoTimer);
   usuarioActual=null;
@@ -1223,10 +1274,15 @@ function accesoTitular(){
   <input id="zxCorreo" type="email" autocomplete="username" autocapitalize="none" required>
   <label for="zxClave">Contraseña</label>
   <input id="zxClave" type="password" autocomplete="current-password" required>
+  <label style="display:flex;align-items:center;gap:12px;font-size:16px;line-height:1.35"><input style="width:23px;height:23px;flex:none;margin:0;padding:0" id="zxVincular" type="checkbox">Activar el PIN en este dispositivo</label>
+  <div style="font-size:14px;line-height:1.4;margin-top:8px">Solo en tu dispositivo personal. Hasta 30 días. Cerrar sesión desactiva el PIN.</div>
   <button class="btn" type="submit">Entrar como propietario</button>
   <a href="recuperar.html" style="display:block;text-align:center;padding:16px;color:inherit;font-weight:700">He olvidado mi contraseña</a>
 
-  <p role="status" aria-live="polite"></p></form>`;
+  <p role="status" aria-live="polite"></p></form>
+  <button class="btn btn_sec" type="button" id="zxVolverPin">Acceso habitual</button>`;
+  const volver=document.getElementById("zxVolverPin");
+  volver.onclick=accesoHabitual;
   const form=document.getElementById('zxAcceso');
   const boton=form.querySelector('button'),estado=form.querySelector('p');
 
@@ -1234,7 +1290,8 @@ function accesoTitular(){
     ev.preventDefault();
     if(boton.disabled)return;
     const c=cliente(),clave=document.getElementById('zxClave');
-    boton.disabled=true;
+    boton.disabled=volver.disabled=true;
+    const vincular=document.getElementById("zxVincular").checked;
     estado.textContent='Comprobando identidad…';
     let ok=false;
     try{
@@ -1253,14 +1310,21 @@ function accesoTitular(){
       if(ses.error||ses.data?.session?.user?.id!==id||!form.isConnected||c!==cliente())throw Error();
       if(window.ZENTRYX_createSession({id:t.usuario_id,usuario:t.usuario,nombre:t.nombre,empresa_id:t.empresa_id,rol:t.rol,activo:true})!==true)throw Error();
       ok=true;
-      location.replace('app.html?v=3686&acceso=27&t='+Date.now());
+      if(vincular){
+        try{await window.ZX_PIN_MOVIL.link(ses.data.session);}
+        catch{
+          estado.textContent="Has entrado como propietario, pero el PIN no se ha activado. Puedes continuar con contraseña.";
+          volver.textContent="Continuar";volver.onclick=irApp;volver.disabled=false;return;
+        }
+      }else window.ZX_PIN_MOVIL?.forget();
+      location.replace('app.html?v=3687&acceso=27&t='+Date.now());
     }catch{
       estado.textContent='No se pudo verificar el acceso de propietario. Comprueba la conexión o vuelve a entrar.';
     }finally{
       clave.value='';
       if(!ok){
         try{await c.auth.signOut({scope:'local'})}catch{}
-        boton.disabled=false;
+        boton.disabled=volver.disabled=false;
       }
     }
   };
@@ -1340,7 +1404,9 @@ async function iniciar(){
       }
     }catch{}
   }
-  accesoTitular();
+  document.body.classList.add("zx_compacto");
+  if(new URLSearchParams(location.search).get("acceso")==="propietario")accesoTitular();
+  else accesoHabitual();
 }
 
 iniciar();

@@ -198,8 +198,10 @@ function broadcastSessionEvent(type){
 
 function clearSession(options){
   try{
+    const guardar=options?.pausaPin===true&&window.ZX_PIN_MOVIL?.suspend();
+    if(!guardar&&options?.pausaPin!==true)window.ZX_PIN_MOVIL?.forget();
     if(sessionStorage.getItem('zx-propietario-v1')){
-      window.sb?.auth?.signOut?.({scope:'local'})?.catch(()=>{});
+      if(!guardar)window.sb?.auth?.signOut?.({scope:'local'})?.catch(()=>{});
       sessionStorage.removeItem('zx-propietario-v1');
     }
   }catch{}
@@ -443,7 +445,7 @@ function endInvalidSession(reason){
     last_activity:status.session ? status.session.last_activity : null,
     background_since:status.session ? status.session.background_since : null
   });
-  clearSession({broadcast:true});
+  clearSession({broadcast:true,pausaPin:["expired","inactive"].includes(status.reason)});
   redirect("index.html?expired=1&reason="+encodeURIComponent(reason || status.reason || "invalid")+"&v="+ZX_APP_VERSION+"&t="+Date.now());
 }
 
@@ -457,6 +459,11 @@ function protectApp(){
   }
 
   const status=sessionStatus();
+  if(!sessionStorage.getItem("zx-propietario-v1")){
+    clearSession({broadcast:false,pausaPin:true});
+    redirect(LOGIN_URL);
+    return false;
+  }
   if(!status.valid){
     endInvalidSession("protect_app_"+status.reason);
     return false;
@@ -477,6 +484,10 @@ function protectLogin(){
 
   const status=sessionStatus();
   if(status.valid){
+    if(!sessionStorage.getItem("zx-propietario-v1")){
+      clearSession({broadcast:false,pausaPin:true});
+      return false;
+    }
     if(pausaActiva())return false;
     updateActivity(true);
     redirect(APP_URL);
@@ -491,7 +502,7 @@ function protectLogin(){
       last_activity:status.session ? status.session.last_activity : null,
       background_since:status.session ? status.session.background_since : null
     });
-    clearSession({broadcast:false});
+    clearSession({broadcast:false,pausaPin:["expired","inactive"].includes(status.reason)});
   }
 
   return false;
