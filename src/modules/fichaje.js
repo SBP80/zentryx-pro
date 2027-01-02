@@ -3789,6 +3789,7 @@ window.ZX_fichaje_real=async function(){
       ${ZX_VER_MIS_JORNADAS ? (jornadas.length ? jornadas.map(j=>renderJornadaMini(j,esAdmin())).join("") : `<div class="zx_text">Sin jornadas.</div>`) : ""}
     </div>
 
+    ${window.ZX_AVISOS_PILOTO_PERMITIDO?.()===true ? '<div class="zx_card"><button type="button" class="zx_btn_big zx_azul" id="zx_mis_informes">Mis informes semanales</button></div>' : ""}
     ${window.ZX_AVISOS_PILOTO_PERMITIDO?.()===true ? `<div class="zx_card"><button type="button" class="zx_btn_big zx_gris" id="zx_avisos_personales">Mis notificaciones</button></div>` : ""}
 
     ${adminActivo ? `
@@ -3820,6 +3821,8 @@ window.ZX_fichaje_real=async function(){
     </div>
   `;
 
+  const misInformes=document.getElementById("zx_mis_informes");
+  if(misInformes)misInformes.onclick=()=>window.ZX_misInformesSemana();
   const avisosPersonales=document.getElementById("zx_avisos_personales");
   if(avisosPersonales)avisosPersonales.onclick=zxAbrirAvisosPersonales;
 
