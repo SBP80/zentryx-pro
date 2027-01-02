@@ -1819,7 +1819,7 @@ async function abrirFichaUsuario(u){
       ${puedeEditar() ? `<button type="button" class="zx_user_top_primary" id="f_editar_top">✏️ Editar</button>` : ``}
     </div>
 
-    <small style="display:block;text-align:right;color:#51657e">V3685</small>
+    <small style="display:block;text-align:right;color:#51657e">V3686</small>
     ${window.ZENTRYX?.esPropietario?.(u.id)===true && window.ZENTRYX_BACKEND_CONFIG?.url==='https://idtaamivqbiuxtjywuux.supabase.co' ? `
       <div style="display:grid;gap:8px;margin:10px 0">
         <button type="button" class="zx_action_btn zx_blue" id="zx_res_btn">Preparar copia de archivos</button>

@@ -6,7 +6,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<title>Zentryx PRO V3685 · Piloto</title>
+<title>Zentryx PRO V3686 · Piloto</title>
 
 <link rel="manifest" href="manifest.json?v=3550">
 <meta name="theme-color" content="#2563eb">
@@ -15,8 +15,8 @@
 <meta name="apple-mobile-web-app-title" content="Zentryx PRO">
 
 <script>
-const ZX_VERSION="3685";
-const ZX_APP_VERSION="3685";
+const ZX_VERSION="3686";
+const ZX_APP_VERSION="3686";
 window.ZX_VERSION=ZX_VERSION;
 window.ZX_APP_VERSION=ZX_APP_VERSION;
 </script>
@@ -286,7 +286,7 @@ body.zx_login_page.zx_alto_contraste .user_card{
 
   <div class="box" id="app"></div>
 
-  <div class="footer" id="zxVersionFooter">Zentryx PRO · V3685 PILOTO</div>
+  <div class="footer" id="zxVersionFooter">Zentryx PRO · V3686 PILOTO</div>
 </div>
 
 <script>
@@ -299,7 +299,7 @@ const ZX_DEV_LAST_KEY="zentryx_dev_last_access";
 </script>
 
 <script src="src/core/security.js?v=3152&build=20260829a"></script>
-<script src="src/core/session.js?acceso=27&v=3157&build=20261003a"></script>
+<script src="src/core/session.js?acceso=28&v=3157&build=20261003a"></script>
 
 <script>
 let usuarioActual=null;
@@ -1253,7 +1253,7 @@ function accesoTitular(){
       if(ses.error||ses.data?.session?.user?.id!==id||!form.isConnected||c!==cliente())throw Error();
       if(window.ZENTRYX_createSession({id:t.usuario_id,usuario:t.usuario,nombre:t.nombre,empresa_id:t.empresa_id,rol:t.rol,activo:true})!==true)throw Error();
       ok=true;
-      location.replace('app.html?v=3685&acceso=27&t='+Date.now());
+      location.replace('app.html?v=3686&acceso=27&t='+Date.now());
     }catch{
       estado.textContent='No se pudo verificar el acceso de propietario. Comprueba la conexión o vuelve a entrar.';
     }finally{
@@ -1266,7 +1266,67 @@ function accesoTitular(){
   };
 }
 
+function pantallaPausa(){
+  const local=window.ZENTRYX_readSession(), c=cliente();
+  const clave="zx-pausa-v1";
+  app.innerHTML=`<h2>Pantalla bloqueada</h2>
+  <div class="sub">Usa tu PIN para volver a la sesión abierta en este dispositivo.</div>
+  <form id="zxReanudar">
+   <label for="zxUsuario">Usuario</label>
+   <input id="zxUsuario" readonly autocomplete="off">
+   <label for="zxPinPausa">PIN</label>
+   <input id="zxPinPausa" type="password" inputmode="numeric" pattern="[0-9]{4,8}" maxlength="8" autocomplete="off" required>
+   <button class="btn" type="submit">Reanudar con PIN</button>
+   <p role="status" aria-live="polite"></p>
+  </form>
+  <button class="btn btn_sec" id="zxFinPausa" type="button">Cerrar sesión y usar contraseña</button>`;
+  const form=document.getElementById("zxReanudar"),campo=document.getElementById("zxPinPausa");
+  const boton=form.querySelector("button"),estado=form.querySelector("p");
+  document.getElementById("zxUsuario").value=local.usuario;
+  const salir=()=>window.ZENTRYX_logout();
+  document.getElementById("zxFinPausa").onclick=salir;
+  const vigente=()=>window.ZENTRYX_sessionValid()&&window.ZENTRYX_readSession()?.session_id===local.session_id&&window.ZENTRYX_pausaActiva()&&c===cliente();
+  async function validar(){
+    if(!vigente()||!window.isSecureContext||c?.supabaseUrl!=="https://idtaamivqbiuxtjywuux.supabase.co")return false;
+    const {data:t,error}=await c.rpc("zx_titular_actual",{});
+    const ses=await c.auth.getSession();
+    return !error&&!ses.error&&t?.propietario===true&&t.sujeto&&t.sujeto===ses.data?.session?.user?.id&&t.usuario_id===local.id&&t.empresa_id===local.empresa_id&&vigente();
+  }
+  form.onsubmit=async ev=>{
+    ev.preventDefault();
+    if(boton.disabled)return;
+    const pin=campo.value;campo.value="";
+    if(!vigente()){location.reload();return;}
+    if(!/^[0-9]{4,8}$/.test(pin))return;
+    boton.disabled=true;estado.textContent="Comprobando…";
+    try{
+      if(!await validar())throw Error();
+      const {data:u,error}=await c.from("usuarios").select("id,pin_hash,pin_bloqueado_hasta,debe_crear_pin").eq("id",local.id).eq("empresa_id",local.empresa_id).single();
+      if(error||!vigente()||u?.id!==local.id||u.debe_crear_pin||!window.ZENTRYX_SECURITY.isStrongHash(u.pin_hash)||
+         (u.pin_bloqueado_hasta&&!(Date.parse(u.pin_bloqueado_hasta)<=Date.now())))throw Error();
+      const r=await window.ZENTRYX_SECURITY.verifyPin(pin,u.pin_hash);
+      if(!vigente())return;
+      if(!r.ok||r.legacy){
+        const n=Number(localStorage.getItem(clave+"-fallos")||0)+1;
+        if(!Number.isInteger(n)||n>=3){salir();return;}
+        localStorage.setItem(clave+"-fallos",String(n));
+        estado.textContent="PIN incorrecto. Tras tres fallos se cerrará la sesión ("+n+"/3).";return;
+      }
+      if(!await validar())throw Error();
+      localStorage.removeItem(clave+"-fallos");
+      localStorage.removeItem(clave);
+      window.ZENTRYX_updateActivity(true);
+      irApp();
+    }catch(_){estado.textContent="No se pudo verificar el acceso. Revisa la conexión o cierra sesión para entrar con contraseña.";}
+    finally{boton.disabled=false;}
+  };
+}
+
 async function iniciar(){
+  if(window.ZENTRYX_pausaActiva?.()&&window.ZENTRYX_sessionValid()){
+    if(!sessionStorage.getItem('zx-propietario-v1')){window.ZENTRYX_logout();return;}
+    pantallaPausa();return;
+  }
   clearInterval(bloqueoTimer);
   if(new URLSearchParams(location.search).get("acceso")!=="propietario" && window.ZENTRYX_sessionValid?.()){
     try{

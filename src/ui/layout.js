@@ -2049,6 +2049,7 @@ function topbar(){
             </div>
             <button class="zx_user_menu_item" id="zx_menu_manual" type="button">📖 <span>Manual de uso</span></button>
             <button class="zx_user_menu_item" id="zx_menu_ajustes" type="button">⚙️ <span>Ajustes</span></button>
+            <button class="zx_user_menu_item" id="zx_menu_pausa" type="button">🔒 <span>Bloquear pantalla con PIN</span></button>
             <button class="zx_user_menu_item" id="zx_menu_cambiar" type="button">👥 <span>Cambiar usuario</span></button>
             <button class="zx_user_menu_item zx_danger" id="zx_menu_salir" type="button">↪️ <span>Cerrar sesión</span></button>
           </div>
@@ -2218,6 +2219,7 @@ function topbar(){
     location.replace("index.html?logout=1&v="+String(window.ZX_VERSION || ZX_VERSION)+"&t="+Date.now());
   }
 
+  $("zx_menu_pausa").onclick=function(){ cerrarMenuUsuario();window.ZENTRYX_bloquearPantalla(); };
   $("zx_menu_cambiar").onclick=function(){ cerrarSesionCompleta(true); };
   $("zx_menu_salir").onclick=function(){ cerrarSesionCompleta(false); };
 }

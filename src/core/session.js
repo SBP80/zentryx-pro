@@ -205,6 +205,8 @@ function clearSession(options){
   }catch{}
 
   const opts=options || {};
+  removeRaw("zx-pausa-v1");
+  removeRaw("zx-pausa-v1-fallos");
   removeRaw(SESSION_KEY);
   removeRaw(USER_KEY);
   if(window.ZENTRYX_SECURITY && typeof window.ZENTRYX_SECURITY.clearSessionPin==="function"){
@@ -376,6 +378,8 @@ function createSession(usuario){
     dispositivo_id:getDeviceId()
   };
 
+  removeRaw("zx-pausa-v1");
+  removeRaw("zx-pausa-v1-fallos");
   const sessionSaved=saveRaw(SESSION_KEY,session);
   const userSaved=saveRaw(USER_KEY,sanitizeLocalUser(usuario));
 
@@ -399,6 +403,30 @@ function redirect(url){
     location.href=url;
   }
 }
+
+// Pausa visual en una sesión ya autenticada. Nunca crea credenciales.
+function pausaActiva(){
+  const s=readSession();
+  try{return !!s?.session_id&&localStorage.getItem("zx-pausa-v1")===s.session_id;}catch(_){return false;}
+}
+function mostrarPausa(){
+  if(isAppPage()&&pausaActiva()){
+    document.documentElement.style.visibility="hidden";
+    redirect(LOGIN_URL);
+  }
+}
+window.ZENTRYX_pausaActiva=pausaActiva;
+window.ZENTRYX_bloquearPantalla=function(){
+  try{
+    if(!sessionValid()||!sessionStorage.getItem("zx-propietario-v1"))return logout();
+    localStorage.setItem("zx-pausa-v1",readSession().session_id);
+    window.ZENTRYX_SECURITY?.clearSessionPin();
+    mostrarPausa();
+  }catch(_){logout();}
+};
+window.addEventListener("storage",e=>{if(e.key==="zx-pausa-v1")mostrarPausa();});
+window.addEventListener("pageshow",mostrarPausa);
+mostrarPausa();
 
 function logout(){
   markLoggedOut();
@@ -449,6 +477,7 @@ function protectLogin(){
 
   const status=sessionStatus();
   if(status.valid){
+    if(pausaActiva())return false;
     updateActivity(true);
     redirect(APP_URL);
     return true;
