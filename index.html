@@ -6,7 +6,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<title>Zentryx PRO V3687 · Piloto</title>
+<title>Zentryx PRO V3688 · Piloto</title>
 
 <link rel="manifest" href="manifest.json?v=3550">
 <meta name="theme-color" content="#2563eb">
@@ -15,15 +15,15 @@
 <meta name="apple-mobile-web-app-title" content="Zentryx PRO">
 
 <script>
-const ZX_VERSION="3687";
-const ZX_APP_VERSION="3687";
+const ZX_VERSION="3688";
+const ZX_APP_VERSION="3688";
 window.ZX_VERSION=ZX_VERSION;
 window.ZX_APP_VERSION=ZX_APP_VERSION;
 </script>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="src/core/backend_config.js?v=1001&acceso=27"></script>
-<script src="src/core/pin_movil.js?v=3687"></script>
+<script src="src/core/pin_movil.js?v=3688"></script>
 
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -287,7 +287,7 @@ body.zx_login_page.zx_alto_contraste .user_card{
 
   <div class="box" id="app"></div>
 
-  <div class="footer" id="zxVersionFooter">Zentryx PRO · V3687 PILOTO</div>
+  <div class="footer" id="zxVersionFooter">Zentryx PRO · V3688 PILOTO</div>
 </div>
 
 <script>
@@ -300,7 +300,7 @@ const ZX_DEV_LAST_KEY="zentryx_dev_last_access";
 </script>
 
 <script src="src/core/security.js?v=3152&build=20260829a"></script>
-<script src="src/core/session.js?acceso=29&v=3157&build=20261003a"></script>
+<script src="src/core/session.js?acceso=30&v=3157&build=20261003a"></script>
 
 <script>
 let usuarioActual=null;
@@ -1275,7 +1275,10 @@ function accesoTitular(){
   <label for="zxClave">Contraseña</label>
   <input id="zxClave" type="password" autocomplete="current-password" required>
   <label style="display:flex;align-items:center;gap:12px;font-size:16px;line-height:1.35"><input style="width:23px;height:23px;flex:none;margin:0;padding:0" id="zxVincular" type="checkbox">Activar el PIN en este dispositivo</label>
-  <div style="font-size:14px;line-height:1.4;margin-top:8px">Solo en tu dispositivo personal. Hasta 30 días. Cerrar sesión desactiva el PIN.</div>
+  <div style="font-size:14px;line-height:1.4;margin-top:8px">Sin caducidad mensual. Solo puedes vincular un dispositivo. Cerrar sesión desactiva el PIN.</div>
+  <details style="margin-top:14px"><summary>¿Has perdido el móvil?</summary>
+  <label style="display:flex;align-items:center;gap:12px;font-size:15px"><input type="checkbox" id="zxQuitarPin" style="width:23px;height:23px;flex:none;margin:0;padding:0">Desvincular el PIN del móvil anterior al entrar</label>
+  <small>Impide nuevos accesos con PIN. Las sesiones abiertas se mantienen.</small></details>
   <button class="btn" type="submit">Entrar como propietario</button>
   <a href="recuperar.html" style="display:block;text-align:center;padding:16px;color:inherit;font-weight:700">He olvidado mi contraseña</a>
 
@@ -1283,6 +1286,9 @@ function accesoTitular(){
   <button class="btn btn_sec" type="button" id="zxVolverPin">Acceso habitual</button>`;
   const volver=document.getElementById("zxVolverPin");
   volver.onclick=accesoHabitual;
+  const activarPin=document.getElementById("zxVincular"),quitarPin=document.getElementById("zxQuitarPin");
+  activarPin.onchange=()=>{if(activarPin.checked)quitarPin.checked=false;};
+  quitarPin.onchange=()=>{if(quitarPin.checked)activarPin.checked=false;};
   const form=document.getElementById('zxAcceso');
   const boton=form.querySelector('button'),estado=form.querySelector('p');
 
@@ -1291,7 +1297,7 @@ function accesoTitular(){
     if(boton.disabled)return;
     const c=cliente(),clave=document.getElementById('zxClave');
     boton.disabled=volver.disabled=true;
-    const vincular=document.getElementById("zxVincular").checked;
+    const vincular=activarPin.checked,quitar=quitarPin.checked;
     estado.textContent='Comprobando identidad…';
     let ok=false;
     try{
@@ -1310,14 +1316,20 @@ function accesoTitular(){
       if(ses.error||ses.data?.session?.user?.id!==id||!form.isConnected||c!==cliente())throw Error();
       if(window.ZENTRYX_createSession({id:t.usuario_id,usuario:t.usuario,nombre:t.nombre,empresa_id:t.empresa_id,rol:t.rol,activo:true})!==true)throw Error();
       ok=true;
-      if(vincular){
-        try{await window.ZX_PIN_MOVIL.link(ses.data.session);}
+      if(vincular||quitar){
+        try{
+          await window.ZX_PIN_MOVIL.link(ses.data.session,quitar);
+          if(quitar){
+            estado.textContent="PIN desvinculado. Las sesiones abiertas se mantienen.";
+            volver.textContent="Continuar";volver.onclick=irApp;volver.disabled=false;return;
+          }
+        }
         catch{
-          estado.textContent="Has entrado como propietario, pero el PIN no se ha activado. Puedes continuar con contraseña.";
+          estado.textContent=quitar?"No se ha podido confirmar la desvinculación.":"Has entrado como propietario, pero el PIN no se ha activado. Puedes continuar con contraseña.";
           volver.textContent="Continuar";volver.onclick=irApp;volver.disabled=false;return;
         }
       }else window.ZX_PIN_MOVIL?.forget();
-      location.replace('app.html?v=3687&acceso=27&t='+Date.now());
+      location.replace('app.html?v=3688&acceso=27&t='+Date.now());
     }catch{
       estado.textContent='No se pudo verificar el acceso de propietario. Comprueba la conexión o vuelve a entrar.';
     }finally{

@@ -6,7 +6,8 @@ const bytes=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
 const base=b=>btoa(String.fromCharCode(...new Uint8Array(b)));
 const keyOf=s=>crypto.subtle.importKey("raw",bytes(s),"AES-GCM",false,["encrypt","decrypt"]);
 function read(){
- try{const item=JSON.parse(localStorage.getItem(store));return item&&Date.parse(item.until)>Date.now()?item:null;}catch{return null;}
+ try{const item=JSON.parse(localStorage.getItem(store));// El servidor valida también los registros previos a V3688.
+ return item&&/^[a-f0-9]{64}$/.test(item.device)&&item.cipher&&item.iv?item:null;}catch{return null;}
 }
 function forget(){
  localStorage.removeItem(store);sessionStorage.removeItem(live);
@@ -16,7 +17,7 @@ async function request(data,token){
  if(token)headers.Authorization="Bearer "+token;
  const r=await fetch(root+"/functions/v1/zx-pin-dispositivo",{method:"POST",headers,body:JSON.stringify(data),credentials:"omit",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(18000)});
  if(!r.ok)throw Object.assign(Error(),{status:r.status});
- const j=await r.json();if(!j.ok||!j.key||!(Date.parse(j.until)>Date.now()))throw Error();
+ const j=await r.json();if(data.action==="unlink"&&j.ok===true)return j;if(!j.ok||!j.key||(j.until!==null&&!(Date.parse(j.until)>Date.now())))throw Error();
  return j;
 }
 async function save(session,device,key,until,first){
@@ -27,8 +28,9 @@ async function save(session,device,key,until,first){
  sessionStorage.setItem(live,JSON.stringify({device,key,user:session.user.id}));
  localStorage.setItem(store,JSON.stringify({device,until,iv:base(iv),cipher:base(cipher)}));
 }
-async function link(session){
+async function link(session,unlink=false){
  const device=Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,"0")).join("");
+ if(unlink){await request({action:"unlink",device},session.access_token);forget();return;}
  const r=await request({action:"link",device},session.access_token);
  await save(session,device,r.key,r.until,true);
 }

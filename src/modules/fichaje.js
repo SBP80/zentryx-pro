@@ -3655,7 +3655,7 @@ function zxAbrirAvisosPersonales(){
       if(!vigente())return;
       acceso=p;
       if(p.permiso==="denied"){texto("Permiso de notificaciones denegado. Puedes revisarlo en Ajustes del dispositivo.");mostrar(activar,false,false);mostrar(baja,true,true);}
-      else{activar.textContent=p.permiso==="granted"?"Renovar registro":"Activar notificaciones";texto("Pulsa "+activar.textContent+" para registrar este dispositivo durante un máximo de 30 días.");mostrar(activar,true,true);mostrar(baja,true,true);}
+      else{activar.textContent=p.permiso==="granted"?"Actualizar registro":"Activar notificaciones";texto("Pulsa "+activar.textContent+" para registrar este dispositivo sin renovación mensual.");mostrar(activar,true,true);mostrar(baja,true,true);}
     }catch(e){if(vigente())error(e.message||"No se pudo comprobar el dispositivo.");}
     finally{ocupado=false;cerrar.disabled=false;}
   }
@@ -3668,7 +3668,7 @@ function zxAbrirAvisosPersonales(){
       if(!vigente())return;
       if(r?.ok!==true)throw Error("El servidor no ha confirmado el dispositivo.");
       texto(r.simulacion===true?"Prueba correcta. No se han activado los avisos reales.":"Dispositivo registrado. El envío de avisos se comprueba por separado.");
-      mostrar(activar,true,true);activar.textContent="Renovar registro";mostrar(baja,true,true);
+      mostrar(activar,true,true);activar.textContent="Actualizar registro";mostrar(baja,true,true);
     }catch(e){if(vigente())error(e.message||"No se pudo registrar el dispositivo.");}
     finally{ocupado=false;cerrar.disabled=false;}
   };

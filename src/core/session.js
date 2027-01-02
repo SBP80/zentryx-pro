@@ -1,12 +1,12 @@
 // ===============================
 // ZENTRYX PRO - SESSION
-// V3157 - REANUDACIÓN SEGURA EN IPHONE/PWA: EL TIEMPO EN SEGUNDO PLANO NO CUENTA COMO INACTIVIDAD; CAPTURA DE ACTIVIDAD EN FASE CAPTURE; DIAGNÓSTICO DE CIERRES AUTOMÁTICOS
+// V3158 - Bloqueo tras 90 minutos de inactividad, también en segundo plano.
 // V3156 - CIERRE DE SESIÓN PERSISTENTE HASTA NUEVO LOGIN
 // ===============================
 (function(){
 "use strict";
 
-const ZX_VERSION="3157";
+const ZX_VERSION="3158";
 const ZX_APP_VERSION=String(window.ZX_VERSION || window.ZX_APP_VERSION || "3634");
 
 const SESSION_KEY="zentryx_session";
@@ -245,10 +245,7 @@ function markBackgroundStart(){
   const current=now();
   if(!absoluteSessionValid(session,current)) return false;
 
-  // El instante de ocultación cuenta como actividad real. A partir de aquí
-  // el tiempo suspendido por iOS no debe consumirse como "inactividad".
-  session.last_activity=current;
-  session.actividad=new Date(current).toISOString();
+  if(current-session.last_activity>=INACTIVITY_MS)return false;
   session.background_since=current;
   session.expires_at=session.created_at+MAX_SESSION_MS;
   const saved=saveSession(session);
@@ -265,8 +262,7 @@ function resumeFromBackground(){
 
   const hiddenSince=parseTime(session.background_since);
   if(hiddenSince){
-    session.last_activity=current;
-    session.actividad=new Date(current).toISOString();
+    if(current-session.last_activity>=INACTIVITY_MS)return false;
     session.background_since=null;
     session.expires_at=session.created_at+MAX_SESSION_MS;
     const saved=saveSession(session);
@@ -293,13 +289,6 @@ function sessionStatus(){
   const storedUser=readRaw(USER_KEY);
   if(storedUser && storedUser.id!==undefined && String(storedUser.id)!==String(session.id)){
     return {valid:false,reason:"user_mismatch",session:session};
-  }
-
-  // Mientras exista una marca válida de segundo plano no se aplica el reloj
-  // de inactividad. Esto protege también frente a temporizadores aplazados por
-  // iOS que puedan ejecutarse justo antes del evento de reanudación.
-  if(parseTime(session.background_since)){
-    return {valid:true,reason:"background",session:session};
   }
 
   if(current-session.last_activity>=INACTIVITY_MS){
@@ -593,8 +582,7 @@ window.ZENTRYX_sanitizeLocalUser=sanitizeLocalUser;
 window.ZENTRYX_logoutGuardActive=logoutGuardActive;
 
 sanitizeStoredUser();
-// Si iOS mató el proceso mientras estaba en segundo plano, al reconstruir la
-// PWA esta marca permite reanudar sin contar el tiempo suspendido como inactividad.
+// La inactividad incluye el tiempo en segundo plano.
 if(!document.hidden) resumeFromBackground();
 protectApp();
 protectLogin();

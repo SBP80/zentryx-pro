@@ -1,4 +1,4 @@
-// ZENTRYX PRO - Registro de dispositivos Web Push V1002.
+// ZENTRYX PRO - Registro de dispositivos Web Push V1003.
 // Sin transporte autenticado no se solicita permiso ni se registra el service worker.
 // preparar() se llama antes de mostrar el botón. activar() debe llamarse directamente
 // desde el toque del trabajador, sin esperar otras operaciones asíncronas.
@@ -34,8 +34,8 @@ async function guardarConstancia(sub,m){
  try{
   const h=await huella(sub),ahora=Date.now();
   const exp=sub.expirationTime;
-  const vence=Math.min(ahora+30*86400000,exp==null?Infinity:exp);
-  if(!h||!Number.isFinite(vence)||vence<=ahora||marca()!==m||!sesionVigente())return;
+  const vence=exp??null;
+  if(!h||(vence!==null&&(!Number.isFinite(vence)||vence<=ahora))||marca()!==m||!sesionVigente())return;
   localStorage.setItem(constanciaKey,JSON.stringify({cuenta:m,huella:h,confirmada:ahora,vence}));
  }catch(_){}
 }
@@ -43,7 +43,7 @@ async function estadoRegistroLocal(){
  try{
   if(!compatible()||window.Notification.permission!=="granted"||!sesionVigente())return null;
   const m=marca(),c=leerConstancia(),ahora=Date.now();
-  if(!c||c.cuenta!==m||!Number.isFinite(c.confirmada)||!Number.isFinite(c.vence)||c.confirmada>ahora||c.vence<=ahora||c.vence>c.confirmada+30*86400000||!(/^[a-f0-9]{64}$/).test(c.huella))return null;
+  if(!c||c.cuenta!==m||!Number.isFinite(c.confirmada)||c.confirmada>ahora||!(/^[a-f0-9]{64}$/).test(c.huella))return null;
   const url=new URL("./sw-avisos.js",location.href),scope=new URL("./",location.href).href;
   const reg=await navigator.serviceWorker.getRegistration(scope);
   if(reg?.scope!==scope||reg.active?.scriptURL!==url.href||!reg.pushManager)return null;
@@ -51,7 +51,7 @@ async function estadoRegistroLocal(){
   if(!sub||(sub.expirationTime!=null&&sub.expirationTime<=Date.now()))return null;
   const h=await huella(sub);
   if(!h||h!==c.huella||marca()!==m||!sesionVigente()||window.Notification.permission!=="granted"||leerConstancia()?.huella!==h)return null;
-  return {confirmada:c.confirmada,vence:c.vence};
+  return {confirmada:c.confirmada,vence:sub.expirationTime??null};
  }catch(_){return null;}
 }
 async function preparar(){
